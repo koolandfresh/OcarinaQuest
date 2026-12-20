@@ -8,7 +8,7 @@
     <AssemblyName>OcarinaQuest Installer</AssemblyName>
     <ApplicationIcon>art/installer.ico</ApplicationIcon>
     <RootNamespace>OcarinaQuest</RootNamespace>
-    <Version>0.1.0-preview.3</Version>
+    <Version>0.1.0-preview.4</Version>
     <DebugType>embedded</DebugType>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>

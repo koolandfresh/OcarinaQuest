@@ -245,7 +245,10 @@ sealed partial class Installer : Window
         bool pc=target.HasFlag(Platform.PC) && PcInstall.Available && game.Region=="European";
         string info=pc?"PC VR will be installed in the folder shown under System check. Your saved games and settings will be kept."
             :"Compatibility check only. PC VR requires the European game. For Quest, use the standalone APK.";
-        Put(Text(installed!=null?"Installed. Start "+installed:message!=""?message:info,18),60,314,760,70);
+        string result=installed!=null && PcInstall.Managed(folder) && !PcInstall.HasCompiledTitle(folder)
+            ? "Installed with the slower CPU interpreter. Gameplay may run below full speed. For best performance, use a prepared PC game."
+            : "Installed. Start "+installed;
+        Put(Text(installed!=null?result:message!=""?message:info,18),60,314,760,70);
         if(!busy && installed==null){
             Put(ActionButton(Stone.Blue,"Save check results",Export,font:19),pc?166:314,393,252,48);
             if(pc) Put(ActionButton(Stone.Green,PcInstall.Managed(folder)?"Update PC VR":"Install PC VR",InstallPc,font:19),462,393,252,48);

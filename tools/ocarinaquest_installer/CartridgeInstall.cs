@@ -20,6 +20,35 @@ static partial class PcInstall
                 throw new IOException("Choose a local folder without links or junctions.");
     }
 
+    // A locally prepared European title is much faster than instruction-by-instruction
+    // execution. Never include it in the distribution or trust an arbitrary adjacent DLL.
+    const string CompiledName="triaevum_title_aot.dll";
+    const string CompiledSha="3341F0F22405A0D5F412DF8DA5C9D036FC652FDB73EE48B4AB6FF6A06BE8B36F";
+    public static bool HasCompiledTitle(string root)=>File.Exists(Path.Combine(root,"game",CompiledName));
+
+    static async Task SelectExecutionModule(string root,string stage,bool update,CancellationToken token)
+    {
+        string installed=Path.Combine(root,"game",CompiledName);
+        bool reuse=update&&File.Exists(installed);
+        string source=reuse?installed:Path.Combine(AppContext.BaseDirectory,CompiledName);
+        if(!File.Exists(source))return;
+        CheckLocation(source);
+        if(new FileInfo(source).Length!=177372160)
+            throw new IOException("This compiled game module is incompatible. Use the matching European version.");
+        string dest=Path.Combine(stage,"game",CompiledName);
+        await using(var input=File.OpenRead(source))
+        await using(var output=new FileStream(dest,FileMode.CreateNew,FileAccess.Write,FileShare.None,131072,true))
+            await input.CopyToAsync(output,token);
+        if(Convert.ToHexString(await Hash(dest,token))!=CompiledSha)
+            throw new IOException("The compiled game module failed verification. Your existing files are unchanged.");
+        string profile=Path.Combine(stage,"data",BaseName+".launch.json");
+        string original=await File.ReadAllTextAsync(profile,token);
+        const string fallback="game/ocarinaquest_cpu.dll";
+        if(!original.Contains(fallback,StringComparison.Ordinal))
+            throw new IOException("This installer needs a matching PC launch profile.");
+        await File.WriteAllTextAsync(profile,original.Replace(fallback,"game/"+CompiledName),token);
+    }
+
     public static async Task<string> Import(string source,string destination,CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
@@ -53,6 +82,7 @@ static partial class PcInstall
                     entry.ExtractChecked(stage);
                 }
             }
+            await SelectExecutionModule(root,stage,update,token);
             string exe=BaseName+".exe";
             using(var payload=typeof(PcInstall).Assembly.GetManifestResourceStream(Payload)
                     ??throw new IOException("The PC VR runtime is missing.")){
@@ -79,6 +109,8 @@ static partial class PcInstall
             // Read the receipt for comparison only. All write paths come from our own package.
             if(update){
                 var previous=Read(Local(root,Receipt));
+                if(previous.ContainsKey("game\\"+CompiledName)&&!hashes.ContainsKey("game\\"+CompiledName))
+                    throw new IOException("Restore the compiled game module before updating to keep the faster PC runtime.");
                 foreach(string rel in hashes.Keys){
                     string file=Path.Combine(root,rel);
                     CheckLocation(file);
