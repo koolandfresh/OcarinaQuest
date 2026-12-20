@@ -1,0 +1,20 @@
+# Only source and documentation belong in this isolated project.
+*
+!*/
+!*.md
+!*.cpp
+!*.h
+!*.inc
+!*.py
+!*.java
+!*.S
+!*.s
+!*.sh
+!*.cmd
+!AndroidManifest.xml
+!.gitignore
+!.gitattributes
+# Reconstructed from the local runtime at build time.
+bus_runtime.cpp
+__pycache__/
+*.private/

@@ -1,0 +1,28 @@
+OcarinaQuest
+============
+
+This repository is a MODIFIED version of TriAevum, an open-source project
+licensed under the GNU General Public License, version 3 or (at your option)
+any later version (GPL-3.0-or-later).
+
+- Original work: TriAevum, by its authors and contributors. Its copyright
+  notices, licence texts and third-party attributions are kept unchanged in
+  LICENSE, LICENSE_SCOPE.md, THIRD_PARTY_NOTICES.md, LICENSES/ and in the
+  source-file headers.
+- Base of the modifications: TriAevum source revision
+  fffaba0b450baae3dfc0b74c46c64957970122f6 (12 November 2026).
+- Modifications: made in November and December 2026 by the OcarinaQuest
+  project. They add a virtual-reality mode (OpenXR, for PC headsets and the
+  Meta Quest) and related changes to the renderer, the input layer, the menus
+  and the Android port. This source snapshot includes the VR
+  randomizer, Quest launcher and Windows installer. Development history is
+  excluded from the snapshot.
+- Licence of the modifications: the same GPL-3.0-or-later as TriAevum. Nothing
+  is relicensed. Components under other licences keep those licences (see
+  THIRD_PARTY_NOTICES.md).
+- Removed from this version: TriAevum's optional iMMERSE (MXAO) module and
+  TriAevum's docs/ folder (see LICENSE_SCOPE.md).
+
+This repository contains no game. It is not affiliated with or endorsed by
+Nintendo, Meta or the TriAevum project. There is NO WARRANTY, to the extent
+permitted by law; see LICENSE.

@@ -1,0 +1,10 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="org.ocarinaquest.lab.optionb">
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
+    <application android:label="OQ isolated CPU test" android:debuggable="false"
+        android:allowBackup="false" android:extractNativeLibs="true" android:hasCode="true">
+        <activity android:name=".Probe" android:exported="true"
+            android:excludeFromRecents="true" android:theme="@android:style/Theme.NoDisplay" />
+    </application>
+    <instrumentation android:name=".Check" android:targetPackage="org.ocarinaquest.lab.optionb"/>
+</manifest>

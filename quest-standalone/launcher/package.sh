@@ -1,0 +1,72 @@
+#!/bin/bash
+set -euo pipefail
+root="$PWD"
+variant=${1:-preview}
+case "$variant" in
+    preview) task=assembleDevDebug; apkName=debug/app-dev-debug.apk; output=OcarinaQuest-Standalone.apk ;;
+    device|seeded) task=assembleDevRelease; apkName=release/app-dev-release-unsigned.apk; output="OcarinaQuest-$variant-unsigned.apk" ;;
+    *) echo "Use preview, device or seeded" >&2; exit 2 ;;
+esac
+T=/root/triaevum-android-tools
+export ANDROID_HOME=$T/sdk ANDROID_NDK_HOME=$T/android-ndk-r29 JAVA_HOME=/usr/lib/jvm/java-17-openjdk-amd64
+unset ANDROID_SDK_ROOT
+cd /root/oq-standalone-lab
+Z=/root/triaevum-android-build/dep-cache/zstd-src
+if [[ ! -f "$Z/LICENSE" ]]; then Z=/root/triaevum-android-build/runtime/_deps/zstd-src; fi
+ZLIB=/root/triaevum-android-build/runtime/_deps/zstd-build/lib/libzstd.a
+"$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++" \
+    -std=c++17 -Os -shared -fPIC -fvisibility=hidden -fno-exceptions -fno-rtti -nostdlib++ \
+    -Wl,-z,defs,-z,relro,-z,now,--gc-sections,--exclude-libs,ALL,-s,-soname,liboqseed.so \
+    -I"$Z/lib" "$root/seed_decoder.cpp" "$ZLIB" -o libs/arm64-v8a/liboqseed.so
+cp "$Z/LICENSE" Zstandard-LICENSE.txt
+if [[ "$variant" != device ]]; then python3 "$root/shader.py"; fi
+grep -aFq 'OQ_SHADER_CAPTURE' libs/arm64-v8a/libTriAevum.so || { echo 'Rebuild the standalone capture library first'; exit 1; }
+python3 "$root/make_stone.py"
+python3 "$root/stage.py" "$variant"
+port=$(cat android-project.path)
+stage="$PWD/libs"
+flags=()
+if [[ "${OQ_ONLINE:-0}" != 1 ]]; then flags+=(--offline); fi
+if [[ "$variant" != preview ]]; then
+    stage="$(dirname "$(dirname "$port")")/libs"
+    "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-all \
+        "$stage/arm64-v8a/libtriaevum_title_aot.so"
+    python3 -B "$root/../../tools/android/android_elf_checks.py" "$stage/arm64-v8a"
+    flags+=(-PtriaevumUnsignedReleaseCandidate=true)
+fi
+"$T/gradle-8.13/bin/gradle" -p "$port" :app:clean ":app:$task" "${flags[@]}" --no-daemon --max-workers=4 -q \
+    -PtriaevumSdlSource=/root/triaevum-android-build/runtime/_deps/sdl2-src -PtriaevumNativeStage="$stage"
+apk="$port/app/build/outputs/apk/dev/$apkName"
+if [[ "$variant" == preview ]]; then
+    "$T/sdk/build-tools/35.0.0/apksigner" verify "$apk"
+else
+    badging=$("$T/sdk/build-tools/35.0.0/aapt2" dump badging "$apk")
+    grep -q "^package: name='org.ocarinaquest.release'" <<<"$badging"
+    if grep -q 'application-debuggable' <<<"$badging"; then exit 1; fi
+fi
+"$T/sdk/build-tools/35.0.0/aapt2" dump badging "$apk" | grep -E '^package:|^launchable-activity:'
+python3 - "$apk" "$variant" <<'PY'
+import sys
+from pathlib import PurePosixPath
+from zipfile import ZipFile
+
+with ZipFile(sys.argv[1]) as apk:
+    bundled = {n for n in apk.namelist() if n.endswith('.seed') or '/shaders/' in n}
+    if sys.argv[2] == 'device':
+        if bundled or b'--pica-aot-shader-pack' in apk.read('assets/setup/TriAevum.android.vr.launch.json'):
+            raise SystemExit('Unexpected shader inputs in device build')
+    elif not {'assets/renderer.seed','assets/quest.seed','assets/setup/data/shaders/pipelines-quest.json'} <= bundled:
+        raise SystemExit('Missing shader inputs')
+    for name in ('LICENSE.txt', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'LICENSE_SCOPE.md',
+                 'LICENSES/SDL2-zlib.txt', 'LICENSES/OpenXR-SDK-Apache-2.0.txt',
+                 'LICENSES/FiraSans-OFL.txt', 'Zstandard-LICENSE.txt'):
+        if not apk.getinfo('assets/' + name).file_size:
+            raise SystemExit('Empty notice: ' + name)
+    for name in apk.namelist():
+        if name.startswith('res/drawable') and PurePosixPath(name).name.startswith('button_'):
+            raise SystemExit('Unexpected touch graphic: ' + name)
+        if name.endswith('.dex') and b'org/triaevum/android/controls/' in apk.read(name):
+            raise SystemExit('Unexpected phone controls in ' + name)
+PY
+cp "$apk" "$root/$output"
+sha256sum "$root/$output"

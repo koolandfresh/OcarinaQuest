@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Ocarina Quest VR</title>
+  <defs>
+    <path id="body" d="M-404 36C-404-85-277-194-69-195C100-196 329-147 420-92C449-75 451-59 433-39C325 88 112 191-111 193C-279 195-404 146-404 36Z"/>
+    <clipPath id="silhouette"><use xlink:href="#body"/></clipPath>
+    <g id="hole"><circle cy="6" r="37" fill="#64b8ff"/><circle r="37" fill="#071837"/><path d="M-32 16A36 36 0 0 1 32-16Q-7-31-32 16" fill="#020b20"/></g>
+    <linearGradient id="red" x1="0" y1="0" x2=".75" y2="1"><stop stop-color="#ef1425"/><stop offset=".55" stop-color="#cb0815"/><stop offset="1" stop-color="#86040c"/></linearGradient>
+    <path id="title" fill-rule="evenodd" d="M0 0L410 0L410 95Q335 100 318 150L505 700L690 150Q675 100 600 95L600 0L900 0L900 95Q840 105 805 160L535 1000L425 1000L105 160Q80 105 0 95Z M930 0L1410 0C1610 0 1720 90 1720 250C1720 400 1620 490 1490 515L1740 890Q1775 915 1860 920L1860 1000L1520 1000L1520 920Q1565 915 1550 890L1360 550L1230 550L1230 860Q1245 915 1340 920L1340 1000L930 1000L930 920Q1015 915 1030 860L1030 170Q1015 100 930 90Z M1230 100L1400 100C1490 100 1530 165 1530 255C1530 355 1480 450 1380 450L1230 450Z"/>
+  </defs>
+  <path fill="#071428" d="M0 0H1024V1024H0Z"/>
+  <g transform="translate(512 461) rotate(-24) scale(.91)">
+    <path fill="#2c66ef" stroke="#86dfff" stroke-width="10" d="M-192-135L-226-346Q-229-388-164-388Q-107-388-102-354L-69-197Z"/>
+    <path fill="#72ceff" d="M-214-351Q-212-375-172-376L-135-177L-185-160Z"/>
+    <path fill="#1841bd" d="M-143-377Q-117-376-109-352L-74-197L-99-190Z"/>
+    <path fill="#071428" d="M-216-255Q-155-288-73-280L-30-142L-220-119Z"/>
+    <path fill="#ffce5e" d="M-205-246Q-149-274-85-267L-46-161L-204-141Z"/>
+    <path fill="#fff3b4" d="M-205-246L-179-256L-169-150L-204-141Z"/>
+    <path fill="#b36a2e" d="M-115-267L-85-267L-46-161L-86-157Z"/>
+    <use xlink:href="#body" fill="#337ffc" stroke="#9eeaff" stroke-width="11" stroke-linejoin="round"/>
+    <g clip-path="url(#silhouette)">
+      <path fill="#1b49d6" d="M-405 8Q-309 161-6 95Q254 46 458-92L449 227L-437 224Z"/>
+      <path fill="#112c90" d="M-405 43Q-259 274 275 49L466-59L381 241L-431 222Z"/>
+      <path fill="#59bcff" d="M-402 22Q-370-139-87-155Q251-166 446-49L442-172L-121-277L-411-154Z"/>
+      <path fill="#c7f6ff" d="M-348-60C-298-132-167-167-62-166C-187-147-260-120-322-60Q-364-28-348-60Z"/>
+      <path fill="#98e3ff" d="M-27-166Q161-164 291-117Q174-143-27-166Z"/>
+      <use xlink:href="#hole" transform="translate(-293 38) scale(.87)"/>
+      <use xlink:href="#hole" transform="translate(-183 -32)"/>
+      <use xlink:href="#hole" transform="translate(-72 46) scale(.94)"/>
+      <use xlink:href="#hole" transform="translate(42 -67)"/>
+      <use xlink:href="#hole" transform="translate(166 -56) scale(.91)"/>
+      <use xlink:href="#hole" transform="translate(274 -47) scale(.75)"/>
+    </g>
+  </g>
+  <g transform="translate(354 586) scale(.232 .24)" stroke-linejoin="round">
+    <use xlink:href="#title" y="27" fill="#040b1c" stroke="#040b1c" stroke-width="146"/>
+    <use xlink:href="#title" stroke="#fff5d8" stroke-width="86" fill="#fff5d8"/>
+    <use xlink:href="#title" fill="url(#red)"/>
+  </g>
+</svg>

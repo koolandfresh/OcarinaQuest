@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Developer flavor only: Quest standalone VR, modelled on Majora's Mask VR's Quest manifest. The
+     immersive activity is the launcher on the headset; the installer (not in the developer APK's test
+     setup) keeps no launcher entry here. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-feature android:name="android.hardware.vr.headtracking" android:required="true" android:version="1" />
+    <!-- The Khronos loader finds the headset's runtime through the runtime broker. -->
+    <queries>
+        <provider android:authorities="org.khronos.openxr.runtime_broker;org.khronos.openxr.system_runtime_broker" />
+    </queries>
+    <!-- The VR build's own name in the headset's library (every language); its package id is the dev
+         flavor's applicationId (app/build.gradle.kts: org.ocarinaquest.vr). -->
+    <application android:label="OcarinaQuest" tools:replace="android:label">
+        <meta-data android:name="com.oculus.supportedDevices" android:value="quest2|questpro|quest3|quest3s" />
+        <activity android:name=".forge.InstallerActivity" tools:node="merge">
+            <intent-filter tools:node="removeAll" />
+        </activity>
+        <activity android:name=".TriAevumVrActivity" android:exported="true"
+            android:launchMode="singleTask" android:screenOrientation="landscape"
+            android:resizeableActivity="false" android:hardwareAccelerated="true"
+            android:configChanges="density|keyboard|keyboardHidden|orientation|screenLayout|uiMode|screenSize|smallestScreenSize|navigation">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="org.khronos.openxr.intent.category.IMMERSIVE_HMD" />
+                <category android:name="com.oculus.intent.category.VR" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

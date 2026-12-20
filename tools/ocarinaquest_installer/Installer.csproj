@@ -1,0 +1,44 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>OcarinaQuest Installer</AssemblyName>
+    <ApplicationIcon>art/installer.ico</ApplicationIcon>
+    <RootNamespace>OcarinaQuest</RootNamespace>
+    <Version>0.1.0-preview.3</Version>
+    <DebugType>embedded</DebugType>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <NuGetAudit>false</NuGetAudit>
+  </PropertyGroup>
+  <ItemGroup>
+    <EmbeddedResource Condition="'$(PcRuntime)' != ''" Include="$(PcRuntime)" LogicalName="OcarinaQuest.PcRuntime" />
+    <EmbeddedResource Condition="'$(PcSupport)' != ''" Include="$(PcSupport)" LogicalName="OcarinaQuest.PcSupport" />
+    <Resource Include="art/stone.gz" />
+    <Content Include="Preview.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Resource Include="art/installer.ico" />
+    <Resource Include="../oot3d/ui_menu/font/FiraSansCondensed-*.ttf" Link="Fonts/%(Filename)%(Extension)" />
+    <Resource Include="../../ports/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png" Link="art/ocarina.png" />
+    <Content Include="verify/target/release/oq-verify.exe" Link="oq-verify.exe" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="../../LICENSES/**/*" Link="Notices/LICENSES/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="../../LICENSE" Link="Notices/LICENSE.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="../../NOTICE;../../THIRD_PARTY_NOTICES.md;../../LICENSE_SCOPE.md" Link="Notices/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+  </ItemGroup>
+  <Target Name="PackageNotices" AfterTargets="Publish">
+    <ItemGroup>
+      <PackNotice Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE*;%(ResolvedRuntimePack.PackageDirectory)/THIRD-PARTY-NOTICES*"
+                  Condition="'%(ResolvedRuntimePack.Identity)' == 'Microsoft.NETCore.App.Runtime.win-x64' Or '%(ResolvedRuntimePack.Identity)' == 'Microsoft.WindowsDesktop.App.Runtime.win-x64'">
+        <Pack>%(ResolvedRuntimePack.Identity)</Pack>
+      </PackNotice>
+    </ItemGroup>
+    <Error Condition="'@(PackNotice)' == ''" Text="Missing .NET runtime notices." />
+    <Copy SourceFiles="@(PackNotice)" DestinationFolder="$(PublishDir)/Notices/%(PackNotice.Pack)" />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)" Command="python package_notices.py &quot;$(PublishDir)/Notices/oq-verify.txt&quot;" />
+  </Target>
+</Project>
