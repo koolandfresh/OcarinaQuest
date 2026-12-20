@@ -34,7 +34,7 @@ OcarinaQuest is an unofficial VR adaptation of *Ocarina of Time 3D*.
 
 - **Brand new menus designed for VR** and two item selection wheels (one for gear, one for weapons, per age)
 
-- **VR Gestures**  Draw the sword and bow/slingshot (draw from behind your shoulders), change boots (touch your boots) and use the ocarina (raise the controller to near your mouth and press trigger) without using menus. 
+- **VR Gestures**  Draw the sword and bow/slingshot (draw from behind your shoulders), change boots (touch your boots and press both triggers) and use the ocarina (raise the controller to near your mouth and press trigger) without using menus. 
 
 - **Fully explorable market/town** The town/market in both eras is now in full first person view, with adjustments made to finish incomplete buildings. The temple of time courtyard/market is now seamless. I've had to move some NPCs to the back alley and drawbridge area to reduce the hit on framerate. The Castle Courtyard stealth area is now also in first person.
 
