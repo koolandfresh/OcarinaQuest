@@ -277,6 +277,126 @@ Oot3dNativeGame::NativeGuestClockDeadlineResolution AdvanceGuestClockTo(
   return resolution;
 }
 
+// A guest run ends when every guest thread waits - but the game's thread asleep for a moment in the middle of its
+// frame has not finished it. Its mesh uploads (0x348BE4: effects' trails and sparks, arrows, enemies' parts) sleep
+// 100 us between their GL steps and go on filling whichever buffer is bound when they wake. The host calls into
+// the game between its frames (the VR hands' line tests, the sword's sparks, an arrow put on the string, the
+// trials' spawns), and several of those calls upload a mesh themselves. Made while the game's thread slept inside
+// an upload, such a call left its own - smaller - buffer bound; the game's glBufferSubData (0x2D14C4) checks no
+// bounds, so the rest of the first mesh went over the end of that buffer and over the graphics heap's block
+// headers. The heap's free list was lost, its next allocation returned nothing, and the game faulted on the
+// missing buffer record (pc 0x002C156C, lr 0x00348EA8) or wherever it met the damage first.
+// So a guest run is carried on through such short sleeps, on the guest clock, until the game's thread waits for
+// something else: up to `deadlineTick` - the sleeps the next refresh's clock advance would have run anyway, only
+// run before the host's calls instead of after them. TRIAEVUM_GUEST_SLEEP_SETTLE=0: as before (tests).
+struct GuestSleepSettle {
+  uint32_t Sleeps = 0;
+  uint64_t Ticks = 0;
+  bool StillAsleep = false;   // the game's thread sleeps on: a long sleep, or the deadline reached
+};
+
+GuestSleepSettle RunGuestThroughShortSleeps(
+    Oot3dNativeGame::NativeA32Process &process,
+    Oot3dNativeGame::NativeA32CtrHostServices &hostServices,
+    Oot3dNativeGame::NativeA32ProcessRunResult &processResult,
+    uint64_t deadlineTick, uint32_t wholeAotBlockBudget) {
+  static const bool enabled = [] {
+    const char *value = std::getenv("TRIAEVUM_GUEST_SLEEP_SETTLE");
+    return value == nullptr || value[0] != '0';
+  }();
+  constexpr uint64_t kShortSleepTicks = kCtrArm11TicksPerSecond / 1000U;   // 1 ms: ten of the uploads' sleeps
+  constexpr uint32_t kMostSleeps = 4000U;
+  GuestSleepSettle settle;
+  if (!enabled) return settle;
+  while (processResult.Kind != Oot3dNativeGame::NativeA32ProcessRunKind::Terminated &&
+         !process.PrimaryThreadParked() &&
+         process.PrimaryThreadStatus() == Oot3dNativeGame::NativeA32ThreadStatus::Waiting) {
+    const auto wakeTick = hostServices.SleepWakeTick(process, 0U);
+    if (!wakeTick.has_value()) break;   // It waits for an event (the VBlank, a GPU completion): not asleep
+    const uint64_t currentTick = hostServices.SystemTicks();
+    const uint64_t sleepTicks = *wakeTick > currentTick ? *wakeTick - currentTick : 0U;
+    if (sleepTicks > kShortSleepTicks || *wakeTick > deadlineTick || settle.Sleeps >= kMostSleeps) {
+      settle.StillAsleep = true;
+      break;
+    }
+    hostServices.AdvanceSystemTicks(sleepTicks);
+    settle.Ticks += sleepTicks;
+    ++settle.Sleeps;
+    processResult = RunUntilGuestWait(process, wholeAotBlockBudget);
+    RequireRunnableGuest(processResult);
+  }
+  return settle;
+}
+
+// Past what a refresh can carry the game's thread through - while the game loads, its uploads run for many
+// refreshes on end - a host call can still be made while that thread sleeps in the middle of its work. Such a
+// call must not change what the work goes on with: the uploads (the effects' 0x348BE4, the models' 0x31FF64) fill
+// "the bound buffer" across their sleeps, and a host call that uploads something of its own (an enemy spawned,
+// the sword's sparks) binds its own. So the game's GL buffer bindings - the array and the element buffer, each
+// its name in the GL state and its object in the name table, as glBindBuffer 0x2D15D8 stores them - are noted
+// before a host call made while the game's thread sleeps, and put back after it. Only for OoT3D's code as this
+// runtime knows it (the instructions that store the bindings are checked): nothing is done for another game.
+// TRIAEVUM_HOST_CALL_GL_BINDINGS=0: not kept (tests).
+struct HostCallGlBindings {
+  Oot3dNativeGame::NativeA32Process *Process = nullptr;
+  Oot3dNativeGame::NativeA32CtrHostServices *HostServices = nullptr;
+  bool Held = false;
+  std::array<uint32_t, 4> Address{}, Value{};
+};
+
+void HostCallGlBindingsScope(bool begin, uint32_t entryAddress, void *user) {
+  auto &held = *static_cast<HostCallGlBindings *>(user);
+  if (held.Process == nullptr || held.HostServices == nullptr) return;
+  auto &memory = held.Process->Memory();
+  if (begin) {
+    held.Held = false;
+    static const bool enabled = [] {
+      const char *value = std::getenv("TRIAEVUM_HOST_CALL_GL_BINDINGS");
+      return value == nullptr || value[0] != '0';
+    }();
+    // Asleep (SleepThread), not waiting for an event - the VBlank's, between its frames, is where a call belongs
+    if (!enabled || held.Process->PrimaryThreadStatus() != Oot3dNativeGame::NativeA32ThreadStatus::Waiting ||
+        !held.HostServices->SleepWakeTick(*held.Process, 0U).has_value())
+      return;
+    // glBindBuffer's own stores: the array buffer's name (state + 0x50C) and object (table + 0x808), the element
+    // buffer's (state + 0x508, table + 0x80C)
+    static constexpr std::array<std::pair<uint32_t, uint32_t>, 5> kCode{{{0x002D15D8U, 0xE92D4FF8U},
+                                                                         {0x002D17E0U, 0x0584550CU},
+                                                                         {0x002D17E8U, 0x05806808U},
+                                                                         {0x002D17F4U, 0x05845508U},
+                                                                         {0x002D17FCU, 0x0580680CU}}};
+    for (const auto &[address, expected] : kCode) {
+      uint32_t word = 0U;
+      if (!memory.Read32(address, &word) || word != expected) return;
+    }
+    uint32_t stateAt = 0U, state = 0U, tableAt = 0U, table = 0U;
+    if (!memory.Read32(0x002D19F0U, &stateAt) || !memory.Read32(stateAt, &state) || state == 0U ||
+        !memory.Read32(0x002D19F4U, &tableAt) || !memory.Read32(tableAt, &table) || table == 0U)
+      return;
+    held.Address = {table + 0x808U, table + 0x80CU, state + 0x50CU, state + 0x508U};
+    for (size_t i = 0; i < held.Address.size(); ++i)
+      if (!memory.Read32(held.Address[i], &held.Value[i])) return;
+    held.Held = true;
+    return;
+  }
+  if (!held.Held) return;
+  held.Held = false;
+  unsigned changed = 0U;
+  for (size_t i = 0; i < held.Address.size(); ++i) {
+    uint32_t now = 0U;
+    if (memory.Read32(held.Address[i], &now) && now != held.Value[i] && memory.Write32(held.Address[i], held.Value[i]))
+      ++changed;
+  }
+  static unsigned shown = 0U;
+  if (changed != 0U && shown < 20U) {
+    ++shown;
+    std::fprintf(stderr, "TRIAEVUM a host call (the game's 0x%08X) was made while the game's thread slept in the "
+                         "middle of its work: the buffers that work had bound are bound again (array %08X, element "
+                         "%08X)\n",
+                 entryAddress, held.Value[0], held.Value[1]);
+  }
+}
+
 // The hold rings (0x005CCA90): the D-pad picker's X clear and the shortcut
 // row's A open. Black sectors, then the yellow fill, as free quads of the
 // OcarinaPage texture under their layer-38 glyphs.
@@ -346,6 +466,13 @@ bool NativeA32WindowSession::RunFrame() {
   auto &picaSemanticTrace = *picaSemanticTraceStorage;
   auto &presentationScheduler = *presentationSchedulerStorage;
   auto &realtimePacer = *realtimePacerStorage;
+  {
+    // The game's GL buffer bindings kept across a host call made in the middle of its work (HostCallGlBindingsScope)
+    static HostCallGlBindings glBindings;
+    glBindings.Process = &process;
+    glBindings.HostServices = &*hostServicesStorage;
+    process.SetHostCallScope(&HostCallGlBindingsScope, &glBindings);
+  }
   const auto phaseBeforeFrame = phaseTiming.Values();
   const double nestedGuestBeforeFrame = phaseTiming.GuestInsidePicaSubmitSeconds;
   const double guestClockBeforeFrame = phaseTiming.GuestClockSeconds;
@@ -4042,6 +4169,25 @@ void NativeA32WindowSession::RunGuestRefresh() {
       RunUntilGuestWait(process, launch.WholeAotBlockBudget);
   { const double guestRun = SecondsSince(phaseStart); phaseTiming.GuestSeconds += guestRun; Fast::Vr::NoteGuestSeconds(guestRun); }
   RequireRunnableGuest(processResult);
+  // The game's frame carried on through its uploads' short sleeps (RunGuestThroughShortSleeps), so that the host's
+  // calls into the game do not find its thread in the middle of one: here and after each resumption below, within
+  // the time left before the next VBlank
+  const uint64_t guestSleepDeadline = nextVblankTick + kCtrArm11TicksPerSecond / kGuestDisplayRefreshRate;
+  GuestSleepSettle guestSleeps;
+  const auto settleGuestSleeps = [&](uint64_t deadlineTick) {
+    const auto settleStart = std::chrono::steady_clock::now();
+    const auto settled = RunGuestThroughShortSleeps(process, hostServices, processResult, deadlineTick,
+                                                    launch.WholeAotBlockBudget);
+    if (settled.Sleeps != 0U) {
+      const double guestRun = SecondsSince(settleStart);
+      phaseTiming.GuestSeconds += guestRun;
+      Fast::Vr::NoteGuestSeconds(guestRun);
+    }
+    guestSleeps.Sleeps += settled.Sleeps;
+    guestSleeps.Ticks += settled.Ticks;
+    guestSleeps.StillAsleep = settled.StillAsleep;
+  };
+  settleGuestSleeps(guestSleepDeadline);
 
   phaseStart = std::chrono::steady_clock::now();
   const auto picaSubmitStart = phaseStart;
@@ -4593,6 +4739,7 @@ void NativeA32WindowSession::RunGuestRefresh() {
     phaseTiming.GuestSeconds += resumedGuestSeconds;
     phaseTiming.GuestInsidePicaSubmitSeconds += resumedGuestSeconds;
     RequireRunnableGuest(processResult);
+    settleGuestSleeps(guestSleepDeadline);
   }
   if (drainPassesThisRefresh == kMaximumPicaDrainPassesPerRefresh &&
       (!submissionQueue.PendingDraws().empty() ||
@@ -4601,6 +4748,32 @@ void NativeA32WindowSession::RunGuestRefresh() {
        !submissionQueue.PendingMemoryFills().empty())) {
     throw std::runtime_error("native PICA completion chain exceeded "
                              "the per-refresh drain limit");
+  }
+  // Still asleep with this refresh's time used up: the game's long runs of short sleeps (while it starts and
+  // loads, a thousand in a row, uploads among them). They are not hurried along - the game's clock is never put
+  // ahead of its VBlanks - and a host call that meets the thread there has the game's GL buffer bindings kept for
+  // it (HostCallGlBindingsScope).
+  {
+    // TRIAEVUM_GUEST_SLEEP_SETTLE_TRACE=1: what was carried through, every 10 s
+    static const bool trace = std::getenv("TRIAEVUM_GUEST_SLEEP_SETTLE_TRACE") != nullptr;
+    static uint64_t refreshes = 0U, withSleeps = 0U, sleeps = 0U, ticks = 0U, leftAsleep = 0U, mostSleeps = 0U;
+    static auto traceAt = std::chrono::steady_clock::now();
+    ++refreshes;
+    withSleeps += guestSleeps.Sleeps != 0U ? 1U : 0U;
+    sleeps += guestSleeps.Sleeps;
+    ticks += guestSleeps.Ticks;
+    mostSleeps = std::max<uint64_t>(mostSleeps, guestSleeps.Sleeps);
+    leftAsleep += guestSleeps.StillAsleep ? 1U : 0U;
+    if (trace && std::chrono::steady_clock::now() - traceAt >= std::chrono::seconds(10)) {
+      traceAt = std::chrono::steady_clock::now();
+      std::fprintf(stderr, "TRIAEVUM guest sleeps carried through (10 s): %llu of %llu refreshes, %llu sleeps "
+                           "(%.2f ms of the game's time), at most %llu in a refresh, still asleep at the end of %llu\n",
+                   static_cast<unsigned long long>(withSleeps), static_cast<unsigned long long>(refreshes),
+                   static_cast<unsigned long long>(sleeps),
+                   static_cast<double>(ticks) * 1000.0 / kCtrArm11TicksPerSecond,
+                   static_cast<unsigned long long>(mostSleeps), static_cast<unsigned long long>(leftAsleep));
+      refreshes = withSleeps = sleeps = ticks = mostSleeps = leftAsleep = 0U;
+    }
   }
   picaStats.MaximumPicaDrainPassesPerRefresh = std::max<uint64_t>(
       picaStats.MaximumPicaDrainPassesPerRefresh, drainPassesThisRefresh);

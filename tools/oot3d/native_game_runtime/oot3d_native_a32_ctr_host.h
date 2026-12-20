@@ -299,6 +299,10 @@ class NativeA32CtrHostServices final : public NativeA32HostServices {
     uint64_t SvcEventCount() const noexcept;
     void AdvanceSystemTicks(uint64_t ticks);
     std::optional<uint64_t> NextSleepWakeTick() const;
+    // The tick a thread's SleepThread ends at; none while that thread does
+    // not sleep (the deadline of a timed wait is not a sleep).
+    std::optional<uint64_t> SleepWakeTick(const NativeA32Process& process,
+                                          uint32_t threadId) const;
     size_t PendingSleepCount() const;
     uint32_t TakePendingDspAudioFrames();
     bool SignalDspAudioFrame();

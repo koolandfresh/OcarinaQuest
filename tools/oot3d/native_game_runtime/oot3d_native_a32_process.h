@@ -243,6 +243,16 @@ class NativeA32Process {
     // kept, so a wake it received meanwhile is taken once it is unparked. Not part of a saved state.
     void SetPrimaryThreadParked(bool parked) noexcept { mPrimaryThreadParked = parked; }
     bool PrimaryThreadParked() const noexcept { return mPrimaryThreadParked; }
+    // Called around every host call into the guest (InvokeFunction*): with
+    // true before the function is entered, with false once the call is over,
+    // however it ended. The host keeps guest state the interrupted guest
+    // thread relies on from being changed under it by the call.
+    using HostCallScope = void (*)(bool begin, uint32_t entryAddress,
+                                   void* user);
+    void SetHostCallScope(HostCallScope scope, void* user) noexcept {
+        mHostCallScope = scope;
+        mHostCallScopeUser = user;
+    }
     bool OnlyBackgroundThreadsReady() const;
     uint32_t DispatchBlockBudget(uint32_t requested) const;
     size_t ThreadCount() const;
@@ -295,6 +305,8 @@ class NativeA32Process {
     oot3d::recomp::a32::GuestState mPrimaryThreadState;
     NativeA32ThreadStatus mPrimaryThreadStatus = NativeA32ThreadStatus::Empty;
     bool mPrimaryThreadParked = false;
+    HostCallScope mHostCallScope = nullptr;
+    void* mHostCallScopeUser = nullptr;
     uint32_t mPrimaryThreadPriority = 0;
     uint32_t mPrimaryThreadEntryAddress = 0;
     uint32_t mPrimaryThreadArgument = 0;

@@ -1024,6 +1024,20 @@ bool NativeA32Process::InvokeFunctionWithState(
     state.r[14] = returnAddress;
     state.r[15] = entryAddress;
 
+    // The host's scope around the call (SetHostCallScope): closed on every
+    // way out of this function.
+    struct HostCallScopeGuard {
+        HostCallScope Scope;
+        void* User;
+        uint32_t Entry;
+        ~HostCallScopeGuard() {
+            if (Scope != nullptr) Scope(false, Entry, User);
+        }
+    } hostCallScope{mHostCallScope, mHostCallScopeUser, entryAddress};
+    if (mHostCallScope != nullptr) {
+        mHostCallScope(true, entryAddress, mHostCallScopeUser);
+    }
+
     SynchronousInvokeCallbackContext invokeCallback{
         returnAddress,
         mNativeFunctionCallback,

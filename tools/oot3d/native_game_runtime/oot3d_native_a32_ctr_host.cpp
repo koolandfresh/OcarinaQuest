@@ -1562,6 +1562,17 @@ std::optional<uint64_t> NativeA32CtrHostServices::NextSleepWakeTick() const {
         ->WakeTick;
 }
 
+std::optional<uint64_t> NativeA32CtrHostServices::SleepWakeTick(
+    const NativeA32Process& process, uint32_t threadId) const {
+    for (const SleepWaiter& waiter : mSleepWaiters) {
+        if (waiter.Process == &process && waiter.ThreadId == threadId &&
+            !waiter.SynchronizationTimeout) {
+            return waiter.WakeTick;
+        }
+    }
+    return std::nullopt;
+}
+
 size_t NativeA32CtrHostServices::PendingSleepCount() const {
     return mSleepWaiters.size();
 }
