@@ -106,7 +106,7 @@ On the file select screen, open **Options** and choose your **Sword hand**. The 
 | Draw or put away the sword | Reach behind your sword shoulder. Squeeze the grip to draw or the trigger to sheathe. |
 | Attack | Swing or thrust. Hold the sword trigger before swinging to charge a strike. |
 | Block | Hold the opposite grip and move the shield into the path of the attack. |
-| Lock on or release | Tap **B** with Z-targeting enabled. |
+| Lock on or release | Tap **B**, targeting settings in the menu. |
 | Use the bow | Pull the trigger behind your shield shoulder. Use your sword hand’s trigger to grab the string, draw and release. |
 | Select an item | Hold the sword-hand grip, move to an item on the wheel and release. Tap the grip to put it away. |
 | Change gear | Hold **Y**, point your shield hand at the gear you want and release **Y**. |
