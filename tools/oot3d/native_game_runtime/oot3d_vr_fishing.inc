@@ -1,4 +1,4 @@
-// First-person rod use only, from the owner's paid game and the actual pole.
+// First-person rod input requires a paid fishing session and the fishing pole.
 // Native owner and lure state are read here once per game update. The guest
 // owns fees, aim restrictions, launch, tip, line, bite, fights and rewards.
 void UpdateFishing(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {

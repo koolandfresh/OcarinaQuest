@@ -4083,9 +4083,9 @@ struct LinkPiece {
 std::mutex gTownFloorsLock;
 std::map<int, std::vector<float>> gTownFloors;
 
-// TRIAEVUM_VR_TOWN_ZONES=1 turns it on. Off by default: measured on the PC (13 Dec) it leaves out about 4 of the 78
-// pieces in the square (each piece is one texture's triangles over the whole town, and from the square nearly every
-// texture is seen somewhere), and its first bake would cost the Quest's CPU about a minute.
+// TRIAEVUM_VR_TOWN_ZONES=1 enables zone culling. The square uses nearly every texture,
+// so only about 4 of 78 pieces can be culled. The initial bake may take about a minute
+// on Quest, so zone culling defaults to off.
 bool TownZonesOn() {
     static const bool on = [] {
         const char *text = std::getenv("TRIAEVUM_VR_TOWN_ZONES");

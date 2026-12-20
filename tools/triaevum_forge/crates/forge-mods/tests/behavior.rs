@@ -290,7 +290,7 @@ fn prepare_is_inert_when_disabled_and_cached_when_enabled() {
     assert_eq!(&composed[start..start + record.length as usize], fixtures.mod_files[0].1.as_slice());
 }
 
-/// The unsupported custom RomFS folder (owner decision 6): off by default,
+/// The unsupported custom RomFS folder: off by default,
 /// applied through the same overlay when on, files the RomFS lacks left out,
 /// a catalogued mod's file overridden (reported), a rejected folder left out
 /// whole, and off again exactly the catalogue-only result.

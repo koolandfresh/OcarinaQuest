@@ -1,8 +1,8 @@
 // Copyright TriAevum contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The Forge's product title, selected when Forge is BUILT (owner decision
-//! 2026-11-08: Forge is per title). The OoT3D Forge (default) and the MM3D
+//! Forge selects one product title at build time.
+//! The OoT3D Forge (default) and the MM3D
 //! Forge (`--features title-mm3d`) share this code, but each carries only its
 //! own supported revisions, package identity and data namespace: neither
 //! recognizes nor prepares the other title. A dump of another known title is

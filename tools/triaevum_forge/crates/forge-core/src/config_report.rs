@@ -1,8 +1,8 @@
 // Copyright TriAevum contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The user's settings across an update, a repair or an installation (UX
-//! plan WP-04A, owner decision 4): `D/config` keeps its bytes except for the
+//! The user's settings across an update, a repair or an installation.
+//! `D/config` keeps its bytes except for the
 //! migrations publication is allowed to perform, and each of those is
 //! reported ("Update changed: ...").
 //!

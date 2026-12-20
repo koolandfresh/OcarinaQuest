@@ -66,4 +66,4 @@ Native/Authentic admission and OoT legacy shader families are unchanged.
 
 Local qualification receipts and run counts are outside Git under
 `W/analysis/parity/LIGHTSET/{PROGRESS,RESULTS}.md`. This document describes
-implementation, not an owner look approval or full-title parity verdict.
+implementation, not a visual approval or full-title parity verdict.

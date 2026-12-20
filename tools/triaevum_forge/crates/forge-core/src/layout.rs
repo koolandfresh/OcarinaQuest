@@ -571,7 +571,7 @@ mod tests {
         let product = root.join(WINDOWS.installed_runtime);
         assert_eq!(place_installed_runtime(root, &WINDOWS).unwrap(), product);
         assert_eq!(std::fs::read(&product).unwrap(), b"new runtime");
-        // The product name replaces the old root runtime (owner decision 2026-11-08).
+        // The product name replaces the old root runtime.
         assert!(!root.join("TriAevum.exe").exists(), "the legacy TriAevum.exe is removed");
         assert!(!root.join("SDL2.dll").exists());
         assert!(!root.join(".vcruntime140.dll.1.stale").exists());

@@ -1,4 +1,4 @@
-"""Android (arm64 APK) release contract and APK audit (owner directive 2026-11-09 12:20).
+"""Android (arm64 APK) release contract and APK audit.
 
 This module is the Android adapter's policy. It is separate from
 platform_policy.resolve_policy on purpose: the Windows/Linux/macOS contracts
@@ -27,7 +27,7 @@ except ImportError:
 
 FACTS = "android.json"
 ABI_DIR = "lib/arm64-v8a/"
-PAGE_SIZE = 0x4000  # 16 KiB pages (FORKS_REPORT 2026-11-01 row 2)
+PAGE_SIZE = 0x4000  # 16 KiB pages
 REQUIRED_LIBRARIES = (
     "libSDL2.so", "libTriAevum.so", "libtriaevum_title_bootstrap.so", "libtriaevum_title_aot.so",
     "libtriaevum_forge.so", "libc++_shared.so",

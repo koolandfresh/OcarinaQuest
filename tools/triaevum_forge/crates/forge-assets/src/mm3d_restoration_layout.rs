@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Project Restoration layout files rebuilt at install time from the user's
-//! dump (recipe `triaevum_restoration_layout_v1`, coordinator item
-//! C-DISTRO-1). The Moonfall Curse package ships no game bytes: dump members
+//! dump (recipe `triaevum_restoration_layout_v1`).
+//! The Moonfall Curse package ships no game bytes: dump members
 //! are read from the user's `layout/Joker.Main.Play.gar`, modified members
 //! and `Joker.mfpj` are BPS patches of their dump base, and only the
 //! Restoration-original members ship (GPL-2.0-or-later, see

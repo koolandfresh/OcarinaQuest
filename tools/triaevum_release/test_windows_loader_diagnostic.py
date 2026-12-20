@@ -54,7 +54,7 @@ class WindowsLoaderDiagnosticTests(unittest.TestCase):
         self.assertEqual(report["modules"][0]["imports"][0]["checked"], 1)
 
     def test_the_product_named_game_is_diagnosed(self):
-        # Owner decision 2026-11-08: the installed game takes the product name.
+        # The installed game takes the product name.
         for name in ("OcarinaQuest.exe", "Moonfall_Curse.exe"):
             code, report = self.probe(import_fixture(["Sleep", "TriAevumMissingExportFixture"]), name)
             self.assertEqual(code, 1)

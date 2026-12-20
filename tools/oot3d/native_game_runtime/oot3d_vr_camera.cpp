@@ -280,9 +280,9 @@ constexpr CutsceneViewRule kCutsceneViews[] = {
     // Deku Tree's vision of Ganondorf riding out of the fire
     {71, kAnyCutscene, kAnyAge, CutsceneView::Camera, "the legends (the goddesses' scene)"},
     // Kakariko burning: Sheik, the shadow, the Nocturne of Shadow
-    // (Kakariko burning, scene 82, is Link's eyes since 15 Dec: the owner's list)
-    // The owner's list (15 Dec), child Hyrule Field's scripted cutscenes: Ganondorf at the drawbridge after the
-    // three stones, Zelda's escape, the Ocarina of Time and the Song of Time's flashback, until control returns
+    // The burning Kakariko scene (82) uses first person.
+    // Use the scripted camera in child Hyrule Field until control returns after the drawbridge,
+    // Zelda's escape, the Ocarina of Time and the Song of Time flashback.
     {81, 0xFFF0U, kChild, CutsceneView::Camera, "Hyrule Field: Ganondorf and Zelda's escape"},
     {81, 0xFFF1U, kChild, CutsceneView::Camera, "Hyrule Field: Ganondorf and Zelda's escape"},
     {81, 0xFFF2U, kChild, CutsceneView::Camera, "Hyrule Field: the Ocarina of Time"},
@@ -1209,8 +1209,8 @@ bool LockOnTargetPoint(oot3d::recomp::a32::MemoryBus &memory, uint32_t player, u
         !memory.Read32(player + 0x1710U, &flags1) || (flags1 & 0x20000040U) != 0U ||
         !memory.Read32(player + 4U, &linkFlags) || (linkFlags & 0x100U) != 0U || !memory.Read32(focus, &idWord))
         return false;
-    // Enemies only (the owner, 15 Dec): the target's hostile flag (actor flags 0x4), the one that makes the game's
-    // lock-on arrow yellow. Navi's points of interest, people, signs and other targets leave the view alone.
+    // Only targets with the hostile flag (0x4) change the view. This is the yellow lock-on arrow.
+    // Points of interest, people and signs leave the view unchanged.
     uint32_t targetFlags = 0U;
     if (!memory.Read32(focus + 4U, &targetFlags) || (targetFlags & 0x4U) == 0U) return false;
     Vec3 at;
@@ -4801,9 +4801,9 @@ void UpdateVrIssueLog(Oot3dNativeGame::NativeA32Process &process) {
     std::fprintf(stderr, "TRIAEVUM_VR issue logged: %s\n", folder.c_str());
 }
 
-// The pause menu opens only while the player can move Link (the owner, 15 Dec): no cutscene (the play state's
-// cutscene state, a scripted cutscene index from 0xFFF0) and Link not held by the game (stateFlags1 0x20000000),
-// talking or reading (0x40) or receiving an item (0x400). Read only, no call into the game.
+// Pause requires free movement. Check the cutscene state and scripted indices from 0xFFF0,
+// then reject forced movement (stateFlags1 0x20000000), dialogue (0x40) and item receipt (0x400).
+// This check reads state without calling the game.
 bool VrLinkCanMove(oot3d::recomp::a32::MemoryBus &memory, uint32_t play) {
     uint8_t csState = 0U;
     uint32_t index = 0U, player = 0U, flags1 = 0U;

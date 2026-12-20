@@ -9,7 +9,7 @@
 //! The explanation catalogue of forge-core (`forge_core::explain::TEXTS`) is
 //! resolved through the same language (`forge_core::explain::translated_text`).
 //!
-//! The window's languages follow the owner's decision 8: the game languages
+//! The window supports the game languages
 //! of the ROM in use (the recognized ROM, else the installed title); before
 //! a ROM is known, the system language when a supported ROM provides it,
 //! else English. The user's choice is kept in Forge's own settings
@@ -26,7 +26,7 @@ mod pseudo;
 use forge_core::explain::Explanation;
 
 /// The game this Forge prepares, as the window names it: the product name of
-/// the title's `product.json` (owner decision 2026-11-09: the MM3D Forge is
+/// the title's `product.json` (the MM3D Forge is
 /// "Moonfall Curse"; every other text stays shared between the two Forges).
 #[cfg(not(feature = "title-mm3d"))]
 pub const TITLE_NAME: &str = "OcarinaQuest";

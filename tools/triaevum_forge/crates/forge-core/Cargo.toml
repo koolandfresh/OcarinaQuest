@@ -25,8 +25,8 @@ forge-mods = { path = "../forge-mods", default-features = false }
 forge-native = { path = "../forge-native" }
 forge-prepare = { path = "../forge-prepare" }
 forge-rom = { path = "../forge-rom" }
-# Publisher signatures (Ed25519) of update packages (desktop, UX plan WP-04B,
-# owner decision 10) and of the Android Forge package (forge-android): the
+# Publisher signatures (Ed25519) of update packages (desktop)
+# and of the Android Forge package (forge-android) use the
 # same ring the HTTPS client already links.
 ring = "0.17"
 serde_json.workspace = true

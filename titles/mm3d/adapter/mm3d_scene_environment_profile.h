@@ -4,7 +4,7 @@
 // now own the group defaults (including night), loaded by SceneEnvironmentRuntime
 // exactly like OoT3D. Never select this ahead of user/release profile files.
 //
-// Owner decision Q-P1 (b), 2026-11-06: an OoT3D-style base profile per group,
+// An OoT3D-style base profile per group,
 // applied by function. This conservative fallback predates the full profile
 // evaluator and adds no authored lights:
 // - Scene lights (the environment's sun/moon records, which the lighting

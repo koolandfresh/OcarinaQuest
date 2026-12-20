@@ -3,7 +3,7 @@
 
 //! Enhancements (UX plan WP-07): the HD interface pack, the catalogued
 //! Vanilla+ Link remodel, the user's own texture pack and the explicitly
-//! unsupported custom RomFS folder (owner decision 6). Each card shows three
+//! unsupported custom RomFS folder. Each card shows three
 //! separate states: downloaded or imported, enabled (the user's choice) and
 //! applied (what the installed game routes, `forge_core::enhancements`).
 //! "Apply changes" runs the repair in place with the current choices from

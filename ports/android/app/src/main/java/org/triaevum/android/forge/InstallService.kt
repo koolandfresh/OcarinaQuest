@@ -153,7 +153,7 @@ class InstallService : Service() {
 
     /**
      * Main thread: runs "refresh" (bind the new APK to the prepared game) or "repair" without the
-     * ROM. [hudLayout] is "keep" or "standard" (owner decision 4); [allowDowngrade] is the user's
+     * ROM. [hudLayout] is "keep" or "standard"; [allowDowngrade] is the user's
      * confirmation of an older package (decision 10). False when a job is already running.
      */
     fun maintain(kind: ForgeJob, hudLayout: String, allowDowngrade: Boolean): Boolean {
@@ -170,7 +170,7 @@ class InstallService : Service() {
 
     /**
      * Main thread: downloads the HD interface pack into the app's data folder. Only ever started
-     * by the user's tap (owner decision 5); the next installation applies it. False when a job is
+     * by the user's tap; the next installation applies it. False when a job is
      * already running.
      */
     fun downloadHdPack(): Boolean =

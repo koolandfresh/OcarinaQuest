@@ -5,7 +5,7 @@
 //! (downloaded or imported), what the user wants (enabled), and what the
 //! installed title routes (applied); applying the changes from the game data
 //! kept from the ROM; importing the user's texture pack; and the explicitly
-//! unsupported custom RomFS folder (owner decision 6).
+//! unsupported custom RomFS folder.
 //!
 //! - Applying is the repair in place (`repair::repair_installation`): the kept
 //!   ROM data (`sources/`) is rehashed, every asset whose receipt still proves

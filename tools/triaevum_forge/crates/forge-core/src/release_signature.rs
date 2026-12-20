@@ -1,7 +1,7 @@
 // Copyright TriAevum contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Publisher signatures on update packages (owner decision 10).
+//! Publisher signatures on update packages.
 //!
 //! The release manifest already hashes every package file, which proves the
 //! package is internally consistent, not who made it. The publisher signs

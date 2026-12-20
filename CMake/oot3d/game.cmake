@@ -225,7 +225,7 @@ target_link_libraries(triaevum_title_shader_preparation_tests PRIVATE
     oot3d_native_game_runtime oot3d_ui_menu oot3d_native_control_config)
 oot3d_target_defaults(triaevum_title_shader_preparation_tests FOLDER Tests)
 
-# Recorded negatives of the D4 revert (owner decision 2b): the reverted D4
+# Regression cases for the D4 revert. The reverted D4
 # selection and a fixed-step session without its forcing must both fail.
 # Not registered with CTest (they exit 1 by design).
 foreach(mutant D4 FIXED_STEP)
@@ -316,7 +316,7 @@ if(WIN32)
     target_sources(oot3d_native_game PRIVATE
         tools/oot3d/native_game_runtime/triaevum_windows.manifest
         tools/oot3d/native_game_runtime/triaevum_windows.rc)
-    # Owner decision 12 (UX plan WP-03): players get no console window; an
+    # Players get no console window; an
     # error that ends the game shows a dialog (triaevum_fatal_report.h) and
     # developers ask for a console with --console (triaevum_console.h).
     # Redirected output (scripts, Forge, release probes) is inherited as

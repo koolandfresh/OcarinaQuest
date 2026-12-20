@@ -17,7 +17,7 @@
 // scale about (373,15) and shift right by the 16:9 margin, the D-pad about
 // (20,42) shifting left, so live panes, never constants, give the centres.
 // The I/II -> ZL/ZR assignment is a touch-layout choice (a touch control has
-// no chord); see OVERLAY RESULTS owner questions.
+// no chord).
 #include "three_ds_touch_anchors.h"
 
 #include <array>

@@ -3,7 +3,7 @@
 Continuation of the observed-subset shader qualification, source runtime
 `c7d57e76`. This is **not complete MM3D parity**, a supported Forge recipe,
 or whole-title shader coverage. No renderer/shader/profile changes in this
-slice. The coordinator approved a lane-local lock-owning headless launcher.
+slice. The headless launcher holds a separate lock for this run.
 
 ## Reproduction and ownership
 
@@ -12,7 +12,7 @@ slice. The coordinator approved a lane-local lock-owning headless launcher.
 portable pack, pipeline manifest and optional title vertex/pass pack. It checks
 the retained runtime source receipt before launch, refuses an existing output
 attempt, uses four preparation workers, disables crash dialogs, and checks the
-owner's I: 8 GiB floor before taking the lock and again before launch.
+8 GiB free-space minimum before taking the lock and again before launch.
 
 The launcher acquires `<work>/gpu-run.lock` with mkdir and a unique
 owner token, waits boundedly, and releases only its own token. It never reclaims
@@ -89,7 +89,7 @@ Still open: exact smoke image equivalence; broad shader/material/effect census
 and LineShader geometry translation; static-shadow eligibility with actual
 all-variant stability/interaction evidence; complete rigid opaque room-shell
 producer/setup identity and Forge interior masks; remaining emissive analogues,
-positive material/reflection/underwater qualification; coordinator integration
+positive material/reflection/underwater qualification; integration
 and product/platform/owner-look acceptance. Do not publish the observed pack as
 complete, add guessed static IDs, turn unknown fullbright materials into lights,
 or reuse header fingerprints as full room geometry identities.

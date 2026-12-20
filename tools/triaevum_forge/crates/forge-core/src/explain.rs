@@ -193,8 +193,8 @@ fn required(key: &str) -> &'static str {
     text(key).unwrap_or_else(|| panic!("explanation text {key} is missing"))
 }
 
-// The catalogue in the other game languages of the supported ROMs (UX plan
-// WP-10, owner decision 8), keyed like [`TEXTS`].
+// The catalogue in the other game languages of the supported ROMs,
+// keyed like [`TEXTS`].
 mod de;
 mod es;
 mod fr;

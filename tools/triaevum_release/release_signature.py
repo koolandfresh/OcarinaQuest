@@ -1,4 +1,4 @@
-"""Publisher signatures of release packages (UX plan WP-04B, owner decision 10).
+"""Publisher signatures of release packages.
 
 The release manifest hashes every package file, which proves a package is
 consistent, not who made it. The publisher signs the manifest's exact bytes
@@ -12,7 +12,7 @@ the repository, named by `--key` or TRIAEVUM_RELEASE_SIGNING_KEY, optionally
 encrypted with TRIAEVUM_RELEASE_SIGNING_PASSPHRASE. Publisher tooling; needs
 the `cryptography` package (`pip install cryptography`).
 
-    # once, by the owner (docs/TRIAEVUM_UPDATE_SIGNING.md):
+    # once, by the release signer (docs/TRIAEVUM_UPDATE_SIGNING.md):
     python tools/triaevum_release/release_signature.py generate-key --private-key D:/keys/triaevum-release.pem --add
     # each release, after package_release.py and before archive_release.py:
     python tools/triaevum_release/release_signature.py sign --package <package folder>

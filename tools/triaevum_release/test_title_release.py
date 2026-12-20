@@ -44,7 +44,7 @@ class TitleReleaseTests(unittest.TestCase):
         self.assertIsNone(facts["input_coverage"])
         self.assertEqual(title_release("oot3d")["input_coverage"].name, "input_coverage")
         # Every Windows Forge binary is per title, the update helper too (its
-        # own steel-mask icon, owner decision 2026-11-08): each crate's feature.
+        # own steel-mask icon): each crate's feature.
         for crate in ("forge-desktop", "forge-cli", "forge-update-helper"):
             self.assertIn(f"{crate}/title-mm3d", facts["forge_features"])
 

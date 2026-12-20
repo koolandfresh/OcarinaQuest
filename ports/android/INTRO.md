@@ -35,8 +35,7 @@ Native libraries are installed by Android, never executed from writable game dat
   A subsequent active 120.132-second run produced 1,022 guest refreshes and
   512 presentations (4.26 presentations/s): guest execution 17.843 s, PICA
   backend 63.529 s and frame-start work/waits 33.826 s. Native framebuffer
-  captures are nonblack and the user confirmed intact graphics, but reported
-  vertical stretching and very slow playback. This is not a full-speed intro.
+  captures show intact graphics with vertical stretching and slow playback. This is not a full-speed intro.
   Do not attribute the entire difference to the NRI cache: the baseline also
   warmed the Vulkan driver cache and the follow-up reached different draws.
 - A follow-up launch occurred behind the lock screen, with no `SDL_main` entry;

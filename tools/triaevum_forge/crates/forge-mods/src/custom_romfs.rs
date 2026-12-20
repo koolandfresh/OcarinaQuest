@@ -1,7 +1,7 @@
 // Copyright TriAevum contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The custom RomFS folder (owner decision 6, UX plan WP-07): explicitly
+//! The custom RomFS folder: explicitly
 //! unsupported, user-supplied files that replace files of the game's RomFS
 //! through the same O3RO overlay as the catalogued mods. Off by default;
 //! never packaged or redistributed; no support promise.

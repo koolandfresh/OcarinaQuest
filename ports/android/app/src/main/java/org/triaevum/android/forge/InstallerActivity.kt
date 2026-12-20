@@ -70,7 +70,7 @@ import java.io.File
  * Saves and backups and to the diagnostics report, offers that report after the previous session
  * ended abnormally, and opens either page when the game's menu asked for it on its way out.
  *
- * The optional HD interface pack (UX plan WP-09/WP-07, owner decision 5) has a card of its own:
+ * The optional HD interface pack has a card of its own:
  * nothing is downloaded unless the user taps Download; on a mobile or metered network a warning
  * with the download size comes first (never a Wi-Fi-only rule), offline the screen says so, and an
  * archive downloaded elsewhere can be imported with the document picker. Both run in
@@ -359,7 +359,7 @@ class InstallerActivity : Activity() {
     }
 
     /**
-     * Download, the user's choice (owner decision 5): offline says so; a mobile or metered network
+     * Download, the user's choice: offline says so; a mobile or metered network
      * asks first, with the size; any other network starts at once. Never limited to Wi-Fi.
      */
     private fun requestHdDownload() {
@@ -764,7 +764,7 @@ class InstallerActivity : Activity() {
 
     /**
      * Update or Repair without the ROM. The user's HUD layout is kept unless they choose the
-     * standard one (owner decision 4): when theirs differs, they are asked first.
+     * standard one: when theirs differs, they are asked first.
      */
     private fun startMaintenance(kind: ForgeJob) {
         val profileRoot = getExternalFilesDir(null) ?: return
@@ -810,7 +810,7 @@ class InstallerActivity : Activity() {
         withService { it.maintain(kind, hudLayout, allowDowngrade) }
     }
 
-    /** The update offers an older package than the installed one (owner decision 10). */
+    /** The update offers an older package than the installed one. */
     private fun askDowngrade(result: JSONObject) {
         AlertDialog.Builder(this)
             .setTitle(R.string.forge_downgrade_title)

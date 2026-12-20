@@ -247,7 +247,7 @@ class PublicReleaseAuditTests(unittest.TestCase):
             self.assertTrue(result.ok, result.errors)
 
     def test_no_layout_archive_in_a_moonfall_curse_package(self) -> None:
-        # C-DISTRO-1 (coordinator D25): the MC package ships Project
+        # The MC package ships Project
         # Restoration's layout recipe, BPS patches and original members only;
         # the Forge rebuilds the .gar/.mfpj files from the user's dump. No role
         # may carry a .gar or .mfpj, and the new roles are pinned.

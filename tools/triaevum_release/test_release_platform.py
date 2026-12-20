@@ -110,7 +110,7 @@ class ReleasePlatformTests(unittest.TestCase):
             self.assertEqual(list(root.glob(".*.stale")), [])
 
     def test_the_installed_executable_takes_the_product_name(self):
-        # Owner decision 2026-11-08: titles/<title>/product.json.
+        # See titles/<title>/product.json.
         self.assertEqual(product_executable("oot3d"), "OcarinaQuest.exe")
         self.assertEqual(WINDOWS.installed_runtime, product_executable("oot3d"))
         self.assertEqual(launch_profile_name(WINDOWS), "OcarinaQuest.launch.json")

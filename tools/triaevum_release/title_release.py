@@ -1,5 +1,5 @@
 """Per-title release facts for prepare_release: each title's Forge is its own
-release (owner decision 2026-11-08). OoT3D's values reproduce the existing
+release. OoT3D's values reproduce the existing
 release exactly; MM3D's Forge is built with the title-mm3d feature, carries its
 own recipe file and bundles Project Restoration's layout recipe, patches and
 original members as package resources (product content, never a user input;

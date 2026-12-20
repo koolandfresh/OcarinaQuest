@@ -171,7 +171,7 @@ Four new bounded attempts, one per test, with raw output on E: and no retries:
 
 F03/F18 remain open: live logo coverage, primitive identity/queues0–3, broad
 lifecycle/scene inventory, NIS appearance parity, MM developer-tools-OFF O7 and
-owner look approval are not established. Evidence and per-test hashes are in
+visual approval are not established. Evidence and per-test hashes are in
 `COMPOSITION/CONTINUATION/`; earlier receipts above remain historical.
 
 ## Primitive and quad contracts added after `72553f70`
@@ -228,7 +228,7 @@ Nine CPU suites and125 instruction/data guards pass. Builtin shader check covers
 still qualifies only measured walls, not the floor/all-materials. No new guide
 run is claimed here. Broad scene/lifecycle/atmosphere inventory, unknown primitive
 and queue associations, full-resolution upscaler UI, full normal qualification,
-full title matrix and owner look approval remain open.
+full title matrix and visual approval remain open.
 
 The assigned private-NRI build was restored and rebuilt dual-title
 (`oot3d;mm3d`, developer tools ON, registryv10), without a confirmation launch.
@@ -260,7 +260,7 @@ room-2 triangle corners and 34% of floor-facing corners lie within 0.95 of
 their face normal (median 0.83). The guide carries the native shading normal,
 so the deficit is content-bound, not a guide defect.
 
-**Status (coordinator decision, round 3): F18 closed, content-bound.** Smoothed
+**Status (round 3): F18 closed, content-bound.** Smoothed
 authored normals are an intrinsic game difference; acceptance is the
 opposite-hemisphere gate (0.28% <= 0.50%). Offline faceted sanity on the same
 retained capture (`F18/faceted_sanity.py`, no new run): 16 px tiles whose

@@ -3,8 +3,8 @@
 The source/mask editor, saved grass preset, placement caches, blades/cards,
 wind, interaction field and coarse/refined grass shadow grids are shared.
 MM3D supplies only its rule-file namespace and native collision facts.
-No authored grass rule is installed by default. The owner's example and
-captures live outside the repository in `W/analysis/parity/GRASS`.
+No authored grass rule is installed by default. Example captures are
+kept outside the repository.
 
 ## Rules
 

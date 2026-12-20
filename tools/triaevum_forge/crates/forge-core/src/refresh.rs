@@ -30,11 +30,11 @@
 //!   start halfway (the installation lock is still taken only for the
 //!   inspection and by the publication).
 //! - An existing TopScreen layout is kept unless the request says
-//!   `hud_layout: "standard"` (owner decision 4); every change to
+//!   `hud_layout: "standard"`; every change to
 //!   `D/config` is reported (`config_report`).
 //! - The installed package version is recorded beside the receipts
 //!   (`installed-package.json`), so a downgrade is detected and needs
-//!   `allow_downgrade` (owner decision 10; the confirmation is the
+//!   `allow_downgrade` (the confirmation is the
 //!   frontend's).
 //! - Android: the APK replaced both libraries, so the previous tuple is the
 //!   title file, the launch profile and the settings.
@@ -448,7 +448,7 @@ mod tests {
         assert_eq!(order("0.1.0-alpha.1", "0.1.0-alpha.2"), Ordering::Less);
         assert_eq!(order("0.1.0-alpha.1", "0.1.0-beta.1"), Ordering::Less);
         assert_eq!(order("0.1.0-alpha.1", "0.1.0"), Ordering::Less);
-        // Moonfall Curse alpha 1 is 0.5.0-alpha.1 (owner decision 2026-11-09).
+        // Moonfall Curse alpha 1 is 0.5.0-alpha.1.
         assert_eq!(order("0.5.0-alpha.1", "0.5.0-alpha.2"), Ordering::Less);
         assert_eq!(order("0.5.0-alpha.1", "0.5.0"), Ordering::Less);
         assert_eq!(order("0.5.0-alpha.2", "0.5.0-alpha.1"), Ordering::Greater);

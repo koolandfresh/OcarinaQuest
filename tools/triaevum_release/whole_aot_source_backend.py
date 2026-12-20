@@ -90,7 +90,7 @@ def _translator_identity_files() -> tuple[tuple[str, Path], ...]:
     )
 
 
-# Per-title whole-AOT frontends (owner decision 2026-11-08: Forge is per title).
+# Per-title whole-AOT frontends.
 # OoT3D's frontend is the shared A32 tooling's own inputs; every other title
 # names its inputs in titles/<title>/a32/whole_aot_frontend.json (title facts),
 # while the extractor and the product audit stay the shared mechanism.

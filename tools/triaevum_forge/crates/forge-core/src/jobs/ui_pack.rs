@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 //! The HD interface pack (OoT3D Vanilla UI/HUD) outside an installation,
-//! for frontends that offer it on their own (the Android installer, UX plan
-//! WP-09; owner decision 5: there it is always the user's choice):
+//! for frontends that offer it on their own (the Android installer
+//! always gives the user a choice):
 //!
 //! - `ui_pack_status`: whether the revision accepts the pack, whether it is
 //!   missing, stored as its original archive or prepared, its size, author

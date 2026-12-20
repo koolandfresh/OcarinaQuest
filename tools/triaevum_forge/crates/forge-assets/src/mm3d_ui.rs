@@ -113,8 +113,7 @@ pub fn verify_layer(layer: &Path, cancel: &CancelToken) -> Result<()> {
 }
 
 /// Called by the normal install worker after input verification. OoT is inert.
-/// Project Restoration is part of the MM3D product (owner decision
-/// 2026-11-08: dekui and Restoration are integrated product code, NOT Forge
+/// Project Restoration is part of the MM3D product (dekui and Restoration are integrated product code, NOT Forge
 /// inputs); the user's only input is the game dump. The package ships no
 /// game bytes (C-DISTRO-1): its Restoration folder (RESTORATION_RESOURCES)
 /// holds the layout recipe, BPS patches and the Restoration-original

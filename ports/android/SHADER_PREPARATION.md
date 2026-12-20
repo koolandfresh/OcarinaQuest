@@ -41,7 +41,7 @@ The updated APK used the prepared portable pack and this Adreno's cache, with
 native lighting/fog/TopScreen intact, advanced effects disabled by the Android
 policy, 1560x720 actual output, native 30 Hz and **no interpolation**. Vsync and
 30 Hz pacing are enabled: these runs qualify native-speed playback, not maximum
-uncapped throughput. The user confirmed intact landscape rendering.
+uncapped throughput. Landscape rendering was intact.
 
 | Same APK, 120-second run | PICA pack | Pass shader cache | Native game updates | Presentations |
 |---|---|---|---:|---:|

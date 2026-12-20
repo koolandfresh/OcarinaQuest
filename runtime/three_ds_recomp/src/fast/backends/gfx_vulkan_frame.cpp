@@ -379,7 +379,7 @@ void GfxRenderingAPIVulkan::StartFrame() {
             effects.ReflectionStrength = 1.0F;
             effects.ReflectionMaxDistance = std::max(effects.ReflectionMaxDistance, 3000.0F);
         }
-        // Image-quality experiments for the owner, default off (no preset
+        // Optional image-quality experiments, disabled by default (no preset
         // change): TRIAEVUM_MXAO_DEPTH_NORMALS=1 selects MXAO's own normals
         // from depth (no reader of the face normal: the geometry guide is
         // neither requested nor written); TRIAEVUM_MXAO_SHADING_RATE=0|1|2

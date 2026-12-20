@@ -31,7 +31,7 @@ class DiagnosticsActivity : Activity() {
     @Volatile private var closing = false
     private var text: String? = null
 
-    /** The installer's language before Android 13 (owner decision 8). */
+    /** The installer's language before Android 13. */
     override fun attachBaseContext(base: android.content.Context) =
         super.attachBaseContext(org.triaevum.android.forge.ForgeLocale.wrap(base))
 

@@ -69,8 +69,8 @@ int main() {
         "a prepared title session does not restore always-available programs");
   // The session, not the adapter, decides once a title has one.
   Check(!TitlePreparedShaders(TitleAdapter::Oot3dEur, &unprepared), "the adapter overrode its session");
-  // Owner decision 2b (2026-11-09, release decision D4 reverted): the window
-  // session selects the frame-reproducible program only for a fixed-step
+  // Window sessions select the frame-reproducible program only for a
+  // fixed-step
   // session (SetFrameReproducibleProgramSelection(hostArgs.FrameReproducible())).
   // Interactive OoT3D play may render the always-available program while a
   // draw's specialized program compiles; a fixed-step session still renders

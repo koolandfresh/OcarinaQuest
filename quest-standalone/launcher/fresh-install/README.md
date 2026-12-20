@@ -1,23 +1,4 @@
-# Quest 3 fresh-install timing · standalone 106
-
-One clean run reached the title state **19.065 seconds** after the file selection result. Play was pressed automatically as soon as verification finished. No game import, settings, save files or shader caches were present in the test package beforehand. The game image was already on the device. This test excludes downloading and installing the APK, choosing the file in the picker, creating a save, watching the intro and controlling the player.
-
-| Milestone | Seconds since file selection |
-| --- | ---: |
-| Verified game manifest observed | 2.293 |
-| Installed 959 renderer cache files | 4.209 |
-| Installed portable shader pack | 7.883 |
-| Launcher reported setup complete | 7.886 |
-| Pressed Play in VR | 7.914 |
-| First headset picture | 12.667 |
-| Shader preparation screen started | 12.768 |
-| Shader preparation screen finished | 18.863 |
-| Title state, game kind 3 and mode 1 | 19.065 |
-| Periodic scene 107 confirmation | 22.593 |
-
-The renderer selected 2,250 recipes and prepared 2,249 eye and 2,249 game pipelines in 5.3 seconds. It reported zero driver compilations and two skipped jobs. The first ten-second sample including startup measured 50.4 fps. The next measured 60.0 fps at 120 Hz.
-
-The timing runner uses the Android monotonic clock. It polls setup at 30 ms and the runtime log at 50 ms. The scene log is periodic and can lag the title-state change. The run used a separate app ID. The assets and native libraries matched the signed standalone build 106 APK byte for byte.
+# Quest installation timing test
 
 ## Repeat the test
 

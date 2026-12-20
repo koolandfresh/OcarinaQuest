@@ -104,7 +104,7 @@ fn contract_digest(contract: &Map<String, Value>) -> String {
 }
 
 /// No recipe matched. A dump of another known title is named, with the Forge
-/// that prepares it (per-title Forge, owner decision 2026-11-08).
+/// that prepares it.
 fn unsupported_revision_for(program_id: u64, code_sha256: Option<&str>) -> ForgeError {
     let active = crate::title::ACTIVE;
     if let Some(foreign) = code_sha256.and_then(|digest| crate::title::foreign_title(&active, digest)) {

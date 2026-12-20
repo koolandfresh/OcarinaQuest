@@ -456,7 +456,7 @@ public:
     return true;
   }
 
-  // Owner decision Q-P1 (b): the base profile per group, applied to the
+  // The base profile per group, applied to the
   // Scene lights only (mm3d_scene_environment_profile.h).
   bool BaseSceneEnvironment(SceneEnvironmentGroup group, SceneEnvironmentProfile &profile) const override {
     auto base = Mm3dBaseSceneEnvironmentProfile(group);

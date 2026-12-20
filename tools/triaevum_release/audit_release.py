@@ -337,8 +337,7 @@ def _title_composition_errors(root: Path, title: str, composition: dict,
 
 
 def revision_recipe_path(declared: dict) -> str:
-    """The release's own recipe catalog: Forge is per title (owner decision
-    2026-11-08), so a release holds exactly one revision_recipe
+    """The release's own recipe catalog: Forge is per title, so a release holds exactly one revision_recipe
     (recipes/<title>.json), whichever title the release prepares."""
     paths = [path for path, item in declared.items() if item.get("role") == "revision_recipe"]
     if len(paths) != 1:

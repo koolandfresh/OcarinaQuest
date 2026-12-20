@@ -28,7 +28,7 @@ USER_DOCS = ("docs/USER_GUIDE.md", "docs/TRIAEVUM_USER_DATA.md")
 
 
 def require_title_forge(forge_bundle: Path, title_id: str) -> None:
-    """Forge is per title (owner decision 2026-11-08): the Rust Forge build
+    """Forge is per title: the Rust Forge build
     receipt must name the title's Forge features for Linux (title_release.py
     forge_features), so an OoT3D Forge is never staged as MM3D and vice versa."""
     expected = list(target_features(LINUX.target, title_release(title_id)["forge_features"]))

@@ -91,7 +91,7 @@ shared installation state (`ForgeNative.inspect`) and its explanation; Play is v
    says and never ends a session without the Quit confirmation (record what it does).
 10. **HD interface pack, Wi-Fi.** On an unmetered Wi-Fi network, the "HD interface pack
     (optional)" card says it is not on the device and shows its size, author and license.
-    Nothing downloads until Download is tapped (owner decision 5). Tap it: "Getting the HD
+    Nothing downloads until Download is tapped. Tap it: "Getting the HD
     interface pack", progress in sizes ("120 MB of 452 MB") on the screen and in the
     notification, no Play while it runs. Expect "The HD interface pack is on this device...",
     the card then says "Downloaded. It is applied the next time you install the game from your

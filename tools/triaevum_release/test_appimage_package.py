@@ -69,7 +69,7 @@ class AppImageTests(unittest.TestCase):
                 self.assertNotIn(forbidden, launcher)
 
     def test_mm3d_appdir_names_its_product_with_its_icons(self):
-        # Owner decisions 2026-11-08: the MM3D product's desktop entry and
+        # The MM3D product's desktop entry and
         # icons (titles/mm3d); OoT3D's stay the default.
         from tools.triaevum_release import appimage_package
         with tempfile.TemporaryDirectory() as temporary:

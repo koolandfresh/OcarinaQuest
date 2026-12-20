@@ -62,7 +62,7 @@ float TestItemSize() {
 // below the largest models (at the earlier size, 2.45, the Dungeon Map spanned about 20 degrees either side of its
 // centre; the sizes now are much smaller, so the box is well clear)
 constexpr float kTextBoxTop[2] = {200.0F, 141.0F};
-constexpr float kTextBoxBelowItem = 0.30F;   // radians (0.46 until 15 Dec: the owner's mockup brings the item down close above the box)
+constexpr float kTextBoxBelowItem = 0.30F;   // Vertical offset below the item, in radians.
 // Where a trade item is shown: above the dominant hand's grip, sized in metres against the hand (about a hand's
 // width across) rather than as a share of the game's size, which follows the world's scale
 constexpr float kAboveHandMetres = 0.10F;
@@ -83,9 +83,9 @@ constexpr float kTradeModelUnits = 12.0F;
 constexpr float kPi = 3.14159265358979F;
 
 // TRIAEVUM_VR_TOKEN_GAME=1: the token's message as the game has it (Link frozen, A to close), for comparisons.
-// Otherwise (the default again, 15 Dec) it closes by itself and Link is not frozen. The wrong-way walk once seen under
-// it was the stick under any message Link walks on under (Navi's too): that is fixed in oot3d_vr_input.cpp, where the
-// stick then goes by the player's facing, not the game camera's.
+// By default the message closes automatically and Link can move.
+// While messages allow movement, oot3d_vr_input.cpp interprets stick input
+// relative to the player's facing direction.
 bool TokenAsGame() {
     static const bool game = [] {
         const bool asGame = std::getenv("TRIAEVUM_VR_TOKEN_GAME") != nullptr;

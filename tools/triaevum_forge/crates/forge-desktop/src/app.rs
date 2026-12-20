@@ -324,7 +324,7 @@ impl ForgeApp {
         context.all_styles_mut(|style| style.spacing.scroll = egui::style::ScrollStyle::thin());
         let (sender, events) = channel();
         let (optional, contracts_error) = Optional::load(&installation);
-        // The kept choice (owner decision 5: on by default, UX plan WP-07).
+        // The kept choice (enabled by default).
         let hd_auto_download = forge_core::enhancements::hd_pack_enabled(&installation.data_root);
         let (mod_enabled, mod_settings_error) = match optional.enabled() {
             Ok(enabled) => (enabled, None),

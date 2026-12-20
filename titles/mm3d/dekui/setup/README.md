@@ -4,8 +4,7 @@
 
 `forge-assets::mm3d_ui::prepare` is called by the normal native install/apply
 worker for the exact supported MM code identity. It needs no Python or compiler
-at installation time. Project Restoration is part of the MM3D product (owner
-decision 2026-11-08: dekui and Restoration are integrated product code, not
+at installation time. Project Restoration is part of the MM3D product (dekui and Restoration are integrated product code, not
 Forge inputs), so its members are read from the MM3D package:
 
 ```text

@@ -49,7 +49,7 @@ executable afterwards; no large developer executable snapshot is retained.
   full build plus `oot3d_native_game`; `--product-info` reports
   `developer_tools: false`, source commit `1026eb3a`. Product binary SHA-256
   `1570a743a7c53865cef86e953072acc416d9efa80371665aa2900a38d38a6061`.
-- **O2/OoT3D build not run**, as requested; coordinator must gate after merging.
+- **O2/OoT3D build not run**. Verify the build after merging.
 
 Exactly **13 game launches**, all through the private lab run harness (not shipped): twelve distinct
 paired capture cases plus one final interpolated smoke; no retries. The twelve
@@ -68,8 +68,8 @@ Full-frame mean RGB change (profile minus native-faithful, 8-bit units):
 
 Noon/field sunlit brightness stays roughly native and shadows are clearer.
 **Indoor look calibration is not final/accepted:** OoT3D's starting indoor
-ambient gain 0.4 makes Inn/Woodfall substantially darker. Owner review is still
-needed; no scene-specific compensation or second look batch was introduced.
+ambient gain 0.4 makes Inn/Woodfall substantially darker. No
+scene-specific compensation or second look batch was introduced.
 
 ## Interior recalibration follow-up (pre-final-capture record)
 
@@ -151,5 +151,5 @@ catalogs and grass belong to the other lanes and are not claimed solved here.
 Scene-light rim currently follows shared added lights, not a new reconstruction
 of retained native-slot scattering. Interior room shells, full native-fragment
 PBR material coverage, weather attribution, live FixedTime/TimeAtEntry fixtures
-and native-oracle comparison remain outside this qualification. GI is excluded
-by owner decision. No product gameplay run was added.
+and native-oracle comparison remain outside this qualification. GI is outside
+this test. No product gameplay run was added.

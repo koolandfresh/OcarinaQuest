@@ -3,7 +3,7 @@ package org.triaevum.android.forge
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Owner decision 8, the same cases as forge-desktop's `choose_language`. */
+/** These cases also cover forge-desktop's `choose_language`. */
 class ForgeLocaleTest {
     @Test
     fun beforeAnyRomTheSystemLanguageIfASupportedRomHasIt() {

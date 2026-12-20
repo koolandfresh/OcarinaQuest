@@ -32,7 +32,7 @@ class LinuxLaunchTests(unittest.TestCase):
                                               "--ui-profile", "topscreen"])
 
     def test_prefers_the_product_named_profile(self):
-        # Owner decision 2026-11-08 (Linux names): the profile is named after
+        # The profile is named after
         # the installed product executable; the legacy one is a fallback only.
         self.save()
         product = dict(self.profile, arguments=["--title-plugin", "product.dll"])

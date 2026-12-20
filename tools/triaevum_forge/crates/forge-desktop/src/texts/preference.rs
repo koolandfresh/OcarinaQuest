@@ -7,8 +7,8 @@
 //! language the ROM in use does not provide is skipped (not forgotten), and
 //! the window falls back to the system language, then English.
 //!
-//! The same file keeps the HD interface pack choice (`hd_interface_pack`,
-//! owner decision 5, UX plan WP-07), which the engine reads for every
+//! The same file keeps the HD interface pack choice
+//! (`hd_interface_pack`), which the engine reads for every
 //! preparation (`forge_core::enhancements`); each writer keeps the other's
 //! members.
 

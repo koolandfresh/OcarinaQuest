@@ -52,17 +52,16 @@ Every pre-migration preference becomes 1; only marker 1 plus integral mode 1/2
 preserves a subsequent choice. The compatibility boolean derives from mode 2.
 The host audio consumer remains an integration task.
 
-## Stop/request
+## Archive pointer validation
 
-Resolved 2026-11-06 by slice S1 (next section); the original request is kept below.
+The language contract in the next section resolves this issue.
 
 PromptText's new upstream archive-pointer address `0x6b373c` has no direct native
 literal xref in the supplied reference image. `0x6b3744` is a data-range inference,
 not an established accessor proof. The changed NotebookPrompt/FileSelectPrompt
 and other localized UI builders depend on this read. Neither address has been
-installed in the port. The coordination log requests a proven containing
-accessor/xref, or a concrete source-owned language-publication contract derived
-from the registered message getter, before this shared UI slice continues.
+installed in the port. The shared UI requires a verified accessor or
+a language contract derived from the registered message getter.
 
 Remaining work resumes at inventory slice 3; MenuBackdrop, time/pad/source
 capabilities, localized messages/prices/classic time and transactional classic
@@ -183,7 +182,7 @@ Tip HUD (second S2 commit):
   v1.1 proof for the fields, now guard words: 0x5E8C24 `ldr r0,[r5,#0x2c8]` and 0x5E8F84
   `str r6,[r5,#0x2c8]` in the radar prepare/draw (upstream's "retail 5E8F84"), 0x5F0C48
   `str r1,[r0,#0x2c4]` / 0x5F0C4C `ldr r6,[r0,#0x2c8]` in the reserve routine.
-- Owner decisions (2026-11-06): no dekui FOV, widescreen or draw-distance control is added;
+- No dekui FOV, widescreen or draw-distance control is added;
   the renderer FOV multiplier, the window host and one renderer draw-distance setting own
   those, and dekui's values stay internal bases (cutscene FOV 49).
 - Tests: `hud_tests.cpp` (`oot3d_mm3d_dekui_hud_tests`, standalone target `hud`), adapted from

@@ -6305,7 +6305,7 @@ void SwordStruck(const char* what, const float* normal, const float* point, int 
         const bool softFloor = normal != nullptr && normal[1] > 0.7F &&
                                (material == 0 || material == 1 || (material >= 4 && material <= 8) || material == 11 ||
                                 material == 13 || material == 14);
-        // The shield in the other hand makes no sound at all (the owner, 16 Dec): the rebound and the feel stay
+        // Shield contact retains rebound and haptics without playing a sound.
         if (rules.Clink && point != nullptr && material != -1 && material < 100 && !softFloor) {
             // The sound first, the sparks the frame after: one game call a frame.
             // The metal shield in the other hand: its ring only (7). The game's burst of sparks there (6) is a foot

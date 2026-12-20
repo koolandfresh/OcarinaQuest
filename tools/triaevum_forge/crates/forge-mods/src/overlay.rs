@@ -462,7 +462,7 @@ pub fn prepare_romfs_mods(
         };
         applied.push(Applied { mod_, contract, members });
     }
-    // The unsupported custom RomFS folder (owner decision 6), off unless the
+    // The unsupported custom RomFS folder, off unless the
     // user turned it on; a folder that fails validation is left out whole.
     let mut custom = None;
     if crate::custom_romfs::enabled(data_root)? {

@@ -91,7 +91,7 @@ class MmSceneEmitterTests(unittest.TestCase):
         emitters = mm.model_emitters(mm.Model(data, 0))
         self.assertEqual([e["category"] for e in emitters], ["light-shaft"])
         self.assertEqual(emitters[0]["surfaces"], [f"{mm.content_hash(pixels):016x}"])
-    # F02(c), coordinator 2026-11-08: OoT3D's offline texel-colour rules are
+    # OoT3D's offline texel-colour rules are
     # ported (same thresholds); anything else must not read pixels.
     def test_texels_read_only_for_oot3d_offline_rules(self):
         for name in ("room_hikari_01", "room_mado_01", "room_lamp_01", "room_magic_01"):

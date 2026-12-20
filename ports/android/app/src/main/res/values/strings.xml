@@ -84,12 +84,12 @@
     <string name="forge_state_hd_working">Getting the HD interface pack</string>
     <string name="forge_state_hd_working_body">Your installed game is not changed. This continues while the phone is locked or this screen is closed.</string>
 
-    <!-- Installer language (owner decision 8: one of the ROM's game languages) -->
+    <!-- Installer language follows the supported game languages. -->
     <string name="forge_language_button">Language: %1$s</string>
     <string name="forge_language_title">Installer language</string>
     <string name="forge_language_not_kept">The language could not be kept for the next start.</string>
 
-    <!-- HD interface pack (UX plan WP-09, owner decision 5: always the user's choice) -->
+    <!-- The HD interface pack is optional. -->
     <string name="hd_title">HD interface pack (optional)</string>
     <string name="hd_credit">%1$s %2$s by %3$s, %4$s: higher-resolution HUD and menu textures. Nothing is downloaded unless you choose it.</string>
     <string name="hd_missing">Not on this device. Download it (%1$s) or import the .zip you downloaded from its page.</string>

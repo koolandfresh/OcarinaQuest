@@ -81,7 +81,7 @@ MM build was not reconfigured. Earlier headless/O2 receipts remain historical.
 
 Before any populated MM catalog can be adopted:
 
-1. Integrate the COMPOSITION lifetime producer through the coordinator. This
+1. Integrate the COMPOSITION lifetime producer. This
    CATALOGS branch currently attributes actor identity but not TemporalIdentity;
    a longer run of that implementation cannot repair lifetime0. Do not weaken
    the qualifier or treat an actor pointer as a spawn generation.

@@ -857,8 +857,8 @@ bool ApplyVrControllers(Oot3dNativeGame::NativeA32InputFrame &frame,
     if (!itemTrigger) shoulderPress = false;
     else if (!itemTriggerBefore && VrHandAtShoulder()) shoulderPress = true;
     itemTriggerBefore = itemTrigger;
-    // The Megaton Hammer's trigger blow only with vr.cfg hammer_trigger (off by default, the owner 16 Dec: for seated
-    // play; standing, the swing itself strikes)
+    // The hammer strikes on a swing by default. The hammer_trigger option in vr.cfg
+    // enables trigger strikes for seated play.
     const bool hammerHeld = VrHammerInHand() && !Fast::Vr::CurrentSettings().HammerTrigger;
     const bool triggerUse = VrItemTrigger(VrWheel().Selected,
                                           itemTrigger && !hammerHeld && !shoulderPress && !VrCombatClaimsTrigger() &&

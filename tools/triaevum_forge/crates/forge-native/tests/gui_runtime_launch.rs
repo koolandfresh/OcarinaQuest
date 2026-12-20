@@ -1,8 +1,8 @@
 // Copyright TriAevum contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! The Windows game is a GUI-subsystem program (owner decision 12, UX plan
-//! WP-03). Forge still runs it the way it always did: the product query reads
+//! The Windows game is a GUI-subsystem program.
+//! When Forge launches it, the product query reads
 //! its standard output through a pipe, and a failed run's error output and
 //! exit code reach the caller. Set TRIAEVUM_GUI_RUNTIME to a built
 //! TriAevum.exe to run this check; it is skipped otherwise.

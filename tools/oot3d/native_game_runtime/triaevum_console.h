@@ -1,7 +1,7 @@
 #pragma once
 
-// The Windows game is a GUI program: players never see a console window
-// (owner decision 12, UX plan WP-03). Developers ask for one with --console
+// The Windows GUI hides the console by default.
+// Developers can request one with --console
 // (anywhere on the command line; it is removed before the arguments are
 // parsed) or TRIAEVUM_CONSOLE=1: the game attaches to the console of the
 // program that started it, or opens its own. Output that is already

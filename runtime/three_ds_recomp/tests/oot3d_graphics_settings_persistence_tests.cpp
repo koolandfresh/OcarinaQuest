@@ -438,7 +438,7 @@ TEST(Oot3dGraphicsSettingsPersistence, RoundTripsAnisotropyAndDefaultsOlderFiles
     EXPECT_EQ(validation.Value.Anisotropy, 1U);
     candidate.Anisotropy = 16U;
     EXPECT_EQ(GraphicsSettingsService::Validate(candidate, capabilities).Value.Anisotropy, 16U);
-    // It is honoured in Authentic too (the owner's choice).
+    // It is honoured in Authentic too.
     candidate.Preset = GraphicsPreset::Authentic;
     EXPECT_EQ(GraphicsSettingsService::Validate(candidate, capabilities).Value.Anisotropy, 16U);
     capabilities.Set(GraphicsCapability::AnisotropicFiltering, false, "test");

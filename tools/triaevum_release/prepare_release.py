@@ -300,7 +300,7 @@ def prepare(args) -> dict:
     signing_key = args.signing_key or (Path(os.environ[release_signature.KEY_VARIABLE])
                                        if os.environ.get(release_signature.KEY_VARIABLE) else None)
     if signing_key is None and not args.candidate:
-        # Owner decision 10: Forge installs update packages only when signed.
+        # Forge installs update packages only when signed.
         raise ValueError("a release must be signed: pass --signing-key or set "
                          f"{release_signature.KEY_VARIABLE} (docs/TRIAEVUM_UPDATE_SIGNING.md)")
     result = package_release(layout_path, args.output, source_root=ROOT,

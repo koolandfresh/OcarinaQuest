@@ -1,4 +1,4 @@
-"""Per-title whole-AOT frontend (owner decision 2026-11-08: Forge is per title).
+"""Per-title whole-AOT frontend.
 
 The Forge's whole-AOT source frontend is selected by the prepared recipe's
 title: OoT3D keeps the shared A32 tooling's inputs, MM3D reads its own title

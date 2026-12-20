@@ -193,7 +193,7 @@ pub const ANDROID_TITLE_FORMAT: &str = "triaevum_android_title_v1";
 /// existing configuration on the device is kept).
 pub const ANDROID_CONFIG: &str = "TriAevum.android.json";
 
-/// What publication does with an existing TopScreen file (owner decision 4).
+/// What publication does with an existing TopScreen file.
 /// A missing file is always created from the standard profile.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum HudLayout {

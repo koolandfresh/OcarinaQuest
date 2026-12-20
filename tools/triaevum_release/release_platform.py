@@ -35,7 +35,7 @@ LEGACY_LAUNCH_PROFILE = "TriAevum.launch.json"
 
 def product_executable(title: str, titles_root: Path = TITLES_ROOT, *, os_name: str = "windows") -> str:
     """The installed game executable of `title` on Windows or Linux: the
-    product name (owner decisions 2026-11-08), a title fact in
+    product name, a title fact in
     titles/<title>/product.json (windows_executable, linux_executable)."""
     if os_name not in ("windows", "linux"):
         raise ValueError(f"No product executable fact for {os_name}")

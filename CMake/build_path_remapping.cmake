@@ -2,9 +2,7 @@
 # source, dependency, build or home paths: __FILE__ reaches every log line
 # (spdlog's [%@] source location) and assertion text. Each known root is
 # mapped to a short relative name, so a log shows runtime/three_ds_recomp/...
-# instead of the build host's checkout. The macOS port has its own module
-# (ports/macos/PathRemapping.cmake). Compiler flags only: no source, shader or
-# generated output changes, so the runtime's decisions are unaffected.
+# instead of the build host's checkout. Only compiler flags change.
 option(TRIAEVUM_REMAP_BUILD_PATHS "Map build-machine paths out of __FILE__ and debug info" ON)
 if(APPLE OR NOT TRIAEVUM_REMAP_BUILD_PATHS)
     return()

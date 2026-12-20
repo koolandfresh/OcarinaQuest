@@ -12,7 +12,7 @@ import java.util.Locale
 import org.json.JSONObject
 
 /**
- * The installer's language (owner decision 8, the desktop Forge's rule in forge-desktop
+ * The installer's language (matching the desktop rule in forge-desktop
  * `texts::choose_language`): one of the game languages of the ROM in use; before a ROM is known,
  * one of the languages a supported ROM provides. The user's own choice comes first, then the
  * system language, then English; a language without translated texts shows the English ones.

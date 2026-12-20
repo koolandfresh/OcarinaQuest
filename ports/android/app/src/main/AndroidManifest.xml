@@ -9,7 +9,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Only the optional HD interface pack download uses the network, and only when the user
-         taps Download (owner decision 5); the network state tells a mobile or metered
+         taps Download; the network state tells a mobile or metered
          connection apart, so the installer can warn with the size first. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />

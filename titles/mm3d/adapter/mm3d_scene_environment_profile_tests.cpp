@@ -1,4 +1,4 @@
-// MM3D's base scene environment per group (owner decision Q-P1 (b)): the
+// MM3D's base scene environment per group: the
 // shape native fragment lights take, applied to the Scene lights only, in
 // every known group (Indoor included, as OoT3D); unknown groups stay native. Exercised through the scene environment
 // runtime and the shared fragment-balance builder, with light bindings shaped

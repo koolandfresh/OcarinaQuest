@@ -11,7 +11,7 @@
 //!    members, for this system, with a precompiled catalogue that supports
 //!    the installed game revision. The replace/remove set comes from the
 //!    installed and the new manifest ([`crate::package_inventory`]); a
-//!    downgrade needs `allow_downgrade` (owner decision 10).
+//!    downgrade needs `allow_downgrade`.
 //! 2. **Stage** into `A/.update-<version>-<pid>/package` on the same volume,
 //!    every file hashed while it is written, then the catalogue, title
 //!    module and runtime bindings checked by the catalogue code; the

@@ -14,7 +14,7 @@ val nativeStage = providers.gradleProperty("triaevumNativeStage")
 // recipes, resources, tables, shader corpus). Optional for developer APKs.
 val forgePackage = providers.gradleProperty("triaevumForgePackage")
 
-// Release APKs (owner directive 2026-11-09): one flavor per title. The title facts
+// Release APKs: one flavor per title. The title facts
 // (application id, label, version) are read from titles/<title>/android.json, the
 // file tools/triaevum_release/android_release_policy.py audits against; a missing
 // or invalid fact fails the configuration. The `dev` flavor keeps the developer

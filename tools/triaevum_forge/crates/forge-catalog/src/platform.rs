@@ -12,8 +12,8 @@ use serde_json::{Map, Value};
 
 use crate::pyjson::py_str;
 
-/// The installed Windows game executable takes the PRODUCT name (owner
-/// decision 2026-11-08): a title fact, `windows_executable` of
+/// The installed Windows game executable takes its product name
+/// from `windows_executable` of
 /// `titles/<title>/product.json`. The Forge is built per title, so the MM3D
 /// Forge (feature `title-mm3d`) installs "Moonfall_Curse.exe" and the OoT3D
 /// Forge "OcarinaQuest.exe". The package keeps the build output
@@ -22,8 +22,8 @@ use crate::pyjson::py_str;
 pub const WINDOWS_PRODUCT_EXECUTABLE: &str = "OcarinaQuest.exe";
 #[cfg(feature = "title-mm3d")]
 pub const WINDOWS_PRODUCT_EXECUTABLE: &str = "Moonfall_Curse.exe";
-/// The installed Linux game binary takes the product name too (owner
-/// decision 2026-11-08, Linux names): `linux_executable` of
+/// The installed Linux game binary takes its product name
+/// from `linux_executable` of
 /// `titles/<title>/product.json`. The Linux package keeps the build output
 /// `TriAevum` at its root; Forge's install step renames it in place.
 #[cfg(not(feature = "title-mm3d"))]

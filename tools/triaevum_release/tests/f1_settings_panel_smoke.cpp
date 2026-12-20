@@ -432,7 +432,7 @@ void CheckControlPersistence() {
     Frame(); Frame();
     Click("Controls");
     if (!labelVisible("Quick put away")) Click("Gameplay");
-    // On by default like OoT3D's TopScreen profile (coordinator decision 2026-11-08).
+    // On by default like OoT3D's TopScreen profile.
     Check(mmControls->Snapshot().Config.QuickPutAway, "MM3D quick put away does not start on");
     Click("Quick put away");
     Check(!mmControls->Snapshot().Config.QuickPutAway, "MM3D quick put away did not preview through the controls owner");

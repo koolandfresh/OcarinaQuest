@@ -125,7 +125,7 @@ class SwingGate {
         return (a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z);
     }
 };
-// OoT3D's own gate (not Majora's Mask VR's; the sword rework's stage 2, 12 Dec): a swing counts by the HAND.
+// OoT3D measures grip movement for swings. Majora's Mask VR uses the blade tip.
 // SwingGate above watches the blade's tip, where a 20 degree turn of the wrist is 28 cm of travel: a waggle
 // counted as a swing. Here the grip must itself move: a swing is legal by time above a speed and good by the
 // distance travelled (Until You Fall's rule). The tip may add to both - a share of what it does beyond the

@@ -1,7 +1,7 @@
 // Copyright TriAevum contributors
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-//! Per-title Forge (owner decision 2026-11-08): the build's title decides the
+//! Per-title Forge: the build's title decides the
 //! supported revisions it loads; the other title's dump is rejected with a
 //! diagnostic that names that title. Run once per build:
 //!   cargo test -p forge-catalog --test per_title_forge                 (OoT3D)

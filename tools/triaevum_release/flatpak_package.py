@@ -23,7 +23,7 @@ ASSETS = Path(__file__).resolve().parent / "flatpak"
 # so Flatpak exports them.
 ICONS = Path(__file__).resolve().parent / "branding/linux"
 REPOSITORY = Path(__file__).resolve().parents[2]
-# Per title (Forge is per title, owner decisions 2026-11-08): the app ID (the
+# Per title: the app ID (the
 # Rust Forge's forge-catalog title.rs package_identity, which the Forge checks
 # against FLATPAK_ID), the desktop entry, the launcher wrapper (its data folder
 # is the title's data_namespace) and the hicolor icons. The MM3D facts live in

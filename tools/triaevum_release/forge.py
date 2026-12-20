@@ -110,7 +110,7 @@ class ForgeError(RuntimeError):
     pass
 
 
-# Per-title recipe catalogs (owner decision 2026-11-08: Forge is per title).
+# Per-title recipe catalogs.
 # A packaged Forge carries only its own title's recipes/<title>.json; the
 # source tree knows both. The prepared content's recipe id selects the title
 # whose whole-AOT frontend builds it.

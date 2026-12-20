@@ -1,4 +1,4 @@
-"""Publisher signatures of release packages (UX plan WP-04B, owner decision 10)."""
+"""Publisher signatures of release packages."""
 
 import json
 import tempfile

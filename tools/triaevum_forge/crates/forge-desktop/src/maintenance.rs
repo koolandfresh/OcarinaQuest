@@ -4,8 +4,8 @@
 //! Update and Repair in place from Home (UX plan WP-04A): the forge-core
 //! `refresh` and `repair` jobs, without the ROM.
 //!
-//! Before either starts, owner decision 4 is asked when it matters: if the
-//! user's TopScreen layout differs from the standard profile, "Reset the HUD
+//! Before either operation, check the TopScreen layout.
+//! If it differs from the standard profile, "Reset the HUD
 //! layout to the standard profile?" lists what would change, with Keep mine
 //! (the default) and Use standard. An update that finds an older package
 //! asks before installing it (decision 10). The result says what the
