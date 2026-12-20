@@ -1,0 +1,135 @@
+<p align="center">
+  <img src="ports/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="112" height="112" alt="OcarinaQuest blue ocarina">
+</p>
+
+<h1 align="center">OcarinaQuest</h1>
+
+<p align="center">
+  <strong>The Legend of Zelda: Ocarina of Time 3D in first-person VR</strong><br>
+  Meta Quest 3 standalone &nbsp; · &nbsp; Windows PCVR via OpenXR
+</p>
+
+<p align="center">
+  <a href="#before-you-start">Requirements</a> &nbsp; · &nbsp;
+  <a href="#quest-3">Quest setup</a> &nbsp; · &nbsp;
+  <a href="#windows-pcvr">PCVR setup</a> &nbsp; · &nbsp;
+  <a href="#controls">Controls</a> &nbsp; · &nbsp;
+  <a href="#randomizer">Randomizer</a>
+</p>
+
+OcarinaQuest is an unofficial VR adaptation of *Ocarina of Time 3D*. 
+
+
+**You’ll need your own copy of the Nintendo 3DS game.** OcarinaQuest does not include the game or download it for you.
+
+## What's in the game
+
+- **Ocarina of Time in full VR.** A VR port that's designed carefully for the best possible experience.
+- **120hz full speed** on the Quest 3 and PCVR
+- **All weapons fully implemented into VR**, such as real bow and slingshot motions
+- **Brand new menus** and item selection wheels
+- **VR Gestures**  Draw the sword and bow/slingshot (draw from behind your shoulders), change boots (touch your boots) and use the ocarina (raise the controller to near your mouth and press trigger) without using menus. 
+- **Fully explorable market/town** The town/market in both eras is now in full first person view, with adjustments made to finish incomplete buildings. The temple of time courtyard/market is now seamless. I've had to move some NPCs to the back alley and drawbridge area to reduce the hit on framerate. The Castle Courtyard stealth area is now also in first person.
+- **Adjusted combat for VR** (shield parry, blocking, auto-turn lock-on)
+- **Enemies in adult era Hyrule Field**, like in the 2026 remake. I've always been irritated by being told the world is full of monsters after 7 years, when you only encounter Poe enemies in the field. Not any more!
+- **Proper throwing of objects** - want to lob pots at enemies, or throw bombs as far as you can? Yes, you can destroy all the pottery as you've never done so before.
+- **Master Quest**, complete with a mirrored world, accessible from the start
+- **New areas...and new enemies!** There's a suspicious golden gauntlet boulder in Hyrule Field now, what could be under it?!
+- **Randomizer** Fully featured - everything included from the N64 one.
+
+## Notes on VR implementation
+
+With regards to gameplay, the main issue I had was that many gameplay elements in Ocarina of Time simply do not translate as they are to VR. Therefore I've made the following changes:
+
+- Spinning in VR is not nice. The charge spin is now a charge attack - you attack while the sword is charged for extra damage.
+
+- The biggoron sword and megaton hammer need a reason for requiring two hands. The reason I've settled on is that...they're heavy. They're harder to use with one hand, but stable with two hands gripping. 
+
+- The same logic as above goes for the Hylian Shield as a child. We can't have it function the same way it does in the original, so instead I've made it slow you down when being used, and the sword is unusable at the same time. The result is it has the same use as expected, adapted for VR.
+
+## Before you start
+
+Use an **unmodified, decrypted European copy** of *Ocarina of Time 3D*. Both installers accept either of these inputs.
+
+- A `.3ds` or `.cci` cartridge image.
+- A folder containing `code.bin`, `exheader.bin` and `romfs.bin` together.
+
+The installer verifies your game before setup. Encrypted images, other regions, modified copies and `.cia` packages are unsupported.
+
+| | Quest 3 | Windows PCVR |
+|---|---|---|
+| Package | `OcarinaQuest-Quest.apk` | `OcarinaQuest-PCVR.zip` |
+| Hardware | Meta Quest 3 and Touch controllers | VR-ready Windows x64 PC, OpenXR headset and tracked controllers |
+| Free space | At least 2 GiB after installing the APK, plus room for saves and cache | At least 5 GiB on the destination drive |
+
+## Quest 3
+
+The standalone installer runs on the headset.
+
+1. Sideload `OcarinaQuest-Quest.apk` onto your Quest 3. Put your game file somewhere the headset’s file picker can access, such as **Downloads**.
+2. Open **OcarinaQuest**. Select **Choose file** for a cartridge image or **Choose folder** for the three extracted files.
+3. Wait for verification and setup to finish. Leave **Prepare shaders before play** enabled to reduce pauses when effects first appear.
+4. Select **Play in VR**.
+
+## Windows PCVR
+
+1. Connect your headset and set your preferred headset software as the active **OpenXR runtime**.
+2. Extract the entire ZIP into a folder. Keep `oq-verify.exe` and the `Notices` folder beside `OcarinaQuest Installer.exe`.
+3. Run **OcarinaQuest Installer.exe**, select **PC VR** and choose your game file or extracted folder.
+4. Review the system checks, choose an empty destination folder and select **Install PC VR**.
+5. Launch **OcarinaQuest-VR.exe** from the installed game folder. The default location is `%LOCALAPPDATA%\OcarinaQuest\PCVR`.
+
+The installer includes the .NET Desktop Runtime and compiles the game module locally. Allow several minutes for the first installation and graphics preparation. You can launch the game directly after that.
+
+## Controls
+
+On the file select screen, open **Options** and choose your **Sword hand**. The shoulder gestures, grips, triggers and wheel positions follow that choice. The sticks and face buttons keep their usual functions.
+
+| Action | Control |
+|---|---|
+| Walk and turn | Move with the left stick. Turn with the right stick. |
+| Recentre the view | Click the left stick. |
+| Talk, open or interact | Press **A** when prompted. |
+| Draw or put away the sword | Reach behind your sword shoulder. Squeeze the grip to draw or the trigger to sheathe. |
+| Attack | Swing or thrust. Hold the sword trigger before swinging to charge a strike. |
+| Block | Hold the opposite grip and move the shield into the path of the attack. |
+| Lock on or release | Tap **B** with Z-targeting enabled. |
+| Use the bow | Pull the trigger behind your shield shoulder. Use your sword hand’s trigger to grab the string, draw and release. |
+| Select an item | Hold the sword-hand grip, move to an item on the wheel and release. Tap the grip to put it away. |
+| Change gear | Hold **Y**, point your shield hand at the gear you want and release **Y**. |
+| Play the Ocarina | Pull the shield-hand trigger near your mouth. Use either stick’s four directions and **A** for the five notes. |
+| Pause | Press **Menu**, then choose **How to play** for the full controls guide. |
+
+**If you play left-handed**, hold the left grip for the item wheel and the right grip for your shield. **Y** still opens the gear wheel.
+
+## Randomizer
+
+Select an empty save slot and choose **Randomizer (Beta)** on the **Choose Your Adventure** screen. Use **Settings** to customise starting age, items, entrances, enemies and exclusions. Enter a seed or select **Roll seed**.
+
+To play the same adventure as a friend, send them your **share code**. It includes the seed and settings. Choose **Enter code** to load one, or **Settings Presets** to save your own rules for future runs. Use the same OcarinaQuest version and quest layout.
+
+## Updates and saves
+
+- **Quest 3** — Install the newer APK over the existing app. Uninstalling can erase local saves and settings. Use **Verify files** to check an installation or **Replace** to import the game again while keeping your progress.
+- **Windows PCVR** — Close the game. Open the new installer, select **Choose folder** and point it to the installed folder containing `OcarinaQuest.install.json`. Choose **Update PC VR**. Keep the receipt file in place.
+
+Back up your saves before changing devices or removing an installation.
+
+## Troubleshooting
+
+| Problem | What to check |
+|---|---|
+| The installer rejects my game | Check the region and file format. For a folder import, select the folder directly containing all three files. |
+| PCVR cannot find my headset | Start your headset software, check the active OpenXR runtime and relaunch the game. |
+| The view is off-centre | Face forward in your usual playing position and click the left stick. |
+| Windows setup reports modified files | Keep the existing installation intact and choose a separate empty folder for a clean install. |
+
+If you report a problem, include the OcarinaQuest version, headset, area, quest mode and steps to reproduce it. For a randomizer issue, include your share code. Please keep game files and personal data out of reports.
+
+## Source and credits
+
+See [Building OcarinaQuest](BUILDING.md) for the toolchains, inputs and build steps for both platforms.
+
+OcarinaQuest builds on [TriAevum](NOTICE) and the work of its contributors. The OcarinaQuest modifications are available under the [GNU GPL version 3 or later](LICENSE). See [licence scope](LICENSE_SCOPE.md) and [third-party notices](THIRD_PARTY_NOTICES.md) for component licences and credits.
+
+OcarinaQuest is an independent fan project. It is unaffiliated with Nintendo and Meta. The Legend of Zelda and its associated characters and trademarks belong to Nintendo.
