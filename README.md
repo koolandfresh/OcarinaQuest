@@ -32,7 +32,7 @@ OcarinaQuest is an unofficial VR adaptation of *Ocarina of Time 3D*.
 
 - **Motion based climbing** - you can manually climb vines and ladders using the VR controllers (or walk towards it and keep walking to climb with the analog stick)
 
-- **Brand new menus** and item selection wheels
+- **Brand new menus designed for VR** and two item selection wheels (one for gear, one for weapons, per age)
 
 - **VR Gestures**  Draw the sword and bow/slingshot (draw from behind your shoulders), change boots (touch your boots) and use the ocarina (raise the controller to near your mouth and press trigger) without using menus. 
 
@@ -43,6 +43,8 @@ OcarinaQuest is an unofficial VR adaptation of *Ocarina of Time 3D*.
 - **Enemies in adult era Hyrule Field**, like in the 2026 remake. I've always been irritated by being told the world is full of monsters after 7 years, when you only encounter Poe enemies in the field. Not any more!
 
 - **Proper throwing of objects** - want to lob pots at enemies, or throw bombs as far as you can? Yes, you can destroy all the pottery as you've never done so before.
+
+- **Rewritten text in all languages for new controls" - all text referring to 3DS controls has been rewritten for the new VR controls. Menus are currently English only.
 
 - **Master Quest**, complete with a mirrored world, accessible from the start
 
