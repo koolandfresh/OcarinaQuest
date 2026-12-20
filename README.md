@@ -28,6 +28,8 @@ OcarinaQuest is an unofficial VR adaptation of *Ocarina of Time 3D*.
 
 - **120hz full speed** on the Quest 3 and PCVR
 
+-  **3D binaural surround sound** 
+
 - **All weapons fully implemented into VR**, such as real bow and slingshot motions
 
 - **Motion based climbing** - you can manually climb vines and ladders using the VR controllers (or walk towards it and keep walking to climb with the analog stick)
