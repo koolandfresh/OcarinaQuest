@@ -291,6 +291,7 @@ void InGameMenu::ShowVrDeveloperPage() {
   BuildVrTab(built, true);
   if (built.Tabs.empty() || built.Tabs.back().Title != kVrDeveloperTitle) return;
   tabs.push_back(std::move(built.Tabs.back()));
+  Fast::Vr::DeveloperSettingsShown.store(true, std::memory_order_relaxed);
   std::fprintf(stderr, "TRIAEVUM_VR menu: the Developer page is shown until the game closes\n");
 #endif
 }
@@ -785,12 +786,6 @@ void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
          {{"In front", "forward"}, {"Right wrist", "wrist"}},
          [](const auto &v) { return v.RidingStaminaWrist ? 1 : 0; });
   card("In front of you");
-  // Recover dialogue hidden by the Developer page's switch while that page is not in the menu.
-  if (!developerPage) {
-    action("Restore dialogue", "Restore the dialogue layer if a test setting hid it.",
-           [] { return VrWrite("hud_layer", "1"); });
-    needs([](const auto &v) { return !v.HudLayer; }, "Dialogue is already enabled.");
-  }
   number("Panel distance", "hud_distance", "Move dialogue, timers and other messages closer or farther away.", 75, 600, 25, 100.0F, "%.2f m",
          [](const auto &v) { return v.HudDistance; });
   needs([](const auto &v) { return v.HudLayer; }, "Enable the dialogue layer first.");

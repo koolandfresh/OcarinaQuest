@@ -119,6 +119,9 @@ enum class LowerScreenAnchor : uint8_t {
 // game then takes no key, mouse button, wheel or mouse movement and no gamepad, for the game or for any window of
 // its own. The window's own close button still closes it.
 inline std::atomic<bool> DesktopInputIgnored{false};
+// The Developer page is in the settings menu (it is hidden until asked for). Its test switches that could leave a
+// player stuck, such as hiding dialogue, are only taken while it is.
+inline std::atomic<bool> DeveloperSettingsShown{false};
 
 struct Settings {
     ViewMode View = ViewMode::FirstPerson;

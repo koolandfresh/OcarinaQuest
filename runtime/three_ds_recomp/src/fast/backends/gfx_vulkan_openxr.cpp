@@ -807,7 +807,11 @@ bool ApplySetting(Settings& config, const std::string& key, const std::string& v
     else if (key == "room_scale") config.RoomScale = on;
     else if (key == "walk_direction") config.WalkByHand = value == "hand";
     else if (key == "lock_on") config.LockOn = on;
-    else if (key == "hud_layer") config.HudLayer = on;
+    // The Developer page's test switch: "off" is taken only while that page is in the menu, so a value left in a
+    // settings file cannot hide dialogue where the menu has no way to bring it back.
+    else if (key == "hud_layer")
+        config.HudLayer = on || !(DeveloperSettingsShown.load(std::memory_order_relaxed) ||
+                                  EnvironmentFlag("TRIAEVUM_VR_DEVELOPER_MENU"));
     else if (key == "hud_panel") config.HudPanel = on;
     else if (key == "hud_distance") config.HudDistance = number(0.5F, 10.0F);
     else if (key == "hud_width") config.HudWidth = number(0.2F, 10.0F);
