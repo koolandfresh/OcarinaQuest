@@ -265,11 +265,41 @@ Menu::WriteResult InGameMenu::ApplyAudio(const Ship::AudioOutputSettings &settin
   return {Menu::kStatusSaved, false};
 }
 
+namespace {
+constexpr const char *kVrDeveloperTitle = "Developer";
+// Tests and development: TRIAEVUM_VR_DEVELOPER_MENU=1 - the Developer page is in the VR settings from the start
+bool VrDeveloperPageAtStart() {
+#if OOT3D_VR_DEVELOPER_TAB
+  static const bool shown = [] {
+    const char *value = std::getenv("TRIAEVUM_VR_DEVELOPER_MENU");
+    return value != nullptr && *value != '\0' && *value != '0';
+  }();
+  return shown;
+#else
+  return false;
+#endif
+}
+} // namespace
+
+void InGameMenu::ShowVrDeveloperPage() {
+#if OOT3D_VR_DEVELOPER_TAB
+  if (!Fast::Vr::Requested()) return;
+  auto &tabs = mModel.Doc().Tabs;
+  for (const auto &tab : tabs)
+    if (tab.Title == kVrDeveloperTitle) return;
+  Menu::Document built;
+  BuildVrTab(built, true);
+  if (built.Tabs.empty() || built.Tabs.back().Title != kVrDeveloperTitle) return;
+  tabs.push_back(std::move(built.Tabs.back()));
+  std::fprintf(stderr, "TRIAEVUM_VR menu: the Developer page is shown until the game closes\n");
+#endif
+}
+
 Menu::Document InGameMenu::BuildDocument() {
   Menu::Document document;
   // In the headset: the VR menu's pages only (the flat game's tabs stay in the flat game)
   if (Fast::Vr::Requested()) {
-    BuildVrTab(document);
+    BuildVrTab(document, VrDeveloperPageAtStart());
     return document;
   }
   BuildVideoTab(document);
@@ -455,7 +485,7 @@ int VrPresetIndex(const Fast::Vr::Settings &v) {
 } // namespace
 
 // Shared by VR pause and file select. The row labels are independent of the persisted keys.
-void InGameMenu::BuildVrTab(Menu::Document &document) {
+void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
   using Oot3dA32Window::VrShownSettings;
   Menu::Tab *tab = nullptr;
   const auto page = [&](const char *title, const char *subtitle) {
@@ -557,6 +587,10 @@ void InGameMenu::BuildVrTab(Menu::Document &document) {
          });
   number("Turn speed", "smooth_turn_speed", "How fast you turn when you push the right stick all the way.", 60, 400, 20, 1.0F,
          "%.0f\xC2\xB0/s", [](const auto &v) { return v.SmoothTurnDegreesPerSecond; });
+  needs([](const auto &v) { return v.SnapTurnDegrees <= 0.0F; }, "Choose Smooth under Turning style.");
+  number("Turning dead zone", "turn_dead_zone",
+         "Ignore small right stick movements near the centre. Raise this if your view turns by itself.",
+         5, 50, 5, 1.0F, "%.0f%%", [](const auto &v) { return v.TurnDeadZonePercent; });
   needs([](const auto &v) { return v.SnapTurnDegrees <= 0.0F; }, "Choose Smooth under Turning style.");
   choice("Walk direction", "walk_direction",
          "Choose whether pushing the left stick forward follows your gaze or the direction of your left controller.",
@@ -667,6 +701,13 @@ void InGameMenu::BuildVrTab(Menu::Document &document) {
   tab->Rows.back().DefaultText = tab->Rows.back().Format(tab->Rows.back().DefaultValue);
   number("Background opacity", "wheel_opacity", "Adjust the wheel background. Items stay fully visible.", 10, 100, 5,
          100.0F, "%.0f%%", [](const auto &v) { return v.WheelOpacity; }, 100.0F);
+#if defined(_WIN32)
+  card("Pause menu");
+  choice("Pause button", "pause_button",
+         "Choose what opens and closes the pause menu. Both sticks means clicking the two sticks together. "
+         "Choose it if the Menu button also opens your streaming app's menu.",
+         {{"Both sticks", "sticks"}, {"Menu button", "menu"}}, [](const auto &v) { return v.PauseWithSticks ? 0 : 1; });
+#endif
   card("Fishing");
   toggle("Reverse reel direction", "fishing_reverse_reel", "Change which way you turn the reel with your free hand.",
          [](const auto &v) { return v.FishingReverseReel; });
@@ -684,10 +725,13 @@ void InGameMenu::BuildVrTab(Menu::Document &document) {
   toggle("Draw sword with grip", "sword_button",
          "Tap the grip with your sword hand empty. You can still draw over your shoulder.",
          [](const auto &v) { return v.SwordButton; });
-  toggle("Enable slow motion", "slow_motion",
-         "Click both sticks together to slow the world to quarter speed while using magic. Click both again to stop.",
-         [](const auto &v) { return v.SlowMotion; });
   card("Aiming");
+  number("Aim smoothing", "aim_smoothing",
+         "Steady small hand movements when you aim the bow, slingshot and Hookshot. Higher values are steadier and "
+         "follow your hand a little later. Off follows your hand directly.",
+         0, 75, 5, 1.0F, "%.0f%%", [](const auto &v) { return v.AimSmoothing; });
+  tab->Rows.back().Format = [](int value) { return value == 0 ? std::string("Off") : std::to_string(value) + "%"; };
+  tab->Rows.back().DefaultText = tab->Rows.back().Format(tab->Rows.back().DefaultValue);
   toggle("Bow & slingshot sight", "aim_reticle", "Show an aiming mark and your remaining ammunition.",
          [](const auto &v) { return v.AimReticle; });
   toggle("Hookshot aim dot", "hook_dot", "Show a dot where the Hookshot points.", [](const auto &v) { return v.HookDot; });
@@ -746,28 +790,20 @@ void InGameMenu::BuildVrTab(Menu::Document &document) {
          {{"In front", "forward"}, {"Right wrist", "wrist"}},
          [](const auto &v) { return v.RidingStaminaWrist ? 1 : 0; });
   card("In front of you");
-#if !OOT3D_VR_DEVELOPER_TAB
-  // Recover dialogue on files imported from an internal build without exposing the off switch.
-  action("Restore dialogue", "Restore the dialogue layer if a test setting hid it.",
-         [] { return VrWrite("hud_layer", "1"); });
-  needs([](const auto &v) { return !v.HudLayer; }, "Dialogue is already enabled.");
-#endif
-  toggle("Show stats ahead", "hud",
-         "Also show hearts, magic, rupees and item buttons in front of you. Your wrist display stays as it is.",
-         [](const auto &v) { return v.Hud; });
-  needs([](const auto &v) { return v.HudLayer; }, "Enable the dialogue layer first.");
-  number("Panel distance", "hud_distance", "Move dialogue and any forward HUD closer or farther away.", 75, 600, 25, 100.0F, "%.2f m",
+  // Recover dialogue hidden by the Developer page's switch while that page is not in the menu.
+  if (!developerPage) {
+    action("Restore dialogue", "Restore the dialogue layer if a test setting hid it.",
+           [] { return VrWrite("hud_layer", "1"); });
+    needs([](const auto &v) { return !v.HudLayer; }, "Dialogue is already enabled.");
+  }
+  number("Panel distance", "hud_distance", "Move dialogue, timers and other messages closer or farther away.", 75, 600, 25, 100.0F, "%.2f m",
          [](const auto &v) { return v.HudDistance; });
   needs([](const auto &v) { return v.HudLayer; }, "Enable the dialogue layer first.");
-  number("Panel width", "hud_width", "Resize the panel used for dialogue and the forward HUD.", 100, 600, 25, 100.0F, "%.2f m",
+  number("Panel width", "hud_width", "Resize the panel used for dialogue, timers and other messages.", 100, 600, 25, 100.0F, "%.2f m",
          [](const auto &v) { return v.HudWidth; });
   needs([](const auto &v) { return v.HudLayer; }, "Enable the dialogue layer first.");
-  toggle("Sharp name banners", "area_name_panel",
-         "Display area and boss names on a separate, sharper panel. Off uses the game's original banners.",
-         [](const auto &v) { return v.AreaNamePanel; });
   number("Banner size", "area_name_size", "Resize area and boss names.", 50, 200, 10, 100.0F, "%.0f%%",
          [](const auto &v) { return v.AreaNameSize; }, 100.0F);
-  needs([](const auto &v) { return v.AreaNamePanel; }, "Turn on Sharp name banners.");
   card("Pause menu");
   number("Menu distance", "menu_distance", "Adjust how far ahead the menu appears.", 6, 40, 1, 10.0F, "%.1f m",
          [](const auto &v) { return v.MenuDistance; });
@@ -968,8 +1004,10 @@ void InGameMenu::BuildVrTab(Menu::Document &document) {
   for (std::size_t i = advancedFrom; i < tab->Rows.size(); ++i) tab->Rows[i].Advanced = true;
 
 #if OOT3D_VR_DEVELOPER_TAB
+  // Not in the menu until asked for (ShowVrDeveloperPage)
+  if (!developerPage) return;
 
-  page("Developer", "Diagnostics and internal tests");
+  page(kVrDeveloperTitle, "Diagnostics and internal tests");
   card("Diagnostics");
   toggle("Performance overlay", "show_performance",
          "Show performance measurements in the headset.",
@@ -1029,7 +1067,6 @@ void InGameMenu::BuildVrTab(Menu::Document &document) {
          "Adjust area and boss banner texture resolution without changing their visible size.",
          {{"1x", "1"}, {"2x", "2"}, {"4x", "4"}},
          [](const auto &v) { return v.AreaNameScale >= 4 ? 2 : v.AreaNameScale >= 2 ? 1 : 0; });
-  needs([](const auto &v) { return v.AreaNamePanel; }, "Turn on Sharp name banners in HUD & wrist.");
   number("Units per metre", "units_per_metre", "Set the raw scale when automatic world fitting is off.", 20, 80, 2,
          1.0F, "%.0f", [](const auto &v) { return v.UnitsPerMetre; });
   needs([](const auto &v) { return !v.WorldScale; }, "Set Fit world to Off in Movement.");

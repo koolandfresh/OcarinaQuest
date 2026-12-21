@@ -114,8 +114,10 @@ enum class LowerScreenAnchor : uint8_t {
     Off,
 };
 
-// Published by the game thread, consumed by the projection layer.
-inline std::atomic<float> SlowMotionHaze{0.0F};
+// VR only: the headset's controllers are the game's controls. Set at start on the PC when VR is asked for: the
+// game then takes no key, mouse button, wheel or mouse movement and no gamepad, for the game or for any window of
+// its own. The window's own close button still closes it.
+inline std::atomic<bool> DesktopInputIgnored{false};
 
 struct Settings {
     ViewMode View = ViewMode::FirstPerson;
@@ -136,6 +138,7 @@ struct Settings {
     float CullWidening = 3.0F;
     bool HeadsetRate = true;      // the game is interpolated to the headset's refresh rate
     float SnapTurnDegrees = 0.0F;    // first person: the right stick's snap turn (0: smooth turning,
+    float TurnDeadZonePercent = 20.0F;
     float SmoothTurnDegreesPerSecond = 200.0F;   // Majora's Mask VR's default, at this speed)
     uint32_t FrameRateCap = 90;   // the most pictures a second (0: the headset's rate); the headset
                                   // is asked to run at it where the runtime lets it
@@ -265,15 +268,21 @@ struct Settings {
     // First person's hands (Majora's Mask VR): the dominant hand holds the sword and the items and
     // draws the bow's string, the other the shield and the bow
     bool LeftHanded = false;
-    bool SlowMotion = false;
+    // The pause panel's button: both stick clicks together, or the left controller's Menu button. The PC's default is
+    // the sticks (a streaming app such as Virtual Desktop takes the Menu button for its own menu); a Quest on its own
+    // has the Menu button only (no vr.cfg key there).
+#if defined(_WIN32)
+    bool PauseWithSticks = true;
+#else
+    bool PauseWithSticks = false;
+#endif
     float Haptics = 0.7F;         // the controllers' vibration strength (0: none)
-    // The game's HUD in the headset (false, the default: hearts, magic, rupees, keys, the item
-    // buttons, the A ring and the map hidden, as the wrist screen shows them; text boxes, menus,
-    // timers and the horse's carrots still show)
-    bool Hud = false;
     // The aim reticle (Majora's Mask VR's): the game's hookshot reticle where the hookshot and the
     // bow would hit
     bool AimReticle = true;
+    // Aiming the bow, the slingshot and the Hookshot: how far small hand movements are steadied, 0 (the hand as it
+    // is) .. 75 per cent (vr.cfg aim_smoothing). The default was chosen in play on a PC headset.
+    float AimSmoothing = 60.0F;
     // The hookshot's aim: a red dot where it would hit, and a thin red beam from the hand to it
     bool HookDot = true;
     // The sword drawn and put away by a button too (Y). Off, the default: only from over the shoulder
@@ -317,11 +326,9 @@ struct Settings {
     // run): the game's positioned sounds heard from where they are around the head, through measured ears
     // (oot3d_vr_audio3d). 0: the game's own stereo mix, unchanged
     bool Sound3d = true;
-    // An area's name as you enter it (the game's own picture of it): on a panel of its own where the HUD
-    // panel is, enlarged and sharpened, instead of on the HUD panel (vr.cfg area_name_panel).
-    // AreaNameSize: against the game's own size on
+    // An area's name as you enter it (the game's own picture of it) is on a panel of its own where the HUD
+    // panel is, enlarged and sharpened. AreaNameSize: against the game's own size on
     // the HUD panel (0.5 .. 2); AreaNameScale: its picture enlarged 1, 2 or 4 times, its edges kept sharp
-    bool AreaNamePanel = true;
     float AreaNameSize = 1.0F;
     int AreaNameScale = 4;
     // Ladders, vines and ledges climbed by hand: a trigger held, pulls drive the game's climb
@@ -411,7 +418,7 @@ struct AimMarker {
 // card's IA8 picture (pc 0x004228E4), its tiled texels and their hash, the draw's colour (brightness x 3,
 // alpha - the game's fade in and out), and where it is on the top screen (400 x 240, y down) and how big,
 // in its pixels (it grows a little as it fades). Set by the HUD replay, which leaves it off the HUD panel
-// then; shown on its own panel while fresh (Settings::AreaNamePanel)
+// then; shown on its own panel while fresh
 struct AreaNameCard {
     uint64_t Hash = 0;
     uint32_t Width = 0, Height = 0, Format = 0;
@@ -569,10 +576,6 @@ void DumpPicturesFrom(float seconds);
 // Tests (TRIAEVUM_VR_FAKE_HAND_SEQ with TRIAEVUM_VR_FAKE_HAND_SEQ_FROM_EVENT=1): the fake hands' sequence of places
 // timed from this time of the fake headset's clock (seconds) - from an event, such as a lift
 void FakeHandSequenceFrom(float seconds);
-// The game's HUD shown (Settings::Hud, changed while playing from the settings window and saved
-// to vr.cfg)
-[[nodiscard]] bool HudShown();
-void SetHudShown(bool shown);
 // Z-targeting (lock-on) in first person (Settings::LockOn: off by default), changed while playing
 // from the settings window and saved to vr.cfg
 [[nodiscard]] bool LockOnEnabled();

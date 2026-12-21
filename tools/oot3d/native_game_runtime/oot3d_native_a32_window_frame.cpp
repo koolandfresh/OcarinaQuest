@@ -1,5 +1,4 @@
 // Native A32 window session: one frame of the loop and the renderer-side work it schedules.
-#include "oot3d_vr_slow_motion.h"
 #include "oot3d_native_a32_window_session.h"
 #include "oot3d_overlay_acceptance_driver.h"
 #include "fast/vr/vr_head.h"
@@ -1395,35 +1394,6 @@ bool NativeA32WindowSession::RunFrame() {
                              inGameMenu.IsOpen() || VrPauseOpen() || VrFileSelectShown(), vrOcarina,
                              f1Window != nullptr && f1Window->IsVisible(), vrTextboxOpen, vrNaviPrompting,
                              vrPausePage, vrControlState);
-    {
-      auto &clock = SlowMotion::world;
-      if (clock.active || clock.haze > 0 || vrControlState.SlowMotionPressed) {
-        auto &memory = process.Memory();
-        constexpr uint32_t magicAddress = 0x00587958U + 0x47U;
-        uint8_t level = 0, magic = 0;
-        uint16_t busy = 0;
-        // Leave the game's magic transaction alone during spells, Lens and magic arrows.
-        const bool allowed = Fast::Vr::CurrentSettings().SlowMotion && VrPauseAvailable() &&
-            !guestHeld && !vrCinema && !vrTextboxOpen && !vrOcarina && !VrStoryCutscene() &&
-            !VrDoorBusy() && !VrFileSelectShown() && !VrPauseOpen() && !inGameMenu.IsOpen() &&
-            vrPausePage < 0 && !VrLeavingPlay() && memory.Read8(magicAddress - 1, &level) &&
-            (level == 1 || level == 2) && memory.Read8(magicAddress, &magic) && magic <= level * 48 &&
-            memory.Read16(0x00588E58U + 0x80U, &busy) && busy == 0;
-        const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
-            std::chrono::steady_clock::now().time_since_epoch()).count();
-        const bool before = clock.active;
-        const auto change = clock.Update(now, allowed, vrControlState.SlowMotionPressed, magic);
-        if (change.cost && !memory.Write8(magicAddress, static_cast<uint8_t>(magic - change.cost)))
-          clock = {};
-        Fast::Vr::SlowMotionHaze.store(clock.haze, std::memory_order_relaxed);
-        if (clock.active && change.pulse > 0)
-          for (int hand : {Fast::Vr::kLeftHand, Fast::Vr::kRightHand})
-            Fast::Vr::HapticPulse(hand, change.pulse, 0.055F);
-        if (before != clock.active || vrControlState.SlowMotionPressed)
-          std::fprintf(stderr, "TRIAEVUM_VR slow motion %s (magic %u, available %d)\n",
-                       clock.active ? "on" : "off", unsigned(magic), int(allowed));
-      }
-    }
     // A door being opened (VrDoorBusy): the item buttons are not pressed until Link moves again (not in a text
     // box or the Ocarina, whose notes they are)
     if (VrDoorBusy() && !vrTextboxOpen && !vrOcarina && vrPausePage < 0)
@@ -2163,6 +2133,8 @@ bool NativeA32WindowSession::RunFrame() {
     if (std::exchange(vrMenuFromPause, false) && !inGameMenu.IsOpen()) nativeControlPollingState.Menu.Toggle = true;
     // The VR menu's pages, drawn by the panel's VR settings page: the menu's own model
     SetVrPauseSettingsMenu(&inGameMenu.Model());
+    // Its Developer page, not in the menu until the panel is asked for it (ten grip presses on Graphics)
+    SetVrPauseDeveloperUnlock([&inGameMenu] { inGameMenu.ShowVrDeveloperPage(); });
     // Route an explicit settings request through the pause panel during play.
     if (nativeControlPollingState.Menu.Toggle && Fast::Vr::Active() && !VrPauseOpen() && !inGameMenu.IsOpen() &&
         VrPauseAvailable() && VrGamePausePage() < 0 && !bossFight &&
@@ -2916,9 +2888,9 @@ bool NativeA32WindowSession::RunFrame() {
         return p.role == oot3d::ui::UiPrimitiveRole::HorseStamina && p.visible;
       });
     }
-    // VR's HUD off (vr.cfg hud, the settings window): the gameplay HUD is not drawn but its
-    // timers and the horse's carrots (the item wheel still reads its icons above)
-    if (subsystem == oot3d::ui::UiSubsystem::GameplayHud && Fast::Vr::Running() && !Fast::Vr::HudShown()) {
+    // In VR the gameplay HUD is not drawn ahead (the wrist display has it) but its timers and the
+    // horse's carrots (the item wheel still reads its icons above)
+    if (subsystem == oot3d::ui::UiSubsystem::GameplayHud && Fast::Vr::Running()) {
       using oot3d::ui::UiPrimitiveRole;
       std::erase_if(primitives, [](const oot3d::ui::UiPrimitive &primitive) {
         return primitive.role != UiPrimitiveRole::Timer && primitive.role != UiPrimitiveRole::MinigameScore &&
@@ -2926,7 +2898,7 @@ bool NativeA32WindowSession::RunFrame() {
       });
     }
     // Also the touch layer's HUD (the A ring, the touch buttons): its Ocarina text stays
-    if (subsystem == oot3d::ui::UiSubsystem::TouchControls && Fast::Vr::Running() && !Fast::Vr::HudShown()) {
+    if (subsystem == oot3d::ui::UiSubsystem::TouchControls && Fast::Vr::Running()) {
       using oot3d::ui::UiPrimitiveRole;
       std::erase_if(primitives, [](const oot3d::ui::UiPrimitive &primitive) {
         // The Ocarina staff's note glyphs stay: drawn as touch controls, they are not the HUD's
@@ -6092,7 +6064,10 @@ void NativeA32WindowSession::ApplyScriptedMenuStep(Oot3dNativeGame::InGameMenuHo
 
 void NativeA32WindowSession::UpdateDevFreeCamera(Oot3dNativeGame::NativeA32InputFrame &inputFrame) {
   auto &freeCamera = *nativeCandidateDispatch.DevFreeCamera;
-  const Uint8 *keys = SDL_GetKeyboardState(nullptr);
+  // VR only: no key is read (Fast::Vr::DesktopInputIgnored)
+  static const Uint8 kNoKeys[SDL_NUM_SCANCODES] = {};
+  const Uint8 *keys =
+      Fast::Vr::DesktopInputIgnored.load(std::memory_order_relaxed) ? kNoKeys : SDL_GetKeyboardState(nullptr);
   const auto &io = ImGui::GetIO();
   const bool keyboard = keys != nullptr && !io.WantCaptureKeyboard;
   // A scripted run holds the same host keys through its timeline's

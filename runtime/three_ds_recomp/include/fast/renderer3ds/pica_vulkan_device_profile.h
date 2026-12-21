@@ -31,6 +31,10 @@ inline bool PicaRobustBufferAccessRequired(VkDriverId driver) {
     // TRIAEVUM_VK_ROBUST=1: on every driver (tests: the Quest 3's command-processor faults)
     const char* forced = std::getenv("TRIAEVUM_VK_ROBUST");
     if (forced != nullptr && forced[0] == '1') return true;
+#if defined(_WIN32)
+    // Keep buffer bounds checks on the Windows NVIDIA path, including GPL.
+    if (driver == VK_DRIVER_ID_NVIDIA_PROPRIETARY) return true;
+#endif
     return driver == VK_DRIVER_ID_AMD_PROPRIETARY;
 }
 

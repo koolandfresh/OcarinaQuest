@@ -2340,7 +2340,7 @@ void DrawAsk(std::vector<UiPrimitive>& out) {
         const bool ready = g.ScreenFrames >= 18;
         PanelHeading(out, {mid - 120, 22, 240, 27}, "Choose Your Adventure");
         PanelButton(out, {mid - 110, 62, 220, 33}, kHitStandard, VrStone::Green, "Standard", 11, ready);
-        PanelButton(out, {mid - 110, 110, 220, 33}, kHitRandom, VrStone::Violet, "Randomizer (Beta)", 10, ready);
+        PanelButton(out, {mid - 110, 110, 220, 33}, kHitRandom, VrStone::Violet, "Randomizer", 10, ready);
         SlabText(out, mid, 155, 7, "Shuffle items, house entrances and enemies.");
         SlabText(out, mid, 169, 6, "Keep this file on a Randomizer build.");
         PanelButton(out, {mid - 42, 184, 84, 25}, kHitKeep, VrStone::Blue, "Back", 9, ready);

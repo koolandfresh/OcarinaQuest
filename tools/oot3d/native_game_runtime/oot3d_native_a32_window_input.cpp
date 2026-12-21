@@ -1,5 +1,6 @@
 // Host input polling of the A32 window and the TopScreen pause transitions it drives.
 #include "oot3d_native_a32_window_shared.h"
+#include "fast/vr/vr_head.h"
 #include "oot3d_overlay_acceptance_driver.h"
 
 #include <spdlog/spdlog.h>
@@ -56,7 +57,9 @@ PollNativeA32Input(Fast::Fast3dWindow &window,
   ThreeDsRecomp::Input::SdlControllerSelection selectedController;
   auto *context = Ship::Context::GetRawInstance();
   auto controlDeck = context != nullptr ? context->GetControlDeck() : nullptr;
-  if (controlDeck != nullptr) {
+  // VR only on the PC (Fast::Vr::DesktopInputIgnored): no gamepad is chosen, so none is read for the game or the
+  // menus and none rumbles
+  if (controlDeck != nullptr && !Fast::Vr::DesktopInputIgnored.load(std::memory_order_relaxed)) {
     auto devices = controlDeck->GetConnectedPhysicalDeviceManager();
     if (devices != nullptr) {
       selectedController = ThreeDsRecomp::Input::ResolveSdlController(

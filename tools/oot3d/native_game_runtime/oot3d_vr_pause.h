@@ -96,6 +96,9 @@ void SetVrPauseSettingsMenu(Oot3dNativeGame::Menu::Model *model);
 // Settings' "Restart to apply" (shown while changes wait for a restart): closes the game and starts it again, where
 // the host can (after the panel has asked); false with a reason when it could not. Unset: no such button.
 void SetVrPauseRestart(std::function<bool(std::string *error)> restart);
+// Settings' Developer page is not in the menu until it is asked for: the grip pressed ten times with the pointer on
+// the rail's Graphics stone. The host adds the page to the model then. Unset: nothing to ask for.
+void SetVrPauseDeveloperUnlock(std::function<void()> unlock);
 // That page shown (the panel open): both stick clicks in play
 void ShowVrPauseSettings();
 bool VrPauseSettingsShown();

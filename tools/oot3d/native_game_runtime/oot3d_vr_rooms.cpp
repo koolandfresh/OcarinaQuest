@@ -525,6 +525,7 @@ bool ApplyVrRoomObjects(uint32_t pc, GuestState &state, MemoryBus &memory, Execu
     if constexpr (Randomizer::Enabled) {
         Randomizer::Enemies::Apply(memory, state.r[0], state.r[1], state.r[2]);
         Randomizer::Hands.Objects(memory, state.r[0], state.r[1], state.r[2]);
+        Randomizer::Hands.Models(memory, state.r[0], state.r[1], state.r[2]);
     }
     if (!PreloadEnabled() || gRooms.Extra < 0 || gRooms.Home < 0) return false;
     const uint32_t base = state.r[0], play = state.r[1], command = state.r[2];

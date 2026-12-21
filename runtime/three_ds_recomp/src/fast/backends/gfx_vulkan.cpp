@@ -1092,8 +1092,22 @@ void GfxRenderingAPIVulkan::DeleteTexture(uint32_t texId) {
         return;
     }
     if (mDevice != VK_NULL_HANDLE) {
-        CheckVk(::Fast::VrVulkan::DeviceWaitIdle(mDevice), "vkDeviceWaitIdle(delete texture)");
-        DestroyTexture(it->second);
+        // A UI texture can still be referenced by a recorded, unsubmitted draw.
+        // An idle queue does not cover that draw. Keep it until the frame fence.
+        if (mFrameActive && !mDeviceLossReported.load()) {
+            RetireNativePicaTexture(it->second);
+        } else {
+            // UI release runs in a noexcept destructor during device-loss unwinding.
+            // Never throw a second device-loss exception from that path.
+            if (!mDeviceLossReported.load()) {
+                const auto result = ::Fast::VrVulkan::DeviceWaitIdle(mDevice);
+                if (result != VK_SUCCESS) {
+                    ReportDeviceLoss(result, "vkDeviceWaitIdle(delete texture)");
+                    if (result != VK_ERROR_DEVICE_LOST) return;
+                }
+            }
+            DestroyTexture(it->second);
+        }
     }
     mTextures.erase(it);
 }

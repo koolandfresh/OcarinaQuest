@@ -576,9 +576,13 @@ struct State {
     bool SettingsError = false;
     std::chrono::steady_clock::time_point SettingsStatusAt;
     bool WasLeft = true, WasRight = true;
+    // Settings: the grip presses so far on the rail's Graphics stone (DeveloperKnock)
+    int DeveloperKnocks = 0;
+    std::chrono::steady_clock::time_point DeveloperKnockAt;
 } g;
 Menu::Model* gSettingsMenu = nullptr;
 std::function<bool(std::string*)> gRestartGame;   // SetVrPauseRestart
+std::function<void()> gDeveloperUnlock;           // SetVrPauseDeveloperUnlock
 
 // ---- drawing ------------------------------------------------------------------------------------
 // Spaced: a box's edge is its layer, its fill the next
@@ -2194,7 +2198,7 @@ const HelpTopic kHelp[kHelpTopics] = {
     {"Fishing", {}, {}, "Borrow the rod from the pond owner. Face the water and stand still to cast."},
     {"Buttons",
      {},
-     {{"L stick", "Walk"}, {"L stick click", "Recentre the view"}, {"R stick", "Turn"}, {"Both stick clicks", "Slow motion if enabled"},
+     {{"L stick", "Walk"}, {"L stick click", "Recentre the view"}, {"R stick", "Turn"},
       {"{O} trigger", "Bow at the shoulder, Ocarina at the mouth, lift, climb"}, {"{O} grip", "Shield"},
       {"{D} trigger", "Use the item in hand, bowstring, charged strike, lift, climb"},
       {"{D} grip", "Hold: item wheel. Tap: put away. At the shoulder: sword"}, {"A", "Act, talk, open"},
@@ -2298,8 +2302,12 @@ HelpTopic ActiveHelp(int page, const Fast::Vr::Settings& vr) {
     return t;
 }
 
+// The pause button's name where the panel shows it ("Menu" in its lists): both stick clicks where the settings say so
+bool PauseWithSticks() { return Fast::Vr::CurrentSettings().PauseWithSticks; }
+
 std::string HelpKeyName(const char* key) {
     std::string name = key;
+    if (name == "Menu" && PauseWithSticks()) return "Both stick clicks";
     const bool left = Fast::Vr::CurrentSettings().LeftHanded;
     for (const auto& [token, word] : {std::pair{"{D}", left ? "L" : "R"}, std::pair{"{O}", left ? "R" : "L"}})
         if (const size_t at = name.find(token); at != std::string::npos) name.replace(at, 3U, word);
@@ -3265,6 +3273,7 @@ bool OpenVrPause(oot3d::recomp::a32::MemoryBus& memory) {
 
 void SetVrPauseSettingsMenu(Menu::Model* model) { gSettingsMenu = model; }
 void SetVrPauseRestart(std::function<bool(std::string* error)> restart) { gRestartGame = std::move(restart); }
+void SetVrPauseDeveloperUnlock(std::function<void()> unlock) { gDeveloperUnlock = std::move(unlock); }
 
 void ShowVrPauseSettings() {
     if (gSettingsMenu == nullptr || !g.Open || g.Mode != VrPanelMode::Pause) return;
@@ -3378,10 +3387,38 @@ void NextVrTradeItem(oot3d::recomp::a32::MemoryBus& memory) {
             (void)memory.Read8(kSave + 0x8CU + static_cast<uint32_t>(g.ItemSlot), &g.Save.Inventory[g.ItemSlot]);
 }
 
+// Settings' Developer page is not in the menu until it is asked for: the grip pressed ten times with the pointer on
+// the rail's Graphics stone, each press within three seconds of the one before. True: the press was one of those
+// (it does not change the tab). Once the page is there the grips change the tab as everywhere.
+bool DeveloperKnock() {
+    if (gSettingsMenu == nullptr || !gDeveloperUnlock || gSettingsMenu->CurrentModal().has_value()) return false;
+    const auto& tabs = gSettingsMenu->Doc().Tabs;
+    const int page = g.Hover - kHitSetPage;
+    if (page < 0 || static_cast<size_t>(page) >= tabs.size() || tabs[static_cast<size_t>(page)].Title != "Graphics") {
+        g.DeveloperKnocks = 0;
+        return false;
+    }
+    for (const auto& tab : tabs)
+        if (tab.Title == "Developer") return false;
+    const auto now = std::chrono::steady_clock::now();
+    if (g.DeveloperKnocks > 0 && now - g.DeveloperKnockAt > std::chrono::seconds(3)) g.DeveloperKnocks = 0;
+    g.DeveloperKnockAt = now;
+    if (++g.DeveloperKnocks < 10) return true;
+    g.DeveloperKnocks = 0;
+    gDeveloperUnlock();
+    Sound(VrPauseSound::Select);
+    g.SettingsStatus = "Developer settings shown until the game closes";
+    g.SettingsError = false;
+    g.SettingsStatusAt = now;
+    std::fprintf(stderr, "TRIAEVUM_VR pause panel: the Developer page asked for (ten grip presses on Graphics)\n");
+    return true;
+}
+
 VrPauseAction UpdateVrPause(const VrPauseInput& realInput, float /*canvasWidth*/) {
     if (!g.Open) return VrPauseAction::None;
     // Tests: TRIAEVUM_VR_TEST_PAUSE="frame:x,y[:h];..." - frames since the panel opened, the pointer at
-    // canvas x, y for 8 frames, pressed for the last 4 (":h" only pointing; "frame:x,y>y2" a drag, below)
+    // canvas x, y for 8 frames, pressed for the last 4 (":h" only pointing; ":g" pointing with the right grip
+    // pressed for the last 4; "frame:x,y>y2" a drag, below)
     VrPauseInput input = realInput;
     // TRIAEVUM_VR_TEST_PAUSE_FIGHT: the mid-fight panel's own, when set
     static const char* pauseScript = std::getenv("TRIAEVUM_VR_TEST_PAUSE");
@@ -3408,7 +3445,8 @@ VrPauseAction UpdateVrPause(const VrPauseInput& realInput, float /*canvasWidth*/
             const int matched = std::sscanf(p, "%d:%f,%f:%c", &at, &x, &y, &hover);
             if (matched >= 3 && frame >= at && frame < at + 8) {
                 input.PointerPresent = true, input.X = x, input.Y = y;
-                input.Pressed = (matched < 4 || hover != 'h') && frame >= at + 4;
+                input.Pressed = (matched < 4 || (hover != 'h' && hover != 'g')) && frame >= at + 4;
+                if (matched == 4 && hover == 'g') input.TabNext = frame >= at + 4;
             }
             const char* next = std::strchr(p, ';');
             if (next == nullptr) break;
@@ -3483,6 +3521,7 @@ VrPauseAction UpdateVrPause(const VrPauseInput& realInput, float /*canvasWidth*/
     }
     if (g.Tab != kTabQuest || g.Mode != VrPanelMode::Pause) StopSongDemo("the page left");
     if (g.Tab != kTabSettings) g.Dragging = false, g.SliderRow = -1;
+    else if ((previous || next) && DeveloperKnock()) return VrPauseAction::None;
     else if (UpdateSettings(input, click, back, left, right)) return VrPauseAction::None;
     // While a save is being written (until SetVrPauseSaveResult; the host gives up on a stuck one after 900 frames)
     // nothing closes the panel or quits: B on the Pause tab, Continue, Quit to title and the way to the VR settings
@@ -3676,7 +3715,8 @@ std::vector<UiPrimitive> BuildVrPausePresentation(const VrPauseAtlases& atlases,
         float hx = (W - hintsW) * 0.5F;
         for (int index = 0; index < count; ++index) {
             Stone(out, VrStone::Amber, hx, 222.0F, 24.0F, 11.0F, kLRaise, 4.0F);
-            OutlinedText(out, hx + 12.0F, 227.5F, 5.4F, hints[index].Key);
+            const bool sticks = std::strcmp(hints[index].Key, "Menu") == 0 && PauseWithSticks();
+            OutlinedText(out, hx + 12.0F, 227.5F, 5.4F, sticks ? "Sticks" : hints[index].Key);
             Text(out, hx + 27.0F, 227.5F, 6.0F, kLight, hints[index].What);
             hx += 26.0F + Measure(6.0F, hints[index].What) + 12.0F;
         }

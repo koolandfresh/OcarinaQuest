@@ -33,7 +33,6 @@ struct VrControlState {
   bool Reported = false;
   // Both stick clicks: the chord was pressed (its clicks are not single clicks)
   bool ChordUsed = false;
-  bool SlowMotionPressed = false;
   // The settings window's navigation keys held (ImGui key events sent on changes).
   bool NavOwned = false, NavUp = false, NavDown = false, NavLeft = false, NavRight = false;
   bool NavActivate = false, NavCancel = false;
@@ -50,6 +49,7 @@ struct VrControlState {
   int AssignHover = -1, AssignSlot = -1, AssignFrames = 0;
   // First person: the right stick's snap turn is armed (the stick came back to the middle)
   bool TurnArmed = true;
+  bool TurnNeutral = false;
   // The wrist screen pointed at by the right controller (its ray or its tip): at it (come with
   // the trigger let go), touching (the trigger pulled, or the tip on it), and a touch the wrist
   // took (expanding or collapsing it, not the game's)

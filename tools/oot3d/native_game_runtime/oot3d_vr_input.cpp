@@ -331,7 +331,6 @@ bool ApplyVrControllers(Oot3dNativeGame::NativeA32InputFrame &frame,
                         bool settingsOpen, bool textboxOpen, bool naviPrompting, int pausePage,
                         VrControlState &state) {
   gAtWrist = false;
-  state.SlowMotionPressed = false;
   Fast::Vr::ControllerState controls;
   if (!Fast::Vr::LatestControllers(&controls)) {
     Fishing::Interrupt();
@@ -345,6 +344,7 @@ bool ApplyVrControllers(Oot3dNativeGame::NativeA32InputFrame &frame,
     state.Reported = true;
     std::fprintf(stderr, "TRIAEVUM_VR controllers: the Majora's Mask VR layout drives the game\n");
   }
+  if (Fast::Vr::GameCinema()) state.TurnNeutral = false;
   uint32_t held = controls.Buttons;   // Masked below while the wheel's grip is down
   const uint32_t released = state.PreviousButtons & ~held;
   uint32_t pressed = held & ~state.PreviousButtons;
@@ -354,15 +354,20 @@ bool ApplyVrControllers(Oot3dNativeGame::NativeA32InputFrame &frame,
   state.LeftGrip = Hold(controls.LeftGrip, state.LeftGrip);
   state.RightGrip = Hold(controls.RightGrip, state.RightGrip);
 
-  // Both stick clicks open no menu: the pause panel (the Menu button) is the way in. The chord is still
-  // taken, so that it is never also a single click, even if the ability is disabled. The
-  // left click alone recentres, on release; the right one alone does nothing.
+  // The pause button (vr.cfg pause_button, the PC's Controls page): both stick clicks together where the settings
+  // say so - the PC's default, because a streaming app such as Virtual Desktop takes the Menu button for its own
+  // menu - otherwise the left controller's Menu button, as on a Quest on its own. With the sticks chosen the Menu
+  // button does nothing in the game. The chord is always taken, so that it is never also a single click. The left
+  // click alone recentres, on release; the right one alone does nothing.
   constexpr uint32_t kBothSticks = Fast::Vr::kControllerLeftStick | Fast::Vr::kControllerRightStick;
+  const bool pauseWithSticks = Fast::Vr::CurrentSettings().PauseWithSticks;
+  bool chordPressed = false;
   if ((held & kBothSticks) == kBothSticks && !state.ChordUsed) {
     state.ChordUsed = true;
-    state.SlowMotionPressed = !settingsOpen && !menuOpen && pausePage < 0 && !textboxOpen &&
-                              !ocarina && !Fishing::Active() && !VrStoryCutscene();
+    chordPressed = true;
   }
+  const bool pausePressed = pauseWithSticks ? chordPressed : (pressed & Fast::Vr::kControllerMenu) != 0U;
+  const bool pauseHeld = pauseWithSticks ? (held & kBothSticks) == kBothSticks : (held & Fast::Vr::kControllerMenu) != 0U;
   if (!state.ChordUsed && !settingsOpen && !menuOpen) {
     if ((released & Fast::Vr::kControllerLeftStick) != 0U) Fast::Vr::RequestRecenter();
   }
@@ -476,8 +481,8 @@ bool ApplyVrControllers(Oot3dNativeGame::NativeA32InputFrame &frame,
     menu.Back = menu.Back || (held & Fast::Vr::kControllerB) != 0U;
     menu.TabPrevious = menu.TabPrevious || state.LeftGrip;
     menu.TabNext = menu.TabNext || state.RightGrip;
-    // The Menu button again closes VR's pause panel
-    if ((pressed & Fast::Vr::kControllerMenu) != 0U && VrPauseOpen()) RequestVrPause();
+    // The pause button again closes VR's pause panel
+    if (pausePressed && VrPauseOpen()) RequestVrPause();
     return true;
   }
   state.MenuWasOpen = false;
@@ -504,6 +509,7 @@ bool ApplyVrControllers(Oot3dNativeGame::NativeA32InputFrame &frame,
   // turns (snap turns, or smooth ones), and the game's camera stick is not used.
   float firstPersonStick[4];
   const bool firstPerson = VrFirstPersonStick(firstPersonStick);
+  if (!firstPerson) state.TurnNeutral = false;
   float leftStick[2] = {controls.LeftStick[0], controls.LeftStick[1]};
   if (firstPerson) {
     // Walking where the head looks; the pause screens, text boxes' choices and the Ocarina take
@@ -541,7 +547,12 @@ bool ApplyVrControllers(Oot3dNativeGame::NativeA32InputFrame &frame,
     // Nor while climbing by hand, as Majora's Mask VR
     float climbingX = 0.0F, climbingY = 0.0F;
     const bool climbing = VrClimbStick(&climbingX, &climbingY);
-    const float turn = wheelGrip || pausePage >= 0 || ocarina || climbing ? 0.0F : controls.RightStick[0];
+    // Before accepting either smooth or snap turns, see a real neutral
+    // sample in play. A masked menu value must never arm the stick.
+    const bool masked = wheelGrip || pausePage >= 0 || ocarina || climbing || Fast::Vr::GameCinema();
+    const float deadZone = settings.SnapTurnDegrees > 0.0F ? 0.3F : settings.TurnDeadZonePercent / 100.0F;
+    if (!masked && std::abs(controls.RightStick[0]) <= deadZone) state.TurnNeutral = true;
+    const float turn = masked || !state.TurnNeutral ? 0.0F : controls.RightStick[0];
     // The time since the last poll: the turn's real rate
     static auto lastPoll = std::chrono::steady_clock::now();
     const auto nowPoll = std::chrono::steady_clock::now();
@@ -554,10 +565,9 @@ bool ApplyVrControllers(Oot3dNativeGame::NativeA32InputFrame &frame,
       } else if (std::abs(turn) < 0.3F) {
         state.TurnArmed = true;
       }
-    } else if (std::abs(turn) > 0.2F) {
-      // Smooth, as Majora's Mask VR's: past a 0.2 dead zone, rescaled to full at the rim, at its
-      // speed a second over the real time since the last poll
-      const float axis = (turn > 0.0F ? 1.0F : -1.0F) * (std::abs(turn) - 0.2F) / 0.8F;
+    } else if (std::abs(turn) > deadZone) {
+      // Rescale the remaining travel so a full tilt still reaches the chosen turn speed.
+      const float axis = std::copysign((std::min(std::abs(turn), 1.0F) - deadZone) / (1.0F - deadZone), turn);
       AddVrBodyTurn(-axis * settings.SmoothTurnDegreesPerSecond * kDegrees * dt);
     }
   }
@@ -571,7 +581,7 @@ bool ApplyVrControllers(Oot3dNativeGame::NativeA32InputFrame &frame,
   if (fishing) {
     gWheelContextBlocked = true;
     (void)VrTakeGripTap();
-    if ((pressed & Fast::Vr::kControllerMenu) && VrPauseAvailable()) {
+    if (pausePressed && VrPauseAvailable()) {
       Fishing::Interrupt();
       RequestVrPause();
     } else {
@@ -641,13 +651,13 @@ bool ApplyVrControllers(Oot3dNativeGame::NativeA32InputFrame &frame,
   } else {
     Press(frame, Button::B, b);
   }
-  // The Menu button: VR's own pause panel (oot3d_vr_pause.h) in place of the 3DS pause pages, which
-  // VR never shows - in play it never reaches the game as START (a text box, a transition: nothing);
-  // START only outside play (the title, the file select) and to close a 3DS page somehow open
+  // The pause button (the Menu button, or both stick clicks: above): VR's own pause panel (oot3d_vr_pause.h) in
+  // place of the 3DS pause pages, which VR never shows - in play it never reaches the game as START (a text box, a
+  // transition: nothing); START only outside play (the title, the file select) and to close a 3DS page somehow open
   if (VrInPlay() && pausePage < 0) {
-    if ((pressed & Fast::Vr::kControllerMenu) != 0U && !textboxOpen && VrPauseAvailable()) RequestVrPause();
+    if (pausePressed && !textboxOpen && VrPauseAvailable()) RequestVrPause();
   } else {
-    Press(frame, Button::Start, (held & Fast::Vr::kControllerMenu) != 0U);
+    Press(frame, Button::Start, pauseHeld);
   }
   // Majora's Mask VR's item assignment (its AssignmentState): on the pause menu's Items page the
   // right stick pushed towards one of the item wheel's slots (X up, I right, II down, Y left) and

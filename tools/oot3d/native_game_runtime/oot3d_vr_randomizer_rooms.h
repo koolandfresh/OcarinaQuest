@@ -59,6 +59,14 @@ public:
         if (setup < 16 && (own >> setup) & 1U) return setup;
         return setup == 3 && own & 4U ? 2 : 0;
     }
+    // Which of a room's lists the game takes now, or -1
+    template<class Bus>
+    static int SetupNow(Bus& bus, uint8_t scene, uint8_t room) {
+        uint8_t grotto = 0;
+        uint32_t setup = 0;
+        if (scene == 62) return bus.Read8(GrottoAt, &grotto) ? grotto & 0x1f : -1;
+        return bus.Read32(SetupAt, &setup) ? int(SetupUsed(scene, room, setup)) : -1;
+    }
     // For an actor whose own start has not run yet
     template<class Bus>
     Spot Find(Bus& bus, uint32_t play, uint32_t actor) const {

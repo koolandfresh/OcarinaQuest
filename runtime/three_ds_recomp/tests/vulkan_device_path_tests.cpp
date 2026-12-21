@@ -77,11 +77,15 @@ int main(int argc, char** argv) {
         const auto optIn = Negotiate("AMD Radeon RX 6600", VK_DRIVER_ID_AMD_PROPRIETARY, true, "1");
         Check(optIn.Libraries.Enabled && std::strcmp(optIn.Libraries.Reason, "explicit_opt_in") == 0,
               "explicit opt-in is reported");
-        // Other drivers keep their own defaults: RADV (Linux, Steam Deck) links library parts
-        // without robust buffer access; NVIDIA likewise.
+        // Library linking and robust buffer access are independent.
         for (const auto driver : {VK_DRIVER_ID_MESA_RADV, VK_DRIVER_ID_NVIDIA_PROPRIETARY}) {
             const auto path = Negotiate("other", driver, true, nullptr);
-            Check(path.Libraries.Enabled && !path.RobustBufferAccessEnabled, "non-AMD-Windows driver default");
+            bool robust = false;
+#if defined(_WIN32)
+            robust = driver == VK_DRIVER_ID_NVIDIA_PROPRIETARY;
+#endif
+            Check(path.Libraries.Enabled && path.RobustBufferAccessEnabled == robust, "driver buffer bounds policy");
+            Check(!Negotiate("missing", driver, false, nullptr).RobustBufferAccessEnabled, "unsupported feature disabled");
         }
         const auto anv = Negotiate("Intel Mesa", VK_DRIVER_ID_INTEL_OPEN_SOURCE_MESA, true, nullptr);
         Check(!anv.Libraries.Enabled, "Intel Mesa stays monolithic");

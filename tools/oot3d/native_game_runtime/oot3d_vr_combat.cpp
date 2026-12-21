@@ -3,6 +3,7 @@
 #include "oot3d_vr_combat.h"
 
 #include "fast/vr/vr_head.h"
+#include "oot3d_vr_aim_filter.h"
 #include "mmvr/bottle_gesture.h"
 #include "mmvr/bow_draw.h"
 #include "mmvr/combat.h"
@@ -3517,8 +3518,8 @@ bool Explosive(uint32_t id) {
 }
 
 #if OOT3D_VR_TESTING_TAB
-// Development only (oot3d_vr_test_sizes.h): the Testing page's size per carried thing, a share of the game's size,
-// kept in vr_test_sizes.cfg next to vr.cfg. Unset (its default): the size before the page.
+// The size per carried thing (oot3d_vr_test_sizes.h), a share of the game's size: the Developer page's sliders,
+// kept in vr_test_sizes.cfg next to vr.cfg. Unset: the kind's default (VrTestSizeDefault).
 namespace {
 constexpr const char* kTestSizeKeys[] = {"small_rock", "big_boulder", "bush", "pot", "small_crate",
                                          "cucco", "bomb", "bombchu", "bomb_flower_bomb",
@@ -3609,26 +3610,24 @@ bool TestSizeKindOf(uint32_t id, uint16_t params, VrTestSizeKind* kind) {
     }
 }
 
-// The hand-held size's share of a model's largest measure (HeldModelShape) at the game's usual scale for it.
-constexpr float HandHeldShare(float bottom, float top, float across, float scale) {
-    const float largest = std::max((top - bottom) * scale, 2.0F * across * scale);
-    return largest > kHandHeldSize ? kHandHeldSize / largest : 1.0F;
-}
 } // namespace
 
+// The sizes chosen in play on the Developer page: a kind not set in the file has these.
 float VrTestSizeDefault(VrTestSizeKind kind) {
     switch (kind) {
-    case VrTestSizeKind::SmallRock: return HandHeldShare(-97.0F, 95.0F, 95.0F, 0.1F);
-    case VrTestSizeKind::Bush: return HandHeldShare(-9.0F, 74.0F, 92.0F, 0.4F);
-    case VrTestSizeKind::Pot: return HandHeldShare(-2.0F, 160.0F, 87.0F, 0.15F);
-    case VrTestSizeKind::Crate: return HandHeldShare(0.0F, 200.0F, 100.0F, 0.1F);
+    case VrTestSizeKind::SmallRock: return 0.70F;
+    case VrTestSizeKind::BigBoulder: return 0.75F;
+    case VrTestSizeKind::Bush: return 0.50F;
+    case VrTestSizeKind::Pot: return 0.45F;
+    case VrTestSizeKind::Crate: return 0.50F;
+    case VrTestSizeKind::Cucco: return 0.85F;
     case VrTestSizeKind::Bomb:
     case VrTestSizeKind::Bombchu:
     case VrTestSizeKind::BombFlowerBomb: return kExplosiveHeld;
-    case VrTestSizeKind::RutoAhead: return 0.15F;
-    case VrTestSizeKind::RutoClear: return 0.30F;
-    case VrTestSizeKind::RutoSeat: return 0.0F;
-    default: return 1.0F;   // A big boulder and a cucco: the game's size
+    case VrTestSizeKind::RutoAhead: return 0.0F;
+    case VrTestSizeKind::RutoClear: return 0.19F;
+    case VrTestSizeKind::RutoSeat: return 0.10F;
+    default: return 1.0F;
     }
 }
 
@@ -3661,13 +3660,13 @@ bool TestSizeShrinks(uint32_t id, uint16_t params) {
     VrTestSizeKind kind;
     return TestSizeKindOf(id, params, &kind) && VrTestSize(kind) < 1.0F;
 }
-// The share for a thing, when the Testing page sets one; false: its usual size.
+// The share for a thing of a kind the Developer page lists: the one set there, else that kind's default
+// (VrTestSizeDefault); false: no such kind, its usual size.
 bool TestSizeShare(uint32_t id, uint16_t params, float* share) {
     VrTestSizeKind kind;
-    bool isDefault = true;
     if (!TestSizeKindOf(id, params, &kind)) return false;
-    *share = VrTestSize(kind, &isDefault);
-    return !isDefault;
+    *share = VrTestSize(kind);
+    return true;
 }
 #else
 bool TestSizeShrinks(uint32_t, uint16_t) { return false; }
@@ -11447,6 +11446,15 @@ void UpdateVrCombat(oot3d::recomp::a32::MemoryBus &memory) {
             Trace("TRIAEVUM_VR Z: the game's targeting bits 0x%08X\n", flags & 0x40030010U);
             lastTargetBits = flags & 0x40030010U;
         }
+        // Mounting puts the weapon away. Retrying the on-foot bow while the
+        // saddle animation runs replaces the game's rider update. End that
+        // request once, leaving fresh horseback draws available.
+        if (player != 0U && (flags & 0x800000U) && !VrRiding()) {
+            if (gBow.Owns && gBow.Slot >= 0 && VrWheel().Selected == gBow.Slot) ClearVrWheelSelection();
+            if (gBow.Owns || gHolsterBow != 0U) VrBowStow();
+            gBowDraw = {};
+            gHolsterUse = 0xFFU;
+        }
         gFlags1 = player != 0U ? flags : 0U;
         if (player == 0U || !memory.Read32(player + 0x1714U, &gFlags2)) gFlags2 = 0U;
         {
@@ -11519,6 +11527,15 @@ void UpdateVrCombat(oot3d::recomp::a32::MemoryBus &memory) {
         jump.JumpPlayer = player;
         if (gBowDraw.Pending && gBowDraw.Player != player) gBowDraw = {};
         if (player == 0U || !memory.Read8(player + kPlayerHeldItemAction, &gHeldAction)) gHeldAction = 0U;
+        // Aim smoothing (vr.cfg aim_smoothing): the filter counts the other way round, 100 none
+        static Oot3dVr::AimFilter aimFilter[2];
+        const int dominant = Fast::Vr::DominantHand();
+        const bool aimingHook = gHeldAction == 16U || gHeldAction == 17U;
+        for (int hand = 0; hand < 2; ++hand) {
+            const bool aiming = aimingHook ? hand == dominant : gBow.Owns && gHeldAction >= 8U && gHeldAction <= 15U && (hand != dominant || gHeldAction == 15U);
+            aimFilter[hand].apply(gFrameHands[hand], aiming ? gHeldAction : 0,
+                                  100.0F - Fast::Vr::CurrentSettings().AimSmoothing, gFrameHandsLatched[hand]);
+        }
         uint32_t speedBits = 0U;
         gLinkSpeed = player != 0U && memory.Read32(player + 0x6CU, &speedBits) ? std::abs(std::bit_cast<float>(speedBits)) : 0.0F;
         // His walking speed's cap put back, should the step that halved it not have returned (BigShieldWalkCap)

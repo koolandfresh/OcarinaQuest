@@ -1172,6 +1172,8 @@ std::vector<uint32_t> VrBlockEntryHooks() {
         hooks.insert(hooks.end(), {Handover::TakeItem, Handover::LoadMessage, Handover::ReadMessage, Handover::MessageRead, Handover::DropItem, Randomizer::Timesavers::CuccosCounted});
         hooks.insert(hooks.end(), std::begin(Handover::ActorRuns), std::end(Handover::ActorRuns));
         hooks.insert(hooks.end(), std::begin(Handover::ActorRan), std::end(Handover::ActorRan));
+        hooks.insert(hooks.end(), std::begin(Handover::ActorWaits), std::end(Handover::ActorWaits));
+        hooks.insert(hooks.end(), {Handover::ItemSlot, Handover::ItemModel});
         hooks.insert(hooks.end(), std::begin(Handover::LoadUndoes), std::end(Handover::LoadUndoes));
     }
     hooks.push_back(kGreatFairyLimb);

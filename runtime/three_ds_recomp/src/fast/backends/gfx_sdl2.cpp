@@ -18,6 +18,7 @@
 #include "ship/controller/controldeck/ControlDeck.h"
 #include "ship/window/FileDropMgr.h"
 #include "fast/backends/gfx_sdl.h"
+#include "fast/vr/vr_head.h"
 
 #ifdef __OpenBSD__
 #include <sys/sysctl.h>
@@ -721,12 +722,21 @@ void GfxWindowBackendSDL2::SetMousePos(int32_t x, int32_t y) {
     SDL_WarpMouseInWindow(mWnd, x, y);
 }
 
+// VR only (Fast::Vr::DesktopInputIgnored): the window takes no keyboard or mouse input - no key or mouse event
+// reaches the game or its own windows (HandleSingleEvent), and the mouse reads as away from the window, still, with
+// no button held and never captured.
+static bool KeyboardMouseIgnored() {
+    return Fast::Vr::DesktopInputIgnored.load(std::memory_order_relaxed);
+}
+
 void GfxWindowBackendSDL2::GetMousePos(int32_t* x, int32_t* y) {
     SDL_GetMouseState(x, y);
+    if (KeyboardMouseIgnored()) *x = *y = -1;
 }
 
 void GfxWindowBackendSDL2::GetMouseDelta(int32_t* x, int32_t* y) {
     SDL_GetRelativeMouseState(x, y);
+    if (KeyboardMouseIgnored()) *x = *y = 0;
 }
 
 void GfxWindowBackendSDL2::GetMouseWheel(float* x, float* y) {
@@ -734,13 +744,16 @@ void GfxWindowBackendSDL2::GetMouseWheel(float* x, float* y) {
     *y = mMouseWheelY;
     mMouseWheelX = 0.0f;
     mMouseWheelY = 0.0f;
+    if (KeyboardMouseIgnored()) *x = *y = 0.0f;
 }
 
 bool GfxWindowBackendSDL2::GetMouseState(uint32_t btn) {
+    if (KeyboardMouseIgnored()) return false;
     return SDL_GetMouseState(nullptr, nullptr) & (1 << btn);
 }
 
 void GfxWindowBackendSDL2::SetMouseCapture(bool capture) {
+    if (KeyboardMouseIgnored()) capture = false;
     SDL_SetRelativeMouseMode(static_cast<SDL_bool>(capture));
     // TODO: Manually setting a clipping rect here because
     // https://wiki.libsdl.org/SDL2/SDL_HINT_MOUSE_RELATIVE_MODE_CENTER isn't working as epxected.
@@ -876,6 +889,24 @@ void GfxWindowBackendSDL2::OnMouseButtonUp(int btn) const {
 }
 
 void GfxWindowBackendSDL2::HandleSingleEvent(SDL_Event& event) {
+    if (KeyboardMouseIgnored()) {
+        switch (event.type) {
+            case SDL_KEYDOWN:
+            case SDL_KEYUP:
+            case SDL_TEXTEDITING:
+            case SDL_TEXTINPUT:
+            case SDL_MOUSEMOTION:
+            case SDL_MOUSEBUTTONDOWN:
+            case SDL_MOUSEBUTTONUP:
+            case SDL_MOUSEWHEEL:
+                return;
+            case SDL_DROPFILE:
+                SDL_free(event.drop.file);
+                return;
+            default:
+                break;
+        }
+    }
     Fast::WindowEvent event_impl;
     event_impl.Sdl = { &event };
     auto gui = Ship::Context::GetRawInstance()->GetWindow()->GetGui();

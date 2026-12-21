@@ -167,7 +167,6 @@ bool EnvironmentFlag(const char* name) {
 
 struct State {
     std::string ConfigPath;                 // vr.cfg (ReadSettings)
-    std::atomic<bool> HudShown{false};       // Settings::Hud, changed while playing
     std::atomic<bool> LockOn{false};         // Settings::LockOn, changed while playing
     std::atomic<bool> HudLayer{true};        // Settings::HudLayer, changed while playing
     std::atomic<bool> VertexLighting{false};
@@ -346,10 +345,9 @@ constexpr const char* kSoundSettingsText =
     "sound_3d = 1\n";
 
 constexpr const char* kAreaNameSettingsText =
-    "# An area's name as you enter it, on a panel of its own where the HUD panel is (area_name_panel = 0:\n"
-    "# on the HUD panel, as the game draws it). area_name_size: its size against the game's own, 0.5 .. 2;\n"
+    "# An area's name as you enter it, on a panel of its own where the HUD panel is.\n"
+    "# area_name_size: its size against the game's own, 0.5 .. 2;\n"
     "# area_name_scale: its picture enlarged 1, 2 or 4 times, its letters' edges kept sharp\n"
-    "area_name_panel = 1\n"
     "area_name_size = 1\n"
     "area_name_scale = 4\n";
 
@@ -494,17 +492,20 @@ constexpr const char* kHandsSettingsText =
     "# the bow's string in the left hand, the shield in the right. haptics: vibration strength 0..1\n"
     "snap_turn = 0\n"
     "smooth_turn_speed = 200\n"
+    "turn_dead_zone = 20\n"
     "left_handed = 0\n"
+#if defined(_WIN32)
+    "# The pause panel's button: sticks (both stick clicks together) or menu (the left controller's Menu button)\n"
+    "pause_button = sticks\n"
+#endif
     "haptics = 0.7\n";
 
 constexpr const char* kHudShownSettingsText =
-    "# The game's HUD in the headset (0, the default: hearts, magic, rupees, keys, the item buttons,\n"
-    "# the A ring and the map hidden, as the wrist screen shows them; text boxes, menus, timers and\n"
-    "# the horse's carrots still show). Also in the settings window (both stick clicks)\n"
-    "hud = 0\n"
     "# The aim reticle, as Majora's Mask VR's: the game's hookshot reticle where the hookshot and the\n"
     "# bow would hit (0: none)\n"
     "aim_reticle = 1\n"
+    "# Aiming the bow, the slingshot and the Hookshot: small hand movements steadied, 0 (off) .. 75 per cent\n"
+    "aim_smoothing = 60\n"
     "# The hookshot's red dot where it would hit, and its red beam from the hand (0: none)\n"
     "hook_dot = 1\n"
     "hook_beam = 0\n"
@@ -528,7 +529,6 @@ constexpr const char* kVertexLightingText =
     "# Lighting on supported surfaces. 0 uses the game balance, 1 adds directional contrast in VR.\n"
     "vr_vertex_lighting = 0\n";
 constexpr const char* kStalfosPoiseText = "# Two sword hits in three seconds slow the second hurt reaction. Four seconds to recover.\nstalfos_poise = 0\n";
-constexpr const char* kSlowMotionText = "# Press both sticks to slow enemies and moving scenery at a cost of four magic units per second.\nslow_motion = 0\n";
 constexpr const char* kContactHapticsText = "# One pulse on a hit, two taps against a guard. Uses your vibration strength.\ncontact_haptics = 0\n";
 constexpr const char* kTrialShieldRecoilText = "# Push your shield into a Stalfos strike in the Trials to knock it back slightly.\ntrial_shield_recoil = 0\n";
 constexpr const char* kGrabCueText = "# Mark reachable objects for a trigger grab.\ngrab_cue = 1\n";
@@ -618,6 +618,7 @@ bool ApplySetting(Settings& config, const std::string& key, const std::string& v
     }
     else if (key == "snap_turn") config.SnapTurnDegrees = number(0.0F, 90.0F);
     else if (key == "smooth_turn_speed") config.SmoothTurnDegreesPerSecond = number(10.0F, 720.0F);
+    else if (key == "turn_dead_zone") config.TurnDeadZonePercent = number(5.0F, 50.0F);
     else if (key == "units_per_metre") config.UnitsPerMetre = number(0.0F, 1000.0F);
     else if (key == "fov_scale") config.FovScale = number(0.5F, 1.0F);
     else if (key == "positional") config.Positional = on;
@@ -729,8 +730,11 @@ bool ApplySetting(Settings& config, const std::string& key, const std::string& v
         if (std::sscanf(value.c_str(), "%f , %f , %f", &offset[0], &offset[1], &offset[2]) == 3)
             for (int axis = 0; axis < 3; ++axis) config.LowerScreenOffset[axis] = std::clamp(offset[axis], -1.0F, 1.0F);
     } else if (key == "lower_screen_rotation") config.LowerScreenRotation = static_cast<int>(integer(0, 3));
-    else if (key == "hud") config.Hud = on;
+    else if (key == "hud" || key == "area_name_panel") {}   // Removed: a file from an earlier build may still list them
     else if (key == "aim_reticle") config.AimReticle = on;
+    else if (key == "aim_smoothing") config.AimSmoothing = number(0.0F, 75.0F);
+    // Its earlier name, counted the other way round (100: none)
+    else if (key == "aim_sensitivity") config.AimSmoothing = 100.0F - number(25.0F, 100.0F);
     else if (key == "hook_dot") config.HookDot = on;
     else if (key == "sword_button") config.SwordButton = on;
     else if (key == "hook_beam") config.HookBeam = on;
@@ -743,7 +747,10 @@ bool ApplySetting(Settings& config, const std::string& key, const std::string& v
     }
     else if (key == "vr_vertex_lighting") config.VertexLighting = value == "1";
     else if (key == "stalfos_poise") config.StalfosPoise = value == "1";
-    else if (key == "slow_motion") config.SlowMotion = on;
+    else if (key == "slow_motion") {}   // Removed: a file from an earlier build may still list it
+#if defined(_WIN32)
+    else if (key == "pause_button") config.PauseWithSticks = value != "menu";
+#endif
     else if (key == "contact_haptics") config.ContactHaptics = value == "1";
     else if (key == "trial_shield_recoil") config.TrialShieldRecoil = value == "1";
     else if (key == "hand_throw") config.HandThrow = on;
@@ -759,7 +766,6 @@ bool ApplySetting(Settings& config, const std::string& key, const std::string& v
     else if (key == "sound_interface") config.SoundInterface = static_cast<int>(integer(0, 100));
     else if (key == "low_health_alarm") config.LowHealthAlarm = on;
     else if (key == "sound_3d") config.Sound3d = on;
-    else if (key == "area_name_panel") config.AreaNamePanel = on;
     else if (key == "area_name_size") config.AreaNameSize = number(0.5F, 2.0F);
     else if (key == "area_name_scale") {
         const long scale = integer(1L, 4L);
@@ -829,7 +835,7 @@ void ReadSettings() {
                    "fov_scale = 1.0\n"
                 << kMarketCullText << kMotionReuseText
                 << kVertexLightingText
-                << kSlowMotionText << kStalfosPoiseText << kContactHapticsText << kTrialShieldRecoilText
+                << kStalfosPoiseText << kContactHapticsText << kTrialShieldRecoilText
                 << kGrabCueText << kReverseReelText << kBloodText
                 << CanvasSettingsText() << kLowerScreenSettingsText << kRidingStaminaText << kWristMapSettingsText << kWristLiftSettingsText << kHandSteadinessSettingsText << kSoundSettingsText << kAreaNameSettingsText << kHudSettingsText << kLateHeadSettingsText << kSmoothnessSettingsText << FrameCapSettingsText() << kMenuSettingsText << kHeadSettingsText << kCinemaSettingsText << kTitleSettingsText << kDaySpeedSettingsText << kWorldScaleSettingsText << kClimbViewSettingsText << kHandsSettingsText << kHudShownSettingsText << kWheelSettingsText << kWheelHoldSettingsText << kCombatSettingsText << kClimbSettingsText << kRoomScaleSettingsText << kLockOnSettingsText << kHudLayerSettingsText << kLightingSettingsText << kFoveationSettingsText << kAdaptiveRateSettingsText << kQuestSettingsText;
             Log("wrote the default settings to %s", path.c_str());
@@ -868,7 +874,7 @@ void ReadSettings() {
                hudListed = listed("hud_panel"), lateListed = listed("late_head"),
                smoothnessListed = listed("headset_rate"), capListed = listed("frame_rate_cap"),
                menuListed = listed("menu_distance"), headListed = listed("game_camera_head"),
-               cinemaListed = listed("cinema"), handsListed = listed("left_handed"), hudShownListed = listed("hud"),
+               cinemaListed = listed("cinema"), handsListed = listed("left_handed"), hudShownListed = listed("aim_reticle"),
                vertexLightingListed = listed("vr_vertex_lighting"),
                stalfosPoiseListed = listed("stalfos_poise"),
                contactHapticsListed = listed("contact_haptics"),
@@ -883,11 +889,11 @@ void ReadSettings() {
                wheelListed = listed("wheel_opacity"), wheelHoldListed = listed("wheel_hold"),
                throwListed = listed("throw_gain"), dynamicListed = listed("dynamic_resolution"),
                wristMapListed = listed("wrist_map"), wristLiftListed = listed("wrist_left_lift"), steadinessListed = listed("hand_smoothing"),
-               soundListed = listed("sound_music"), areaNameListed = listed("area_name_panel");
+               soundListed = listed("sound_music"), areaNameListed = listed("area_name_size");
     if (!lowerScreenListed || !canvasListed || !hudListed || !lateListed || !smoothnessListed || !capListed || !menuListed || !headListed ||
         !cinemaListed || !handsListed || !hudShownListed || !combatListed || !vertexLightingListed ||
         !listed("market_culling") || !listed("motion_reuse") || !listed("riding_stamina") ||
-        !listed("slow_motion") || !stalfosPoiseListed || !contactHapticsListed || !listed("grab_cue") || !listed("fishing_reverse_reel") ||
+        !stalfosPoiseListed || !contactHapticsListed || !listed("grab_cue") || !listed("fishing_reverse_reel") ||
         !listed("red_ganondorf_blood") ||
         !trialShieldRecoilListed || !climbListed || !roomListed ||
         !lockOnListed || !hudLayerListed || !lightingListed || !foveationListed || !adaptiveListed ||
@@ -910,7 +916,6 @@ void ReadSettings() {
         if (out && !listed("motion_reuse")) out << kMotionReuseText;
         if (out && !vertexLightingListed) out << kVertexLightingText;
         if (out && !stalfosPoiseListed) out << kStalfosPoiseText;
-        if (out && !listed("slow_motion")) out << kSlowMotionText;
         if (out && !contactHapticsListed) out << kContactHapticsText;
         if (out && !listed("grab_cue")) out << kGrabCueText;
         if (out && !listed("red_ganondorf_blood")) out << kBloodText;
@@ -950,7 +955,6 @@ void ReadSettings() {
     Log("performance at startup: Market culling %d, SpaceWarp reuse %d", int(s.Config.MarketCulling), int(s.Config.MotionReuse));
     if (const char* warp = std::getenv("TRIAEVUM_VR_SPACEWARP")) (void)ApplySetting(s.Config, "spacewarp", warp);
     if (const char* sound3d = std::getenv("TRIAEVUM_VR_SOUND_3D")) (void)ApplySetting(s.Config, "sound_3d", sound3d);
-    s.HudShown.store(s.Config.Hud);
     s.LockOn.store(s.Config.LockOn);
     s.HudLayer.store(s.Config.HudLayer);
     s.VertexLighting.store(s.Config.VertexLighting);
@@ -2942,11 +2946,6 @@ bool HudCanvas(float out[4]) {
 }
 
 
-bool HudShown() {
-    ReadSettings();
-    return S().HudShown.load();
-}
-
 namespace {
 // One of vr.cfg's lines rewritten (the rest of the file kept; added if missing)
 void WriteConfigValue(const std::string& key, const std::string& value) {
@@ -2982,15 +2981,6 @@ void WriteConfigValue(const std::string& key, const std::string& value) {
 
 void WriteConfigSwitch(const std::string& key, bool on) { WriteConfigValue(key, on ? "1" : "0"); }
 } // namespace
-
-void SetHudShown(bool shown) {
-    auto& s = S();
-    ReadSettings();
-    if (s.HudShown.exchange(shown) == shown) return;
-    Log("the HUD %s", shown ? "shown" : "hidden");
-    s.Saved.Hud = s.Config.Hud = shown;
-    WriteConfigSwitch("hud", shown);
-}
 
 bool LockOnEnabled() {
     ReadSettings();
@@ -3059,8 +3049,7 @@ bool SetSetting(const std::string& key, const std::string& value) {
     }
     (void)ApplySetting(s.Config, key, value);
     // The settings with state of their own beside the file's value
-    if (key == "hud") s.HudShown.store(s.Config.Hud);
-    else if (key == "lock_on") s.LockOn.store(s.Config.LockOn);
+    if (key == "lock_on") s.LockOn.store(s.Config.LockOn);
     else if (key == "hud_layer") s.HudLayer.store(s.Config.HudLayer);
     else if (key == "vr_vertex_lighting") s.VertexLighting.store(s.Config.VertexLighting);
     else if (key == "vr_lighting") s.EnhancedLighting.store(s.Config.EnhancedLighting);
@@ -6735,13 +6724,9 @@ void HeadsetThread() {
                 // black
                 const float darkness = std::clamp(picture.View.Darkness, 0.0F, 1.0F);
                 static XrCompositionLayerColorScaleBiasKHR darken{XR_TYPE_COMPOSITION_LAYER_COLOR_SCALE_BIAS_KHR};
-                const float haze = Fast::Vr::SlowMotionHaze.load(std::memory_order_relaxed);
-                if ((darkness > 0.001F || haze > 0.001F) && x.ColorScaleExtension) {
+                if (darkness > 0.001F && x.ColorScaleExtension) {
                     const float keep = 1.0F - darkness;
-                    // Low contrast, cool veil on the world. The curtain still fades to true black.
-                    const float mist = keep * haze;
-                    darken.colorScale = {keep - 0.18F * mist, keep - 0.12F * mist, keep - 0.08F * mist, 1.0F};
-                    darken.colorBias = {0.04F * mist, 0.07F * mist, 0.10F * mist, 0.0F};
+                    darken.colorScale = {keep, keep, keep, 1.0F};
                     darken.next = projection.next;
                     projection.next = &darken;
                 }
@@ -6875,7 +6860,7 @@ void HeadsetThread() {
             static XrCompositionLayerQuad areaNameQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
             static XrCompositionLayerColorScaleBiasKHR areaNameFade{XR_TYPE_COMPOSITION_LAYER_COLOR_SCALE_BIAS_KHR};
             const auto areaNameReady = [&](bool inCinema) {
-                if (!settings.AreaNamePanel || menuOpen || menuOnScreen || menuPlaced ||
+                if (menuOpen || menuOnScreen || menuPlaced ||
                     layerCount >= static_cast<uint32_t>(std::size(layers)) || !Fast::Vr::LatestAreaNameCard(&areaName) ||
                     areaName.Cinema != inCinema)
                     return false;

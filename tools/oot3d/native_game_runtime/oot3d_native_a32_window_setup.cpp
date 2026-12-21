@@ -1761,10 +1761,13 @@ void NativeA32WindowSession::Setup() {
     return true;
   });
 #endif
+#if defined(_WIN32)
+  // VR only: the headset's controllers are the game's controls. The PC takes no keyboard, mouse or gamepad input,
+  // so nothing can be reached there that a Quest on its own cannot reach.
+  if (Fast::Vr::Requested()) Fast::Vr::DesktopInputIgnored.store(true, std::memory_order_relaxed);
+#endif
   // F1 (and VR's settings window, both stick clicks) quits the same way
   if (Fast::Vr::Requested()) {
-    Fast::Extension::InstallGraphicsSettingsVrHudToggle([] { return Fast::Vr::HudShown(); },
-                                                         [](bool shown) { Fast::Vr::SetHudShown(shown); });
     Fast::Extension::InstallGraphicsSettingsVrToggle(
         "Z-targeting in VR", "Off: Y does nothing and nothing locks on. On: a tap of Y on, another off. Saved to vr.cfg.",
         [] { return Fast::Vr::LockOnEnabled(); }, [](bool on) { Fast::Vr::SetLockOnEnabled(on); });

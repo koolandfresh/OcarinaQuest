@@ -141,12 +141,16 @@ public:
   [[nodiscard]] const Menu::Model &Model() const noexcept { return mModel; }
   // Re-reads every owner and the rows of the current tab.
   void Refresh();
+  // The VR settings' Developer page: left out of the menu until it is asked for (the pause panel's Settings: the
+  // grip pressed ten times with the pointer on Graphics), then there until the game closes.
+  // TRIAEVUM_VR_DEVELOPER_MENU=1 has it from the start.
+  void ShowVrDeveloperPage();
 
 private:
   Menu::Document BuildDocument();
   // VR (fast/vr/vr_head.h): the headset's settings (data/config/vr.cfg) and the Quest 3 presets,
   // the first tab while VR is on
-  void BuildVrTab(Menu::Document &document);
+  void BuildVrTab(Menu::Document &document, bool developerPage);
   void BuildVideoTab(Menu::Document &document);
   void BuildGraphicsTab(Menu::Document &document);
   void BuildControlsTab(Menu::Document &document);

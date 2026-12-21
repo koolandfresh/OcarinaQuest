@@ -1127,7 +1127,7 @@ bool VrAreaNameDraw(const GfxNativePicaDrawView& draw, Vr::AreaNameCard* card = 
     if (!Extension::DecodeCommonRigidOriginClip(draw.VertexUniformBytes, draw.FramebufferFlipped, origin) ||
         !std::isfinite(origin[0]) || !std::isfinite(origin[1]) || !(origin[3] > 1.0e-6F))
         return false;
-    if (!Vr::CurrentSettings().AreaNamePanel || (!Vr::RenderCinema() && !Vr::HudOnWrists())) {
+    if (!Vr::RenderCinema() && !Vr::HudOnWrists()) {
         // The camera needs only the timestamp. Leave the original title on its normal HUD.
         if (Vr::CurrentSettings().FirstPersonCutscenes) Vr::SetAreaNameCard({});
         return false;

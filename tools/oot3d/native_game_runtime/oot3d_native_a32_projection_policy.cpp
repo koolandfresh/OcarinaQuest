@@ -1,5 +1,4 @@
 // Block-entry policy of the A32 window: widescreen projection and guest observation hooks.
-#include "oot3d_vr_slow_motion.h"
 #include "oot3d_native_a32_window_shared.h"
 #include "oot3d_vr_camera.h"
 #include "oot3d_vr_ganondorf_blood.h"
@@ -55,6 +54,11 @@ void ApplyNativeWidescreenProjectionPolicy(
     if (pc == Randomizer::Passage::PlayUpdate && Travels.Update(memory, state.r[0])) EnterVrTownCourtyard(state.r[0], memory);
     if (pc == Randomizer::Passage::Loaded) return Travels.Load(memory);
     if (pc == kSceneCommandCollision || pc == kSceneCommandExitList) SetVrTownApart(Travels.Apart(memory));
+    for (const auto waits : Handover::ActorWaits)
+      if (pc == waits) Hands.Waits(memory, state.r[4]);
+    if (pc == Handover::ItemDraws) Hands.Draws(memory, state.r[4]);
+    if (pc == Handover::ItemSlot) return Hands.ShapeSlot(state.r[4], state.r[0]);
+    if (pc == Handover::ItemModel) return Hands.ShapeModel(state.r[4], state.r[2]);
     for (const auto runs : Handover::ActorRuns)
       if (pc == runs) return Hands.Runs(memory, pc, state.r[4]);
     for (const auto ran : Handover::ActorRan)
@@ -195,14 +199,6 @@ void ApplyNativeWidescreenProjectionPolicy(
     ApplyVrCombatHook(pc, state, memory);
   (void)Oot3dNativeGame::ApplyNativeActorVisibilityHook(
       pc, state, memory, runtime.ActorVisibility);
-  if (pc == kGameStateUpdate) SlowMotion::world.BeginTick();
-  if (pc == Oot3dNativeGame::kActorUpdateGate && SlowMotion::world.active) {
-    // Actor_UpdateAll tests this register after the visibility override.
-    // Leave the actor flags in guest memory and the actual draw path alone.
-    uint8_t category = 0;
-    if (memory.Read8(state.r[4] + 2U, &category) && SlowMotion::world.Hold(category, state.r[2]))
-      state.r[2] &= ~0x50U;
-  }
   if (pc == Oot3dNativeGame::kNativeQbfA4Blit && runtime.HdFonts && runtime.TraceMemory)
     runtime.HdFonts->ObserveBlit(state, *runtime.TraceMemory);
   if (runtime.TopScreenUiProfile &&

@@ -26,6 +26,14 @@ public:
     // Each is the first instruction of a block: hooks run nowhere else.
     static constexpr uint32_t ActorRuns[] = {0x004615d8U, 0x004a332cU, 0x00452338U, 0x00461784U};
     static constexpr uint32_t ActorRan[] = {0x004615e8U, 0x004a333cU, 0x00452344U, 0x004617b4U};
+    // Where the game asks whether an actor's object is loaded before it lets the actor start (each before the
+    // first three of ActorRuns, the actor in r4)
+    static constexpr uint32_t ActorWaits[] = {0x004615c0U, 0x004a3314U, 0x00452314U};
+    // A loose item's draw, once its model has the actor's place and size (the actor in r4)
+    static constexpr uint32_t ItemDraws = 0x0022b6fcU;
+    // A loose item's start (the actor in r4): back from looking up its kind's object, the slot in r0; and before it
+    // makes its model, that model's number within the object in r2
+    static constexpr uint32_t ItemSlot = 0x001f6ca8U, ItemModel = 0x001f6cd0U;
     // Two steps of the game's own load which take items back, and where each ends
     static constexpr uint32_t LoadUndoes[] = {0x0044fd50U, 0x0044fdb4U, 0x0044fe00U, 0x0044fed8U};
     // An actor leaves an item behind.
@@ -892,7 +900,24 @@ private:
     std::vector<int> gifts;         // Checks which nothing shows, to be handed over
 
     static constexpr uint32_t SilverCount = 0x00523c14U, SilverTaken = 0x001745acU;
-    static constexpr uint8_t HeartPieceLook = 6;
+    static constexpr uint8_t HeartPieceLook = 6, KeyLook = 0x11;
+
+    // A loose item which stands for a thing with a model of its own (the one Link holds up) shows that model in
+    // place of a heart piece, and so does a heart piece or a key which lies there by itself. As the item starts the
+    // game looks up the object and the model of its kind in a table of its own (0x1f6c8c): there the item is told
+    // the award's instead (ItemSlot, ItemModel). The object has to be loaded by then: the room's own list asks for
+    // it (Models), and the item waits for it (Waits). Where it is not there, the item looks as before.
+    static constexpr uint32_t ModelObjects = Page + 0x1940U, ItemUpdate = 0x0022b71cU;
+    static constexpr unsigned ModelsMost = 6;       // No more objects than this are added to a room's
+    // A held-up model's size as a loose item. The item itself keeps a heart piece's or a key's (0.03 of a larger
+    // model), which its hover is worked out in each frame, so the model is made this much larger as it is drawn.
+    static constexpr float ShapeScale = 0.3F, ShapeGrowth = ShapeScale / 0.03F;
+    std::map<uint32_t, uint8_t> shapes;                             // The loose items which have such a model
+    struct Shape { uint16_t Object = 0; uint8_t Model = 0, Draw = 0; };
+    uint32_t shaped = 0;            // The loose item which starts with such a model
+    uint8_t shapedDraw = 0, shapedSlot = 0, shapedModel = 0;
+    std::map<uint32_t, uint16_t> tints;                             // Rupee models which still need their colour
+    std::map<uint32_t, std::pair<uint32_t, uint8_t>> listed;        // A room's own list of objects, by its command
 
     int IndexOf(const Thing* thing) const { return IndexOf(Rooms::Check(master, thing)); }
     // The loose item which looks like the award, and gives it by itself. Any other is
@@ -921,6 +946,7 @@ private:
         if (!award.Valid() || !bus.Read16(actor + 0x1c, &params)) return;
         (void)bus.Write16(actor + 0x1c, uint16_t((params & 0x3f00) | Look(award)));
         carriers[actor] = i;
+        if (Look(award) == HeartPieceLook) Wear(bus, now, actor, i, HeartPieceLook);
         // It would have been Link's at once, from where he may never get.
         if ((params & 0x8000) && bus.Read32(now + 0x20acU, &player) && player)
             for (unsigned k = 0; k < 12; k += 4)
@@ -930,6 +956,102 @@ private:
     static bool Tracing() {
         static const bool on = std::getenv("TRIAEVUM_VR_TEST_THINGS") != nullptr;
         return on;
+    }
+    static constexpr bool HeartPiece(const Award& award) { return award.Do == Effect::Row && (award.Id == 0x3e || award.Id == 0x76); }
+    // The model which shows a check that waits, as a loose item of this kind: none where the item is right as it is
+    template<class Bus>
+    Shape ShapeOf(Bus& bus, int i, uint8_t kind) const {
+        const auto award = Seen(bus, i);
+        if (!award.Valid() || HeartPiece(award) || (kind == KeyLook && award.Do == Effect::Key && award.Count == 1)) return {};
+        Shape shape;
+        const unsigned draw = DrawOf(bus, award);
+        if (!bus.Read16(DrawRows + 6U * (draw - 1U), &shape.Object) || !bus.Read8(DrawRows + 6U * (draw - 1U) + 2U, &shape.Model) ||
+            shape.Object < 2 || shape.Object > 0x1ff) return {};
+        shape.Draw = uint8_t(draw);
+        return shape;
+    }
+    // The slot of an object which the area has, loaded or still on its way (the game keeps the number below zero
+    // until then), or -1
+    template<class Bus>
+    static int SlotOf(Bus& bus, uint32_t now, uint16_t object, bool* loaded = nullptr) {
+        uint8_t count = 0;
+        uint16_t id = 0;
+        if (!bus.Read8(now + 0x3a58U, &count)) return -1;
+        for (unsigned slot = 0; slot < count && slot < 19; ++slot) {
+            if (!bus.Read16(now + 0x3a5cU + 0x80U * slot, &id) || (id != object && uint16_t(0U - id) != object)) continue;
+            if (loaded) *loaded = id == object;
+            return int(slot);
+        }
+        return -1;
+    }
+    template<class Bus>
+    static bool Loaded(Bus& bus, uint32_t now, uint16_t object) {
+        bool loaded = false;
+        return SlotOf(bus, now, object, &loaded) >= 0 && loaded;
+    }
+    // The check which a loose item of the room stands for before its start has run, and the kind it will be: a
+    // heart piece or key which lies there by itself, or a thing of the room which will be shown as a heart piece
+    template<class Bus>
+    int Lying(Bus& bus, uint32_t now, uint32_t actor, uint16_t params, uint8_t& kind) const {
+        uint16_t scene = 0;
+        kind = params & 0xff;
+        if (const uint8_t flag = (params >> 8) & 0x3f; flag && (kind == HeartPieceLook || kind == KeyLook) && bus.Read16(now + 0x104, &scene) && scene <= 0xff)
+            if (const int i = IndexOf(FreestandingSource, uint8_t(scene), flag); i >= 0) return Found(bus, i) ? -1 : i;
+        const int i = IndexOf(Rooms::ThingAt(master, rooms.Find(bus, now, actor)));
+        if (i < 0 || Found(bus, i) || Look(AwardAt(bus, i)) != HeartPieceLook) return -1;
+        kind = HeartPieceLook;
+        return i;
+    }
+    // Before the item's own start: what that is told in place of its kind's object and model, until it has run (Ran)
+    template<class Bus>
+    void Wear(Bus& bus, uint32_t now, uint32_t actor, int i, uint8_t kind) {
+        const auto shape = ShapeOf(bus, i, kind);
+        if (!shape.Object) return;
+        bool loaded = false;
+        const int slot = SlotOf(bus, now, shape.Object, &loaded);
+        if (slot < 0 || !loaded) {
+            if (Tracing()) std::fprintf(stderr, "TRIAEVUM_VR randomizer test: check %d keeps its look (object %X is not loaded)\n", i, shape.Object);
+            return;
+        }
+        shaped = actor, shapedDraw = shape.Draw, shapedSlot = uint8_t(slot), shapedModel = shape.Model;
+        if (Tracing()) std::fprintf(stderr, "TRIAEVUM_VR randomizer test: check %d is shown by object %X (slot %d), model %u (draw %u)\n", i, shape.Object, slot, shape.Model, shape.Draw);
+    }
+    // After its start: the size and the height of a held-up model, which is not a heart piece's
+    template<class Bus>
+    void Fit(Bus& bus, uint32_t actor) {
+        uint32_t model = 0, update = 0;
+        if (!bus.Read32(actor + 0x13c, &update) || update != ItemUpdate || !bus.Read32(actor + 0x210, &model) || !model) {
+            if (Tracing()) std::fprintf(stderr, "TRIAEVUM_VR randomizer test: the item at %08X started without its model\n", unsigned(actor));
+            return;
+        }
+        shapes[actor] = shapedDraw;
+        if (shapedDraw >= 109 && shapedDraw <= 114) tints[actor] = shapedDraw;
+    }
+    // The game has just given the item's model the actor's place and size: a held-up model is drawn at its own
+    template<class Bus>
+    void Sizes(Bus& bus, uint32_t actor) {
+        uint32_t model = 0, update = 0, word = 0;
+        if (!bus.Read32(actor + 0x13c, &update) || update != ItemUpdate || !bus.Read32(actor + 0x210, &model) || !model) return;
+        for (unsigned row = 0; row < 3; ++row)
+            for (unsigned column = 0; column < 3; ++column)
+                if (const uint32_t at = model + 0x7cU + 16U * row + 4U * column; bus.Read32(at, &word))
+                    (void)bus.Write32(at, std::bit_cast<uint32_t>(std::bit_cast<float>(word) * ShapeGrowth));
+    }
+    // Rupees of every kind share one model. The game shows one of them by this call.
+    template<class Process>
+    bool Tint(Process& process) {
+        auto& bus = process.Memory();
+        const auto at = tints.begin();
+        const uint32_t actor = at->first, draw = at->second;
+        tints.erase(at);
+        uint16_t id = 0;
+        uint32_t update = 0, model = 0;
+        if (!bus.Read16(actor, &id) || id != LooseItem || !bus.Read32(actor + 0x13c, &update) || update != ItemUpdate ||
+            !bus.Read32(actor + 0x210, &model) || !model) return false;
+        const std::array<uint32_t, 2> args{model, draw - 1U};
+        std::string error;
+        (void)process.InvokeFunction(0x00369178U, args, 0x60000000U, &error);
+        return true;
     }
     // For tests: how far a purchase has come
     template<class Bus>
@@ -964,6 +1086,9 @@ private:
     void Starts(Bus& bus, uint32_t actor, uint16_t id) {
         if (!things.empty()) things.erase(actor);
         if (!carriers.empty()) carriers.erase(actor);
+        if (!tints.empty()) tints.erase(actor);
+        if (!shapes.empty()) shapes.erase(actor);
+        if (shaped == actor) shaped = 0;
         if (id == LockedDoor && Playing(bus)) return KeepDoors(bus);
         if (id == ChestActor && Playing(bus) && !looks.empty()) {
             uint32_t now;
@@ -1003,6 +1128,15 @@ private:
             }
             if (i >= 0 && !Found(bus, i)) Dress(bus, now, actor, i);
             return;
+        }
+        // A heart piece or a key which lies there by itself, with a check of its own: there until that is found
+        if (const uint8_t kind = params & 0xff, flag = (params >> 8) & 0x3f; id == LooseItem && flag && (kind == HeartPieceLook || kind == KeyLook)) {
+            uint16_t scene = 0;
+            if (bus.Read16(now + 0x104, &scene) && scene <= 0xff)
+                if (const int i = IndexOf(FreestandingSource, uint8_t(scene), flag); i >= 0 && !Found(bus, i)) {
+                    Wear(bus, now, actor, i, kind);
+                    return Pretend(bus, actor, collected, flag, false);
+                }
         }
         Held held;
         held.Id = id, held.Spot = rooms.Find(bus, now, actor);
@@ -1277,6 +1411,7 @@ public:
     void Forget() {
         offers = {}, taking = {}, saying = false, said.clear(), token = -1, words.clear(), owed.clear(), frozen = false;
         quiet = 0, ending = 0, goals = {};
+        tints.clear(), shapes.clear(), listed.clear(), shaped = 0;
         rooms.Forget(), things.clear(), carriers.clear(), chus.clear(), chuNext = lured = false, gifts.clear(), shelves.clear(), paints.clear(), keeper = 0, shop = -1, busy = 0, falls = -1;
         borrowers = {}, borrowing = 0, undone = {}, index.clear(), areaOf.clear(), game = nullptr, fairy = -1;
         looks.clear(), steps.Forget(), wearing.Arrive(), bonking.Forget(), mixed.Forget(), welcomed = false;
@@ -1548,6 +1683,60 @@ public:
         (void)bus.Write8(command + 1, uint8_t(list.size()));
         (void)bus.Write32(command + 4, ShopObjects - room);
     }
+    // Loose items
+    // The models which this room's checks show as they lie about are loaded with the room's own objects: those of
+    // the scene's own heart pieces and keys, then of what the room's pots, crates and the like leave behind.
+    template<class Bus>
+    void Models(Bus& bus, uint32_t room, uint32_t now, uint32_t command) {
+        if (!Playing(bus)) return;
+        uint16_t scene = 0, id = 0;
+        uint8_t count = 0, scenes = 0, number = 0xff;
+        uint32_t offset = 0;
+        if (!bus.Read16(now + 0x104, &scene) || scene > 0xff || !bus.Read8(command + 1, &count) || !bus.Read32(command + 4, &offset) ||
+            !bus.Read8(now + 0x3a59U, &scenes) || !bus.Read8(now + 0x4c30U, &number) || room + offset == ShopObjects) return;
+        // A room's file which is still as it was left has its own list again first
+        if (room + offset == ModelObjects) {
+            const auto was = listed.find(command);
+            if (was == listed.end()) return;
+            offset = was->second.first, count = was->second.second;
+            (void)bus.Write8(command + 1, count), (void)bus.Write32(command + 4, offset);
+        }
+        std::vector<uint16_t> list, wanted;
+        for (unsigned i = 0; i < count; ++i) {
+            if (!bus.Read16(room + offset + 2 * i, &id)) return;
+            list.push_back(id);
+        }
+        const auto want = [&](int i, uint8_t kind) {
+            if (i < 0 || Found(bus, i)) return;
+            const auto shape = ShapeOf(bus, i, kind);
+            const auto in = [&](const std::vector<uint16_t>& of) { return std::find(of.begin(), of.end(), shape.Object) != of.end(); };
+            if (shape.Object && !in(list) && !in(wanted)) wanted.push_back(shape.Object);
+        };
+        for (const auto& check : Locations)
+            if (check.Kind == FreestandingSource && check.Scene == scene && (check.Bank == Both || (check.Bank == MasterQuest) == master))
+                want(IndexOf(&check), HeartPieceLook);
+        if (const int setup = Rooms::SetupNow(bus, uint8_t(scene), number); setup >= 0)
+            for (const auto& thing : Things) {
+                if (thing.Scene != scene || thing.Room != number || thing.Setup != setup || thing.Kind == SilverSource ||
+                    (thing.Bank != Both && (thing.Bank == MasterQuest) != master)) continue;
+                const int i = IndexOf(&thing);
+                if (i >= 0 && !Found(bus, i) && Look(AwardAt(bus, i)) == HeartPieceLook) want(i, HeartPieceLook);
+            }
+        if (wanted.size() > ModelsMost) wanted.resize(ModelsMost);
+        if (list.size() + scenes >= 19U) wanted.clear();
+        else if (list.size() + wanted.size() + scenes > 19U) wanted.resize(19U - scenes - list.size());
+        if (wanted.empty()) return;
+        listed[command] = {offset, count};
+        list.insert(list.end(), wanted.begin(), wanted.end());
+        for (unsigned i = 0; i < list.size(); ++i) (void)bus.Write16(ModelObjects + 2 * i, list[i]);
+        (void)bus.Write8(command + 1, uint8_t(list.size()));
+        (void)bus.Write32(command + 4, ModelObjects - room);
+        if (Tracing()) {
+            std::fprintf(stderr, "TRIAEVUM_VR randomizer test: room %u of scene %u loads %u objects more for what lies about:", number, scene, unsigned(wanted.size()));
+            for (auto object : wanted) std::fprintf(stderr, " %X", object);
+            std::fprintf(stderr, "\n");
+        }
+    }
     // Whether Link can buy it, as the game's own answers: 0 yes, 2 not now, 4 too few Rupees.
     // False leaves it to the game.
     template<class Bus>
@@ -1630,6 +1819,33 @@ public:
         words.clear();
     }
 
+    // Each frame until an actor's start runs, before the game asks whether its object is loaded: a loose item which
+    // will show another thing's model waits for that thing's object as an actor waits for its own. What a pot or
+    // the like leaves behind comes long after the room's objects and does not wait.
+    template<class Bus>
+    void Waits(Bus& bus, uint32_t actor) {
+        uint16_t id = 0, params = 0;
+        uint32_t start = 0, now = 0;
+        uint8_t kind = 0;
+        if (!actor || !bus.Read16(actor, &id) || id != LooseItem || busy || !Playing(bus) || !bus.Read32(actor + 0x134, &start) || !start ||
+            !bus.Read32(0x005043e0U, &now) || !now || !bus.Read16(actor + 0x1c, &params)) return;
+        const int i = Lying(bus, now, actor, params, kind);
+        if (i < 0) return;
+        const auto shape = ShapeOf(bus, i, kind);
+        if (!shape.Object) return;
+        if (const int slot = SlotOf(bus, now, shape.Object); slot >= 0) (void)bus.Write8(actor + 0x1e, uint8_t(slot));
+    }
+    template<class Bus>
+    void Draws(Bus& bus, uint32_t actor) {
+        if (!shapes.empty() && shapes.contains(actor)) Sizes(bus, actor);
+    }
+    // A loose item's start has looked up its kind's object, and is about to make its model
+    void ShapeSlot(uint32_t actor, uint32_t& slot) const {
+        if (shaped == actor && actor) slot = shapedSlot;
+    }
+    void ShapeModel(uint32_t actor, uint32_t& model) const {
+        if (shaped == actor && actor) model = shapedModel;
+    }
     template<class Bus>
     void Runs(Bus& bus, uint32_t pc, uint32_t actor) {
         // The game updates one actor at a time, so nobody is still asking by then.
@@ -1710,6 +1926,7 @@ public:
         if (busy == actor && busy) Worked(bus, actor);
         if (keeper == actor) keeper = 0;
         if (preview == actor && actor) (void)bus.Write32(actor + 0x140, 0), preview = 0;
+        if (shaped == actor && actor) shaped = 0, Fit(bus, actor);
         if (!borrowing || borrowers[borrowing - 1].Actor != actor) return;
         if (borrowers[borrowing - 1].Fairy) FairyGave(bus, actor);
         Repay(bus);
@@ -1748,6 +1965,7 @@ public:
         if (say && Recite(process, say)) return;
         if (owed.empty() && !gifts.empty() && Gift(process)) return;
         if (!paints.empty() && Paint(process)) return;
+        if (!tints.empty() && Tint(process)) return;
         if (owed.empty() && !frozen) return (void)Goal(process);
         if (!bus.Read32(0x005043e0U, &now) || !now || !bus.Read32(now + 0x20acU, &player) || !player) return;
         std::string error;
