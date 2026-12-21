@@ -59,6 +59,8 @@ bool VrFileSelectWriting();
 bool VrFileSelectOwnsOptions();
 // The panel's Options button chosen since the last call
 bool TakeVrFileSelectOptions();
+// A confirmed, idle file-list exit uses the host's normal settings flush and shutdown.
+bool TakeVrFileSelectQuit();
 // The panel's controls, as the pause panel's (canvas units, `canvasWidth` x 240)
 void UpdateVrFileSelectPanel(const VrPauseInput &input, float canvasWidth);
 // At the input site, after the player's own input was gathered: while the panel is up the game gets only the

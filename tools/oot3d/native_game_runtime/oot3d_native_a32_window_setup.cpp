@@ -1744,7 +1744,6 @@ void NativeA32WindowSession::Setup() {
     if (Fast::Vr::Requested()) return;
     if (auto f1 = FindSettingsWindow(*gui); f1 != nullptr) f1->Show();
   };
-  menuHost.QuitGame = [this] { menuQuitRequested = true; };
   // The pause panel's "Restart to apply" (the VR settings read at start): the game started again as this one quits
   // its normal way - on Windows a new process that waits for this one, on Android the activity once the game has
   // ended (as the installer's pages, android_host.cpp)

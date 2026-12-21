@@ -82,7 +82,7 @@ struct SlotInfo {
     bool Used = false;
     std::string Name;
     std::array<uint16_t, 8> Units{};   // The name as saved (UTF-16)
-    bool Child = false, DoubleDefence = false;
+    bool Child = false, DoubleDefence = false, Fresh = false;
     int Health = 0, Capacity = 0, Scene = -1;
     uint32_t Quest = 0U;
     uint32_t Year = 0U, Month = 0U, Day = 0U, Hour = 0U, Minute = 0U;
@@ -233,6 +233,9 @@ GameRead ReadGame(oot3d::recomp::a32::MemoryBus& memory) {
         (void)memory.Read32(at + 0x13C8U, &s.Hour);
         (void)memory.Read32(at + 0x13CCU, &s.Minute);
         s.Child = age != 0U;
+        uint32_t entrance = 0, movie = 0;
+        s.Fresh = memory.Read32(at, &entrance) && memory.Read32(at + 8U, &movie) &&
+                  Randomizer::FreshOpening(entrance, age, movie);
         s.Capacity = static_cast<int16_t>(cap), s.Health = static_cast<int16_t>(health);
         s.DoubleDefence = defence != 0U;
         s.Scene = static_cast<int16_t>(scene);
@@ -268,7 +271,7 @@ enum : int { kHitSlot = 10, kHitBack = 20, kHitStart = 21, kHitCopy = 22, kHitEr
              // pages' tabs, OK, Cancel; the version choice's cards (+ 0 normal, + 1 Master Quest)
              kHitBackspace = 40, kHitCaps, kHitShift, kHitTabLetters, kHitTabAccents, kHitNameOk, kHitNameCancel,
              kHitCard = 50, kHitUpdate = 52, kHitTheatre, kHitCinematics,
-             kHitStandard, kHitRandom, kHitRoll, kHitValidate, kHitDigit = 60, kHitOptionsPool = 70,
+             kHitStandard, kHitRandom, kHitRoll, kHitValidate, kHitQuit, kHitDigit = 60, kHitOptionsPool = 70,
              kHitShareCode, kHitVrRules, kHitClearCode, kHitKey = 100,
              kHitIntro = 308, kHitEnemies, kHitMaxRupees, kHitNextList = 320, kHitNextLines = 322, kHitNextPick, kHitPoolTab = 340,
              kHitMainSection = 350, kHitExclude = 370, kHitStarter = 500, kHitRemoveStarter = 600, kHitHeartsDown = 700, kHitHeartsUp,
@@ -301,7 +304,11 @@ constexpr Rect kDetailsDrawn{110.0F, 203.0F, 100.0F, 26.0F};    // Not one of th
 constexpr Rect kAnswerLeft{36.0F, 120.0F, 120.0F, 52.0F}, kAnswerRight{164.0F, 120.0F, 120.0F, 52.0F};
 constexpr Rect kAnswerLeftDrawn{60.0F, 127.0F, 74.0F, 30.0F}, kAnswerRightDrawn{187.0F, 127.0F, 74.0F, 30.0F};
 constexpr Rect kNote{16.0F, 170.0F, 288.0F, 28.0F};
-constexpr Rect kOptionsDrawn{150.0F, 204.0F, 84.0F, 32.0F};   // Ours, on Back's row, clear of the game's description box
+// Centre this row under the three file cards. Other screens keep their original Back position.
+constexpr float kFileRowX = (320.0F - (kBack.W + 6.0F + 78.0F + 6.0F + 88.0F)) * 0.5F;
+constexpr Rect kFileBack{kFileRowX, kBack.Y, kBack.W, kBack.H};
+constexpr Rect kOptionsDrawn{kFileBack.X + kFileBack.W + 6.0F, kBack.Y, 78.0F, kBack.H};
+constexpr Rect kQuitDrawn{kOptionsDrawn.X + kOptionsDrawn.W + 6.0F, kBack.Y, 88.0F, kBack.H};
 // The name entry's own (NameEntry_UpdateTouchSelection 0x2E83EC): Cancel and OK under the keyboard, and its
 // question's Yes (as drawn: the right of the two, No on the left)
 constexpr Rect kNameCancelTouch{4.0F, 204.0F, 96.0F, 32.0F}, kNameOkTouch{220.0F, 204.0F, 96.0F, 32.0F};
@@ -334,7 +341,7 @@ constexpr auto kDriveTimeout = std::chrono::milliseconds(2000);
 constexpr auto kStepTimeout = std::chrono::milliseconds(4000);
 
 // The panel's own question, before anything is given to the game
-enum class Ask : uint8_t { None, CopyTo, Overwrite, Erase, Name, Update, Adventure, Seed, Pool, Code, PresetName, Details };
+enum class Ask : uint8_t { None, CopyTo, Overwrite, Erase, Name, Update, Quit, Adventure, Seed, Pool, Code, PresetName, Details };
 
 struct TestStep {
     std::string Screen;
@@ -389,6 +396,7 @@ struct State {
     std::vector<uint16_t> PresetName;
     bool SeedError = false;
     bool Writing = false;
+    bool QuitWanted = false;
     bool OptionsWanted = false;   // Options chosen (TakeVrFileSelectOptions)
     // The name entry's panel: the name typed (UTF-16), as read from the game's buffer when it opened; the
     // letters' alphabet (0 lower case, 1 Caps), Shift (the next key from the shifted alphabet), the accents' page
@@ -1241,8 +1249,20 @@ void FileCard(std::vector<UiPrimitive>& out, const Rect& at, int slot, const Slo
         std::snprintf(date, sizeof date, "%02u/%02u/%04u  %02u:%02u", unsigned(s.Day), unsigned(s.Month), unsigned(s.Year),
                       unsigned(s.Hour), unsigned(s.Minute));
         Text(out, r.X + r.W - 5.0F * k, r.Y + 17.4F * k, 4.4F * k, soft, date, Menu::TextAlign::Right);
-        const std::string line = std::string(s.Child ? "Young Link" : "Adult Link") + "  \xC2\xB7  Restarts at " +
-                                 RestartPlace(s.Scene, s.Child);
+        std::string line;
+        if (random && s.Fresh) {
+            const auto &file = Randomizer::Adventures[(mq ? 3 : 0) + slot];
+            const auto pool = file.ForPlay(mq).Pool;
+            line = Randomizer::StartsAdult(file.Seed, pool) ? "Adult Link" : "Young Link";
+            const auto start = Randomizer::StartPoint(file.Seed, pool);
+            if (Randomizer::FirstSpawn(file, start.entrance) != start.entrance || start.scene != 52)
+                line += "  \xC2\xB7  Randomized start";
+            else
+                line += "  \xC2\xB7  Starts at Link's House";
+        } else {
+            line = std::string(s.Child ? "Young Link" : "Adult Link") + "  \xC2\xB7  Restarts at " +
+                   RestartPlace(s.Scene, s.Child);
+        }
         // The play time at the line's right end, the line fitted to what is left
         const std::string played = PlayTimeText((mq ? 3 : 0) + slot);
         const float playedW = played.empty() ? 0.0F : 40.0F * k;
@@ -1273,6 +1293,10 @@ Rect Pressed(const Rect& at, int button, float across = 0.0F) {
     return {at.X + across, at.Y + g.Game.PressY[button], at.W, at.H};
 }
 
+bool CanQuitFromFiles() {
+    return g.Shown == Screen::Files && !g.Writing && !g.Game.Busy && !g.Game.Handle && !Scripted();
+}
+
 void DrawFiles(std::vector<UiPrimitive>& out, bool active) {
     const auto& r = g.Game;
     // The question box slides up into place as the board comes in (the game's prompt; the panel's heading)
@@ -1287,8 +1311,9 @@ void DrawFiles(std::vector<UiPrimitive>& out, bool active) {
         for (int slot = 0; slot < 3; ++slot)
             FileCard(out, CardNow(kSlotRects[slot], slot), slot, r.Slots[slot], r.Mq, active ? kHitSlot + slot : 0);
     Clip(out, cards, Board(kLowerScreen));
-    Button(out, Pressed(kBack, 3), kHitBack, VrStone::Red, "Back", 8.0F, active);
+    Button(out, Pressed(kFileBack, 3), kHitBack, VrStone::Red, "Back", 8.0F, active);
     Button(out, kOptionsDrawn, kHitOptions, VrStone::Amber, "Options", 8.0F, active);
+    Button(out, kQuitDrawn, kHitQuit, VrStone::Red, "Quit Game", 8.0F, active && CanQuitFromFiles());
     DrawAboutBar(out, active);
 }
 
@@ -2324,6 +2349,16 @@ void DrawAsk(std::vector<UiPrimitive>& out) {
     std::string question, action, note;
     VrStone stone = VrStone::Red;
     switch (g.Asking) {
+    case Ask::Quit: {
+        Heading(out, kWideHeading, "Quit OcarinaQuest?");
+        const Rect n = Board({16.0F, 62.0F, 288.0F, 45.0F});
+        Stone(out, VrStone::Cream, n.X, n.Y, n.W, n.H, kLCard, 5.0F);
+        Text(out, n.X + n.W * 0.5F, n.Y + n.H * 0.5F, 7.0F, kText, "The application will close.", Menu::TextAlign::Center);
+        const bool ready = g.ScreenFrames >= 18;
+        Button(out, kAnswerLeftDrawn, kHitKeep, VrStone::Blue, "Cancel", 9.0F, ready);
+        Button(out, kAnswerRightDrawn, kHitDo, VrStone::Red, "Quit Game", 9.0F, ready && CanQuitFromFiles());
+        return;
+    }
     case Ask::CopyTo:
         question = "Copy " + FileWord(from) + " to " + FileWord(to) + "?", action = "Copy", stone = VrStone::Green;
         break;
@@ -2751,6 +2786,7 @@ bool VrVersionChoiceShown() { return g.Shown == Screen::Version; }
 bool VrFileSelectHidesBoard() { return g.Shown != Screen::None; }
 bool VrFileSelectWriting() { return g.Writing; }
 bool VrFileSelectOwnsOptions() { return g.Shown != Screen::None || (g.Game.Kind == 5U && g.Game.Mode == 2U); }
+bool TakeVrFileSelectQuit() { return std::exchange(g.QuitWanted, false); }
 bool TakeVrFileSelectOptions() { return std::exchange(g.OptionsWanted, false); }
 
 void UpdateVrFileSelectPanel(const VrPauseInput& realInput, float canvasWidth) {
@@ -3020,6 +3056,10 @@ void UpdateVrFileSelectPanel(const VrPauseInput& realInput, float canvasWidth) {
             const Ask asked = g.Asking;
             g.Asking = Ask::None;
             ++g.Visit;
+            if (asked == Ask::Quit) {
+                g.QuitWanted = CanQuitFromFiles();
+                return;
+            }
             std::fprintf(stderr, "TRIAEVUM_VR file select: question answered %s (file %d)\n",
                          asked == Ask::Erase ? "Erase" : asked == Ask::Overwrite ? "Overwrite" : asked == Ask::Name ? "Create" : asked == Ask::Update ? "Install" : "Copy",
                          g.AskTarget + 1);
@@ -3041,7 +3081,7 @@ void UpdateVrFileSelectPanel(const VrPauseInput& realInput, float canvasWidth) {
                 Begin({{14U, Input::Touch, kTargetRows[g.AskRow], "copy to a used file"},
                        {17U, Input::Touch, kAnswerRight, "overwrite? - Overwrite"},
                        {22U, Input::Touch, kAnswerLeft, "are you sure? - Overwrite"}});
-            } else {
+            } else if (asked == Ask::Erase) {
                 Begin({{8U, Input::Touch, kEraseTouch, "Erase"},
                        {37U, Input::Touch, kAnswerRight, "erase? - Yes"},
                        {41U, Input::Touch, kAnswerLeft, "are you sure? - Yes"}});
@@ -3055,6 +3095,8 @@ void UpdateVrFileSelectPanel(const VrPauseInput& realInput, float canvasWidth) {
             Begin({{3U, Input::Touch, kSlotRects[chosen - kHitSlot], r.Slots[chosen - kHitSlot].Used ? "a file chosen" : "a new file"}});
         else if (chosen == kHitBack)
             Begin({{3U, Input::B, {}, "back to the title"}});
+        else if (chosen == kHitQuit && CanQuitFromFiles())
+            g.Asking = Ask::Quit, g.ScreenFrames = 0, ++g.Visit;
         else if (chosen == kHitUpdate && VrUpdateInstallable(VrUpdate()))
             g.Asking = Ask::Update, g.ScreenFrames = 0, ++g.Visit;
         break;

@@ -132,9 +132,9 @@ void InitContextForDemo(const Args& args) {
     if (context == nullptr) {
         throw std::runtime_error("failed to create runtime/three_ds_recomp context");
     }
-    if (!context->InitLogging() || !context->InitConfiguration() || !context->InitConsoleVariables()) {
-        throw std::runtime_error("failed to initialize base runtime/three_ds_recomp context services");
-    }
+    if (!context->InitLogging()) throw std::runtime_error("Unable to open the game log. Check write access to the log folder.");
+    if (!context->InitConfiguration()) throw std::runtime_error("Unable to load the game configuration.");
+    if (!context->InitConsoleVariables()) throw std::runtime_error("Unable to initialize game settings.");
     if (args.ThroughputBenchmark) {
         context->GetConsoleVariables()->SetInteger(CVAR_VSYNC_ENABLED, 0);
     }

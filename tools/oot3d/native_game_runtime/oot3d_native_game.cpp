@@ -209,23 +209,30 @@ NativeGameArguments PrepareNativeGameArguments(int argc, char** argv) {
 // The quiescence contract (triaevum_game_session_lock.h): a game started
 // from an activated installation's profile holds the session lock for its
 // whole life, so Forge does not back up, restore or move files under it.
-void TakeGameSessionLock(const std::filesystem::path& profilePath,
+bool TakeGameSessionLock(const std::filesystem::path& profilePath,
                          Oot3dNativeGame::GameSessionLock& lock) {
     const auto path = Oot3dNativeGame::GameSessionLockPath(ExecutableDirectory(), profilePath);
     if (path.empty())
-        return;
+        return true;
     std::string error;
     switch (lock.Acquire(path, &error)) {
     case Oot3dNativeGame::GameSessionLock::Result::Held:
-        return;
+        return true;
     case Oot3dNativeGame::GameSessionLock::Result::Busy:
+#ifdef _WIN32
+        if (path.parent_path().filename() == "data") {
+            std::cerr << "OcarinaQuest is already running from this installation.\n";
+            return false;
+        }
+#endif
         throw std::runtime_error(
             "OcarinaQuest is already running from this installation, or Forge is changing its files. "
             "Close the other game or wait for Forge to finish, then start the game again.");
     case Oot3dNativeGame::GameSessionLock::Result::Unavailable:
         std::cerr << "oot3d_native_game: running without the game session lock: " << error << '\n';
-        return;
+        return true;
     }
+    return false;
 }
 
 // The update play guard (triaevum_game_session_lock.h): checked after the
@@ -440,7 +447,7 @@ int main(int argc, char** argv) {
             argv = preparedArguments.Pointers.data();
         }
         // Before anything writes the user's files; released on return.
-        TakeGameSessionLock(preparedArguments.ProfilePath, sessionLock);
+        if (!TakeGameSessionLock(preparedArguments.ProfilePath, sessionLock)) return 0;
         RefusePendingUpdate(preparedArguments.ProfilePath);
 #endif
 #if defined(OOT3D_REQUIRE_WHOLE_AOT_PLUGIN_V2)

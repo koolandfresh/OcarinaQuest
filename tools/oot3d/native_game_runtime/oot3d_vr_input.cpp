@@ -736,7 +736,7 @@ bool ApplyVrControllers(Oot3dNativeGame::NativeA32InputFrame &frame,
     Press(frame, Button::B, b || yButton);
     return true;
   }
-  // Navi: her wedge on the gear wheel (the left hand's, Y held), greyed unless she has something to say. There
+  // Navi: her wedge on the gear wheel (shield hand, Y held), greyed unless she has something to say. There
   // is no hand-to-head gesture for her: it conflicts with the Ocarina's. The game's first-person look (the
   // same View, with nothing to say) is never pressed in VR.
   const int offHand = Fast::Vr::DominantHand() == Fast::Vr::kRightHand ? Fast::Vr::kLeftHand : Fast::Vr::kRightHand;

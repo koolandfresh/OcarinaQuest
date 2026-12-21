@@ -124,8 +124,9 @@ static class Checks
         if(target.HasFlag(Platform.PC)) rows.Add(OpenXR());
         var drive=new DriveInfo(Path.GetPathRoot(folder)!);
         double gib=drive.AvailableFreeSpace/(double)(1L<<30);
+        int needed = target.HasFlag(Platform.PC) ? PcInstall.PcFreeGiB : 2;
         rows.Add(new(target.HasFlag(Platform.PC) ? "PC destination" : "PC workspace",
-            $"{gib:0.0} GiB free on {drive.Name}" + (gib<2 ? "  ·  Allow at least 2 GiB for preparation." : ""),gib>=2));
+            $"{gib:0.0} GiB free on {drive.Name}" + (gib<needed ? $"  ·  Allow at least {needed} GiB for preparation." : ""),gib>=needed));
         return rows;
     }
 }

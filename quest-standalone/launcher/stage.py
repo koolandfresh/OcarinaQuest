@@ -7,7 +7,7 @@ if variant not in ('preview','device','seeded') or len(sys.argv) > 2:
     raise SystemExit('Expected preview, device or seeded')
 release = variant != 'preview'
 seeded = variant != 'device'
-version = 109 if variant == 'device' else 110
+version = {'device': 109, 'seeded': 137, 'preview': 110}[variant]
 src=lab.parents[1]
 root=src.parent
 build=Path.cwd()
@@ -70,19 +70,20 @@ change(activity,'Updater.start(this);','// Standalone updates are installed unde
 change(activity,'applyDeveloperEnvironment();','// No developer environment input in standalone.')
 change(activity,'titleLibrary(root)','"libtriaevum_title_aot.so"')
 change(activity,'org.triaevum.android.forge.InstallerActivity.class','SetupActivity.class')
-for name in ('Cartridge','Standalone','SetupActivity','ShaderStream'):copy(lab/(name+'.java'),java/(name+'.java'))
+for name in ('Cartridge','Standalone','SetupActivity','ShaderStream','VrScenes'):copy(lab/(name+'.java'),java/(name+'.java'))
 assets=dev/'assets'
 copy(lab/'art.private/stone.gz',assets/'stone.gz')
 for weight in ['Bold','Regular']:
     copy(src/('tools/oot3d/ui_menu/font/FiraSansCondensed-'+weight+'.ttf'),assets/(weight+'.ttf'))
 copy(src/'LICENSES/FiraSans-OFL.txt',assets/'FiraSans-OFL.txt')
 copy(src/'LICENSE',assets/'LICENSE.txt')
-for name in ('NOTICE','THIRD_PARTY_NOTICES.md','LICENSE_SCOPE.md'):
+for name in ('NOTICE','THIRD_PARTY_NOTICES.md','LICENSE_SCOPE.md','SOURCE_OFFER.md'):
     copy(src/name, assets/name)
 for notice in (src/'LICENSES').rglob('*'):
     if notice.is_file():
         copy(notice,assets/notice.relative_to(src))
-cache_dir = 'quest-local' if not seeded else f'quest-{version}'
+# Keep the renderer cache from the first seeded release across app updates.
+cache_dir = 'quest-110' if seeded else 'quest-local'
 change(java/'Standalone.java','@CACHE_DIR@',cache_dir)
 change(java/'Standalone.java','@CAPTURE_ENABLED@',str(not release).lower())
 copy(build/'Zstandard-LICENSE.txt',assets/'Zstandard-LICENSE.txt')
@@ -96,9 +97,10 @@ if seeded:
     change(java/'Standalone.java','@CACHE_SHA256@',cache_hash)
     copy(build/f'seed19-{digest}.zst',assets/'renderer.seed')
     copy(build/f'seed19-{cache_hash}.zst',assets/'quest.seed')
-    copy(lab/'quest-cache.private/pipelines-learned.json',assets/'setup/data/shaders/pipelines-quest.json')
-    for file in (root/'OcarinaQuest-inputs/forge/shader-corpus').glob('pipelines-*.json'):
-        copy(file,assets/'setup/data/shaders'/file.name)
+    if not os.environ.get('OQ_VR_PACK'):
+        copy(lab/'quest-cache.private/pipelines-learned.json',assets/'setup/data/shaders/pipelines-quest.json')
+        for file in (root/'OcarinaQuest-inputs/forge/shader-corpus').glob('pipelines-*.json'):
+            copy(file,assets/'setup/data/shaders'/file.name)
 else:
     for token in ('SEED_SHA256','SEED_LENGTH','CACHE_LENGTH','CACHE_COUNT','CACHE_SHA256'):
         change(java/'Standalone.java','@'+token+'@','0')
@@ -133,6 +135,13 @@ args=['--a32-process-manifest','game/process-manifest.json','--resource-root','r
     '--initialize-config','product','--width','640','--height','360','--topscreen-config','data/config/topscreen_ui.json',
     '--topscreen-texture-overrides','resources/empty.o3tu','--water-texture-catalog','resources/water_textures.txt',
     '--scene-light-catalog','resources/scene_lights.json']
+scene_pack = os.environ.get('OQ_VR_PACK')
+if variant == 'seeded' and not scene_pack:
+    raise SystemExit('A full seeded candidate needs OQ_VR_PACK from the Windows scene packer')
+change(java/'Standalone.java', '@VR_SCENES@', str(bool(scene_pack)).lower())
+if scene_pack:
+    from stage_scenes import stage_scenes
+    stage_scenes(src, Path(scene_pack), assets, args)
 if not seeded:
     pos=args.index('--pica-aot-shader-pack')
     del args[pos:pos+2]

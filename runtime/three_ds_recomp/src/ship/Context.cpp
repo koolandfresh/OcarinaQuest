@@ -195,8 +195,18 @@ bool Context::InitLogging(spdlog::level::level_enum debugBuildLogLevel,
         // In the routed log folder (SetLogDirectory), else logs/.
         auto logPath = (std::filesystem::path(GetLogDirectory()) / (GetShortName() + ".log")).string();
         // Each launch starts a fresh file; earlier launches stay as .1, .2, ...
-        auto fileSink = std::make_shared<spdlog::sinks::rotating_file_sink_mt>(logPath, 1024 * 1024 * 10, 10, true);
-        sinks.push_back(fileSink);
+        try {
+            sinks.push_back(std::make_shared<spdlog::sinks::rotating_file_sink_mt>(logPath, 1024 * 1024 * 10, 10, true));
+        } catch (const spdlog::spdlog_ex& ex) {
+#ifdef _WIN32
+            // A reader may allow writes but block log rotation on Windows.
+            std::cerr << "Log rotation failed: " << ex.what() << '\n';
+            sinks.push_back(std::make_shared<spdlog::sinks::rotating_file_sink_mt>(
+                logPath + ".fallback.log", 1024 * 1024 * 10, 2, false));
+#else
+            throw;
+#endif
+        }
 #ifdef _DEBUG
         mLogger = std::make_shared<spdlog::logger>("multi_sink", sinks.begin(), sinks.end());
         GetLogger()->set_level(debugBuildLogLevel);

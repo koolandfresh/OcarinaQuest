@@ -47,9 +47,11 @@ fi
 "$T/sdk/build-tools/35.0.0/aapt2" dump badging "$apk" | grep -E '^package:|^launchable-activity:'
 python3 - "$apk" "$variant" <<'PY'
 import sys
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 from zipfile import ZipFile
 
+if Path(sys.argv[1]).stat().st_size >= 300_000_000:
+    raise SystemExit('Quest APK must stay below 300 MB')
 with ZipFile(sys.argv[1]) as apk:
     bundled = {n for n in apk.namelist() if n.endswith('.seed') or '/shaders/' in n}
     if sys.argv[2] == 'device':
@@ -57,7 +59,15 @@ with ZipFile(sys.argv[1]) as apk:
             raise SystemExit('Unexpected shader inputs in device build')
     elif not {'assets/renderer.seed','assets/quest.seed','assets/setup/data/shaders/pipelines-quest.json'} <= bundled:
         raise SystemExit('Missing shader inputs')
-    for name in ('LICENSE.txt', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'LICENSE_SCOPE.md',
+    if sys.argv[2] != 'device':
+        renderer = apk.read('lib/arm64-v8a/libTriAevum.so')
+        if b'OQ_SHADER_CAPTURE' not in renderer or b'Standalone eye skip' not in renderer:
+            raise SystemExit('Missing standalone shader capture or lighting support')
+    if sys.argv[2] == 'seeded':
+        if 'assets/vr-scenes.txt' not in apk.namelist() or not any(
+                n.endswith('.twn.recipe') for n in apk.namelist()):
+            raise SystemExit('Missing VR scene data')
+    for name in ('LICENSE.txt', 'NOTICE', 'THIRD_PARTY_NOTICES.md', 'LICENSE_SCOPE.md', 'SOURCE_OFFER.md',
                  'LICENSES/SDL2-zlib.txt', 'LICENSES/OpenXR-SDK-Apache-2.0.txt',
                  'LICENSES/FiraSans-OFL.txt', 'Zstandard-LICENSE.txt'):
         if not apk.getinfo('assets/' + name).file_size:

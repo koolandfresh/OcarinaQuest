@@ -2,6 +2,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 
 namespace OcarinaQuest;
 
@@ -9,7 +10,10 @@ static partial class PcInstall
 {
     const string Support="OcarinaQuest.PcSupport";
     const string Receipt="OcarinaQuest.install.json";
-    public static bool CanImport => typeof(PcInstall).Assembly.GetManifestResourceInfo(Support)!=null;
+    public static bool CanImport => typeof(PcInstall).Assembly.GetManifestResourceInfo(Support)!=null &&
+                                    typeof(PcInstall).Assembly.GetManifestResourceInfo(VrPack)!=null &&
+                                    typeof(PcInstall).Assembly.GetManifestResourceInfo(ShaderPack)!=null &&
+                                    typeof(PcInstall).Assembly.GetManifestResourceInfo(CompilerPack)!=null;
     public static bool Managed(string path)=>File.Exists(Path.Combine(path,Receipt));
     public static bool Prepared(string path)=>Directory.Exists(Path.Combine(path,"data")) && !Managed(path);
 
@@ -20,36 +24,99 @@ static partial class PcInstall
                 throw new IOException("Choose a local folder without links or junctions.");
     }
 
-    // A locally prepared European title is much faster than instruction-by-instruction
-    // execution. Never include it in the distribution or trust an arbitrary adjacent DLL.
-    const string CompiledName="triaevum_title_aot.dll";
-    const string CompiledSha="3341F0F22405A0D5F412DF8DA5C9D036FC652FDB73EE48B4AB6FF6A06BE8B36F";
-    public static bool HasCompiledTitle(string root)=>File.Exists(Path.Combine(root,"game",CompiledName));
+    const string VrPack = "OcarinaQuest.PrivatePcInputs";
+    const string CompiledName = "triaevum_title_aot.dll";
 
-    static async Task SelectExecutionModule(string root,string stage,bool update,CancellationToken token)
+    // Each record contains VR edits followed by a native texture reference.
+    static async Task RebuildTown(Stream edits, FileStream rom, FileStream output, CancellationToken token)
     {
-        string installed=Path.Combine(root,"game",CompiledName);
-        bool reuse=update&&File.Exists(installed);
-        string source=reuse?installed:Path.Combine(AppContext.BaseDirectory,CompiledName);
-        if(!File.Exists(source))return;
-        CheckLocation(source);
-        if(new FileInfo(source).Length!=177372160)
-            throw new IOException("This compiled game module is incompatible. Use the matching European version.");
-        string dest=Path.Combine(stage,"game",CompiledName);
-        await using(var input=File.OpenRead(source))
-        await using(var output=new FileStream(dest,FileMode.CreateNew,FileAccess.Write,FileShare.None,131072,true))
-            await input.CopyToAsync(output,token);
-        if(Convert.ToHexString(await Hash(dest,token))!=CompiledSha)
-            throw new IOException("The compiled game module failed verification. Your existing files are unchanged.");
-        string profile=Path.Combine(stage,"data",BaseName+".launch.json");
-        string original=await File.ReadAllTextAsync(profile,token);
-        const string fallback="game/ocarinaquest_cpu.dll";
-        if(!original.Contains(fallback,StringComparison.Ordinal))
-            throw new IOException("This installer needs a matching PC launch profile.");
-        await File.WriteAllTextAsync(profile,original.Replace(fallback,"game/"+CompiledName),token);
+        var header = new byte[12];
+        var buffer = new byte[131072];
+        async Task Transfer(Stream from, int count)
+        {
+            if (count < 0 || output.Position + count > (64L << 20))
+                throw new InvalidDataException("Invalid scene data size.");
+            while (count > 0) {
+                int n = Math.Min(buffer.Length, count);
+                await from.ReadExactlyAsync(buffer.AsMemory(0, n), token);
+                await output.WriteAsync(buffer.AsMemory(0, n), token);
+                count -= n;
+            }
+        }
+        for (int i = 0; i <= 4096; ++i) {
+            await edits.ReadExactlyAsync(header, token);
+            int bytes = BitConverter.ToInt32(header, 0);
+            int offset = BitConverter.ToInt32(header, 4);
+            int length = BitConverter.ToInt32(header, 8);
+            await Transfer(edits, bytes);
+            if (length == 0 && offset == 0 && edits.ReadByte() == -1) return;
+            if (length <= 0 || offset < 0 || (long)offset + length > rom.Length)
+                throw new InvalidDataException("Invalid scene texture reference.");
+            rom.Position = offset;
+            await Transfer(rom, length);
+        }
+        throw new InvalidDataException("Missing scene footer.");
     }
 
-    public static async Task<string> Import(string source,string destination,CancellationToken token)
+    static async Task StageVrData(string stage, CancellationToken token)
+    {
+        var assembly = typeof(PcInstall).Assembly;
+        using var manifest = assembly.GetManifestResourceStream("OcarinaQuest.PcVrData")
+            ?? throw new IOException("The VR data manifest is missing.");
+        var files = JsonSerializer.Deserialize<Dictionary<string, string>>(manifest)
+            ?? throw new IOException("The VR data manifest is invalid.");
+        using var pack = new ZipArchive(OpenPayload(VrPack));
+        ZipArchiveEntry Entry(string key) => pack.GetEntry(key)
+            ?? throw new IOException($"Missing PC VR input for {key}.");
+        string game = Path.Combine(stage, "game");
+        await using var rom = File.OpenRead(Path.Combine(game, "romfs.bin"));
+        using var identity = new StreamReader(Entry("romfs.sha256").Open());
+        if (!Convert.ToHexString(await SHA256.HashDataAsync(rom, token)).Equals(
+                await identity.ReadToEndAsync(token), StringComparison.OrdinalIgnoreCase))
+            throw new IOException("This game revision does not match the included PC VR data.");
+
+
+        async Task Restore(string name, string dest, string digest)
+        {
+            token.ThrowIfCancellationRequested();
+            bool town = name.EndsWith(".twn", StringComparison.Ordinal);
+            Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
+            using (var input = name.EndsWith(".o3ps", StringComparison.Ordinal)
+                               ? OpenPayload(ShaderPack) : Entry(town ? name + ".recipe" : name).Open())
+            await using (var output = new FileStream(dest, FileMode.CreateNew, FileAccess.Write,
+                                                    FileShare.None, 131072, true)) {
+                if (town) await RebuildTown(input, rom, output, token);
+                else await input.CopyToAsync(output, token);
+            }
+            if (!Convert.ToHexString(await Hash(dest, token)).Equals(digest, StringComparison.OrdinalIgnoreCase))
+                throw new IOException($"PC VR verification failed for {name}. Existing files are unchanged.");
+        }
+        foreach (var (name, digest) in files)
+            await Restore(name, Path.Combine(stage, "data", name), digest);
+
+        var profilePath = Path.Combine(stage, "data", BaseName+".launch.json");
+        var profile = Read(profilePath);
+        var args = profile["arguments"]!.AsArray();
+        var scopes = profile["path_scopes"]!.AsObject();
+        int plugin = args.Select(n => n?.ToString()).ToList().IndexOf("--title-plugin");
+        if (plugin < 0 || plugin + 1 >= args.Count)
+            throw new IOException("Missing PC VR execution profile.");
+        args[plugin+1] = "${runtime_dir}/game/" + CompiledName;
+        void Bind(string flag,string file)
+        {
+            string path="${runtime_dir}/data/"+files.Keys.Single(k=>Path.GetFileName(k)==file);
+            int index=args.Select(n=>n?.ToString()).ToList().IndexOf(flag);
+            if(index<0){args.Add(flag);args.Add(path);}
+            else args[index+1]=path;
+            scopes[flag]="relative";
+        }
+        Bind("--topscreen-texture-overrides","atlas_overrides.o3tu");
+        Bind("--topscreen-link-animations","zelda_link_ext.zar");
+        Bind("--pica-aot-shader-pack","portable.o3ps");
+        await File.WriteAllTextAsync(profilePath,profile.ToJsonString(),token);
+    }
+
+    public static async Task<string> Import(string source,string destination,CancellationToken token,IProgress<string>? progress=null)
     {
         token.ThrowIfCancellationRequested();
         string root=Path.TrimEndingDirectorySeparator(Path.GetFullPath(destination));
@@ -66,8 +133,8 @@ static partial class PcInstall
         bool update=Managed(root);
         if(!update&&Directory.Exists(root)&&Directory.EnumerateFileSystemEntries(root).Any())
             throw new IOException("Choose an empty folder or a previous cartridge installation. This folder contains other files.");
-        if(new DriveInfo(Path.GetPathRoot(root)!).AvailableFreeSpace<2L<<30)
-            throw new IOException("Free at least 2 GiB on the destination drive, then try again.");
+        if(new DriveInfo(Path.GetPathRoot(root)!).AvailableFreeSpace<((long)PcFreeGiB<<30))
+            throw new IOException("Free at least 5 GiB on the destination drive, then try again.");
         string parent=Path.GetDirectoryName(root)!;
         Directory.CreateDirectory(parent);
         var id=Guid.NewGuid().ToString("N");
@@ -75,17 +142,20 @@ static partial class PcInstall
         Directory.CreateDirectory(stage);
         bool keepBackup=false;
         try{
-            await Checks.VerifyOrStage(source,Path.Combine(stage,"game"),token);
+            var inputGame = await Checks.VerifyOrStage(source,Path.Combine(stage,"game"),token);
+            if (inputGame.Region != "European") throw new IOException("PC VR requires the European game.");
             using(var zip=new ZipArchive(typeof(PcInstall).Assembly.GetManifestResourceStream(Support)!)){
                 foreach(var entry in zip.Entries){
                     token.ThrowIfCancellationRequested();
                     entry.ExtractChecked(stage);
                 }
             }
-            await SelectExecutionModule(root,stage,update,token);
+            progress?.Report("Building VR scenes...");
+            await StageVrData(stage,token);
+            await CompileTitle(stage,root,update,progress,token);
+            progress?.Report("Checking installation files...");
             string exe=BaseName+".exe";
-            using(var payload=typeof(PcInstall).Assembly.GetManifestResourceStream(Payload)
-                    ??throw new IOException("The PC VR runtime is missing.")){
+            using(var payload=OpenPayload(Payload)){
                 await using(var file=new FileStream(Path.Combine(stage,exe),FileMode.CreateNew,FileAccess.Write,FileShare.None,131072,true))
                     await payload.CopyToAsync(file,token);
                 payload.Position=0;
@@ -100,6 +170,8 @@ static partial class PcInstall
                 if(rel.StartsWith("data\\config\\",StringComparison.OrdinalIgnoreCase))continue;
                 hashes.Add(rel,Convert.ToHexString(await Hash(file,token)));
             }
+            if (hashes[Path.Combine("game",CompiledName)] != LocalTitleSha)
+                throw new IOException("The compiled game module failed verification. Existing files are unchanged.");
             await File.WriteAllBytesAsync(Path.Combine(stage,Receipt),JsonSerializer.SerializeToUtf8Bytes(hashes),token);
             token.ThrowIfCancellationRequested();
             if(!Directory.Exists(root)){
@@ -107,10 +179,18 @@ static partial class PcInstall
                 return Path.Combine(root,exe);
             }
             // Read the receipt for comparison only. All write paths come from our own package.
+            const string legacy = @"game\ocarinaquest_cpu.dll";
+            string? retire = null;
             if(update){
                 var previous=Read(Local(root,Receipt));
                 if(previous.ContainsKey("game\\"+CompiledName)&&!hashes.ContainsKey("game\\"+CompiledName))
                     throw new IOException("Restore the compiled game module before updating to keep the faster PC runtime.");
+                if (previous[legacy] is not null && !hashes.ContainsKey(legacy)) {
+                    string oldCpu = Path.Combine(root,legacy);
+                    CheckLocation(oldCpu);
+                    if (File.Exists(oldCpu) && previous[legacy]?.ToString() == Convert.ToHexString(await Hash(oldCpu,token)))
+                        retire = oldCpu;
+                }
                 foreach(string rel in hashes.Keys){
                     string file=Path.Combine(root,rel);
                     CheckLocation(file);
@@ -123,6 +203,12 @@ static partial class PcInstall
             // Once replacement starts, commit or roll back as a unit. Never touch mutable data.
             var written=new Stack<(string Path,string? Old)>();
             try{
+                if (retire != null) {
+                    string saved = Path.Combine(backup,legacy);
+                    Directory.CreateDirectory(Path.GetDirectoryName(saved)!);
+                    File.Move(retire,saved);
+                    written.Push((retire,saved));
+                }
                 foreach(string rel in Directory.EnumerateFiles(stage,"*",SearchOption.AllDirectories)
                         .Select(f=>Path.GetRelativePath(stage,f)).OrderBy(f=>f==Receipt?2:f==exe?1:0).ToList()){
                     var target=Path.Combine(root,rel);

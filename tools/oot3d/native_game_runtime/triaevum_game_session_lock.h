@@ -15,8 +15,8 @@ namespace Oot3dNativeGame {
 // the same Forge's kernel locks use: process exit or a crash releases it,
 // and the lock file is never deleted.
 //
-// Only launches from a launch profile of an installation Forge activated
-// take it: the `.forge-activation` folder must already exist. Developer
+// Forge profiles use .forge-activation. Windows cartridge installs use
+// data/game-session.lock when the installer receipt is present. Developer
 // launches (explicit arguments, or a profile outside an installation) take
 // no lock and are unaffected.
 

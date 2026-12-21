@@ -3,6 +3,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+from zipfile import ZipFile
 
 
 def collect():
@@ -28,4 +29,12 @@ def collect():
 
 
 if __name__ == "__main__":
-    Path(sys.argv[1]).write_text(collect(), encoding="utf-8")
+    out = Path(sys.argv[1])
+    out.write_text(collect(), encoding="utf-8")
+    if len(sys.argv) > 2 and sys.argv[2]:
+        notices = out.parent / 'OfflineCompiler'
+        notices.mkdir(exist_ok=True)
+        with ZipFile(sys.argv[2]) as tools:
+            for component, source in [('CPython', 'py/LICENSE.txt'), ('Capstone', 'py/capstone/LICENSE.TXT'),
+                                      ('LLVM', 'llvm/LICENSE.TXT'), ('nlohmann-json', 'json-license.txt')]:
+                (notices / (component+'.txt')).write_bytes(tools.read(source))

@@ -460,10 +460,25 @@ VersionedGraphicsSettings GraphicsSettingsRuntime::SnapshotForRendering() const 
     std::scoped_lock lock(mMutex);
     VersionedGraphicsSettings result{mService.Current(), mRevision};
     mNativePresentation.Apply(result.Value);
+#if defined(_WIN32)
+    // Include startup, the attract reel and cinema frames before a headset session is active.
+    const bool vrPicture = Fast::Vr::Requested();
+#else
+    const bool vrPicture = Fast::Vr::Active();
+#endif
     // VR (data/config/vr.cfg vr_lighting, vr_shadows; off by default on a standalone headset): the
     // game's own lighting for each eye instead of the per-pixel lighting, or no shadow maps. The
     // native lighting turns the shadows and global illumination off below, as F2's mask does.
-    if (Fast::Vr::Active()) {
+    if (vrPicture) {
+#if defined(_WIN32)
+        // The water pass needs per-pixel material data. Keep this override local to the
+        // render snapshot so disabling reflections restores the chosen lighting.
+        if (Fast::Vr::CurrentSettings().Reflections) {
+            result.Value.Effects.WaterReflections = true;
+            if (!UsesFullSceneLighting(result.Value.Effects.SurfaceLighting))
+                result.Value.Effects.SurfaceLighting = SurfaceLightingMode::PerPixelPbr;
+        } else
+#endif
         if (!Fast::Vr::EnhancedLightingOn()) result.Value.Effects.SurfaceLighting = SurfaceLightingMode::Native;
         if (!Fast::Vr::CurrentSettings().Shadows) {
             result.Value.Effects.DirectionalShadows.Mode = DirectionalShadowMode::Off;
@@ -515,7 +530,7 @@ VersionedGraphicsSettings GraphicsSettingsRuntime::SnapshotForRendering() const 
     if (!result.Environment.Rim.Enabled) result.Environment.Rim = {};
     // VR (fast/vr/vr_head.h): each eye is a whole picture, at the headset's rate; the costliest
     // screen effects are off unless data/config/vr.cfg asks for them. The saved settings stay.
-    if (Fast::Vr::Active()) {
+    if (vrPicture) {
         const auto& vr = Fast::Vr::CurrentSettings();
         if (!vr.AmbientOcclusion) result.Value.Effects.AmbientOcclusion = AmbientOcclusionMode::Off;
         if (!vr.Reflections) {

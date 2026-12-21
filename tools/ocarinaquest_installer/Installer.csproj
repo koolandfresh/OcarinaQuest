@@ -8,18 +8,29 @@
     <AssemblyName>OcarinaQuest Installer</AssemblyName>
     <ApplicationIcon>art/installer.ico</ApplicationIcon>
     <RootNamespace>OcarinaQuest</RootNamespace>
-    <Version>0.1.0-preview.4</Version>
+    <Version>0.1.0-rc.137</Version>
     <DebugType>embedded</DebugType>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <PcPackedDir Condition="'$(PcPackedDir)' == ''">$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)packed/$(Configuration)</PcPackedDir>
     <NuGetAudit>false</NuGetAudit>
   </PropertyGroup>
   <ItemGroup>
-    <EmbeddedResource Condition="'$(PcRuntime)' != ''" Include="$(PcRuntime)" LogicalName="OcarinaQuest.PcRuntime" />
+    <EmbeddedResource Condition="'$(PcRuntime)' != '' And '$(PcCompiler)' == ''" Include="$(PcRuntime)" LogicalName="OcarinaQuest.PcRuntime" />
     <EmbeddedResource Condition="'$(PcSupport)' != ''" Include="$(PcSupport)" LogicalName="OcarinaQuest.PcSupport" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(PcCompiler)' != ''">
+    <Content Include="$(PcDecoder)" Link="oq-unpack.dll" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="$(PcPackedDir)/runtime.oqp" LogicalName="OcarinaQuest.PcRuntime" />
+    <EmbeddedResource Include="$(PcPackedDir)/data.oqp" LogicalName="OcarinaQuest.PrivatePcInputs" />
+    <EmbeddedResource Include="$(PcPackedDir)/shader.oqp" LogicalName="OcarinaQuest.PcShaders" />
+    <EmbeddedResource Include="$(PcPackedDir)/compiler.oqp" LogicalName="OcarinaQuest.PcCompiler" />
+  </ItemGroup>
+  <ItemGroup>
+    <EmbeddedResource Include="PcVrData.json" LogicalName="OcarinaQuest.PcVrData" />
     <Resource Include="art/stone.gz" />
     <Content Include="Preview.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Resource Include="art/installer.ico" />
@@ -29,7 +40,15 @@
     <Content Include="../../LICENSES/**/*" Link="Notices/LICENSES/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="../../LICENSE" Link="Notices/LICENSE.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="../../NOTICE;../../THIRD_PARTY_NOTICES.md;../../LICENSE_SCOPE.md" Link="Notices/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="../../SOURCE_OFFER.md" Link="Notices/SOURCE_OFFER.md" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
+  <Target Name="CheckCartridgeInputs" BeforeTargets="PrepareForBuild"
+          Condition="'$(PcSupport)$(PrivatePcInputs)$(PcCompiler)' != ''">
+    <Error Condition="'$(PcSupport)' == '' Or '$(PrivatePcInputs)' == '' Or '$(PcCompiler)' == '' Or '$(PcRuntime)' == '' Or !Exists('$(PcDecoder)')"
+           Text="Cartridge builds require runtime, support, VR data, offline compiler and decoder inputs." />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)" Command="python check_pc_inputs.py &quot;$(PcSupport)&quot; &quot;$(PrivatePcInputs)&quot; &quot;$(PcCompiler)&quot;" />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)" Command="python compress_pc.py &quot;$(PcDecoder)&quot; &quot;$(PcPackedDir)&quot; &quot;$(PcRuntime)&quot; &quot;$(PrivatePcInputs)&quot; &quot;$(PcCompiler)&quot;" />
+  </Target>
   <Target Name="PackageNotices" AfterTargets="Publish">
     <ItemGroup>
       <PackNotice Include="%(ResolvedRuntimePack.PackageDirectory)/LICENSE*;%(ResolvedRuntimePack.PackageDirectory)/THIRD-PARTY-NOTICES*"
@@ -39,6 +58,7 @@
     </ItemGroup>
     <Error Condition="'@(PackNotice)' == ''" Text="Missing .NET runtime notices." />
     <Copy SourceFiles="@(PackNotice)" DestinationFolder="$(PublishDir)/Notices/%(PackNotice.Pack)" />
-    <Exec WorkingDirectory="$(MSBuildProjectDirectory)" Command="python package_notices.py &quot;$(PublishDir)/Notices/oq-verify.txt&quot;" />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)" Command="python package_notices.py &quot;$(PublishDir)/Notices/oq-verify.txt&quot; &quot;$(PcCompiler)&quot;" />
+    <Exec Condition="'$(PcCompiler)' != ''" WorkingDirectory="$(MSBuildProjectDirectory)" Command="python check_pc_size.py &quot;$(PublishDir)/.&quot;" />
   </Target>
 </Project>

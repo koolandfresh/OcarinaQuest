@@ -3128,7 +3128,65 @@ static void MoveBlueStall(TownMesh &mesh, bool gate) {
     if (frame && moved) AddMarketBench(mesh);
 }
 
+// The joined Entrance includes the castle and its approach, but omits the
+// Market's wide native hillside. In the Market the game draws it itself.
+static void AddRuinedMarketHill(std::vector<TownMesh> &entrance) {
+    constexpr uint64_t hillside = 0x29A586D42DD8E8E0ULL;
+    const auto *market = LoadTownScene(34);
+    if (!market) return;
+    for (const auto &mesh : *market) {
+        if (mesh.Texture->Hash != hillside) continue;
+        // This material is also used at the south gate. Copy only the
+        // northern faces, preserving the path's original silhouette and UVs.
+        TownMesh hill = mesh;
+        hill.Indices.clear();
+        for (size_t i = 0; i + 2 < mesh.Indices.size(); i += 3) {
+            const auto first = mesh.Indices.begin() + i;
+            if (std::all_of(first, first + 3, [&](uint32_t index) {
+                    return mesh.Vertices[index].Position[2] < -2000.0F;
+                }))
+                hill.Indices.insert(hill.Indices.end(), first, first + 3);
+        }
+        if (!hill.Indices.empty()) entrance.push_back(std::move(hill));
+    }
+}
+
+static void FinishRuinedEntrance(TownMesh &mesh) {
+    const auto texture = mesh.Texture->Hash;
+    // Discard only isolated parts of the square's old street facades
+    // sticking through the entrance houses. Do not edit the square itself.
+    const bool frame = texture == 0x04D7C03EE5E26B7EULL;
+    const bool wall = texture == 0xD79FBE42E4913C67ULL;
+    const bool trim = texture == 0x5D40D89FCD642F8CULL;
+    const bool debris = texture == 0xD3EC489AD47F4E9BULL;
+    if (!frame && !wall && !trim && !debris) return;
+    size_t write = 0;
+    for (size_t i = 0; i + 2 < mesh.Indices.size(); i += 3) {
+        const auto inside = [&](float x0, float x1, float y0, float y1, float z0, float z1) {
+            for (int j = 0; j < 3; ++j) {
+                const auto &p = mesh.Vertices[mesh.Indices[i+j]].Position;
+                if (p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1 || p[2] < z0 || p[2] > z1) return false;
+            }
+            return true;
+        };
+        // The east ruin's side wall, cap, posts and torn panels are four
+        // separate materials. Keep the cross-bracing across the square.
+        if (inside(44, 83, -3, 175, 516, 1007) ||
+            (wall && inside(69, 189, -1, 148, 999, 1001))) continue;
+        if (frame && (inside(-88, -68, 198, 498, 595, 1004) ||
+                      inside(-85, -70, -1, 310, 1030, 1046))) continue;
+        if (trim && (inside(-77, -70, 199, 386, 599, 1001) ||
+                     inside(12, 200, -33, 89, 1157, 1159))) continue;
+        if (wall && (inside(71, 162, -1, 161, 1373, 1375) ||
+                     inside(36, 161, 126, 343, 1310, 1550) ||
+                     inside(-201, -46, 158, 381, 1541, 1702))) continue;
+        for (int j = 0; j < 3; ++j) mesh.Indices[write++] = mesh.Indices[i+j];
+    }
+    mesh.Indices.resize(write);
+}
+
 void FinishMarketMesh(int scene, TownMesh &mesh) {
+    if (scene == kTownOverrideScene + 29) FinishRuinedEntrance(mesh);
     if (scene == kTownOverrideScene + 27 || scene == kTownOverrideScene + 32)
         MoveBlueStall(mesh, scene == kTownOverrideScene + 27);
     const uint64_t texture = mesh.Texture->Hash;
@@ -3275,6 +3333,12 @@ const std::vector<TownMesh> *LoadTownScene(int scene) {
         FinishMarketMesh(scene, mesh);
         triangles += mesh.Indices.size() / 3U;
         loaded.Meshes.push_back(std::move(mesh));
+    }
+    if (scene == kTownOverrideScene + 29) {
+        const auto count = loaded.Meshes.size();
+        AddRuinedMarketHill(loaded.Meshes);
+        for (size_t i = count; i < loaded.Meshes.size(); ++i)
+            triangles += loaded.Meshes[i].Indices.size() / 3U;
     }
     loaded.Have = true;
     std::fprintf(stderr, "TRIAEVUM_VR town: scene %d's meshes read (%zu, %zu triangles, %u textures)\n", scene,

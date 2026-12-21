@@ -2359,8 +2359,9 @@ bool NativeA32WindowSession::RunFrame() {
       fileInput.Pressed = menuState.PointerPressed || menuState.Confirm;
       fileInput.Back = menuState.Back;
       UpdateVrFileSelectPanel(fileInput, canvasWidth);
+      if (TakeVrFileSelectQuit() && !VrFileSelectWriting()) menuQuitRequested = true;
       // Never open settings during a copy or erase.
-      const bool toggle = menuState.Toggle && !VrFileSelectWriting();
+      const bool toggle = menuState.Toggle && !menuQuitRequested && !VrFileSelectWriting();
       const auto picture = std::make_tuple(menuState.PictureX, menuState.PictureY, menuState.PictureWidth,
                                            menuState.PictureHeight);
       menuState = {};

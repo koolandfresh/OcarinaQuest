@@ -68,7 +68,7 @@ std::string FatalDialogText(std::string_view message, std::string_view logDirect
         text += "\n\nDetails were written to the log folder:\n";
         text += logDirectory;
     }
-    text += "\n\nOpen Forge and choose Diagnostics to copy a report or save a support bundle.";
+    text += "\n\nDiagnostics: include the most recent game log and early-errors.log when reporting this issue.";
     return text;
 }
 

@@ -5,12 +5,10 @@ import sys
 import json
 
 root = Path(__file__).resolve().parents[1].parent
-metadata, library, support, output = map(Path, sys.argv[1:])
-if library.stat().st_size > 4_000_000 or b"code.bin" not in library.read_bytes():
-    raise ValueError("Expected the local-input Windows adapter")
+metadata, support, output = map(Path, sys.argv[1:])
 resources = root / "runtime/triaevum_resources"
 paths = {
-    "--title-plugin": "game/ocarinaquest_cpu.dll",
+    "--title-plugin": "game/triaevum_title_aot.dll",
     "--a32-process-manifest": "game/process-manifest.json",
     "--resource-root": "resources",
     "--config": "data/config/OcarinaQuest.json",
@@ -35,7 +33,6 @@ args.extend(["--renderer", "nri", "--ui-profile", "topscreen", "--gameplay-timin
 profile = dict(format="oot3d_native_game_launch_profile_v1", arguments=args,
                path_scopes={k: "relative" for k in paths})
 with ZipFile(output, "w", ZIP_DEFLATED) as z:
-    z.write(library, paths["--title-plugin"])
     for name in ("libc++.dll", "libunwind.dll", "shaderc_shared.dll"):
         z.write(support / name, name)
     for file in sorted((resources / "environments").rglob("*.environment.json")):

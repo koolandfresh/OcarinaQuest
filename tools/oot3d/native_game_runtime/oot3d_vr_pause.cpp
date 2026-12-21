@@ -2096,7 +2096,7 @@ void DrawGameOver(std::vector<UiPrimitive>& out, float W) {
 // game has an icon for the thing, never a made-up one) and under them the buttons that matter there. The wording
 // follows the hands' own code as it stands (oot3d_vr_input.cpp, oot3d_vr_combat.cpp, oot3d_vr_wheel.cpp);
 // riding is the game's own controls. In the keys "{D}" is the sword hand's side (R; L when left-handed) and "{O}"
-// the other's: the sticks, the face buttons and the gear wheel's hand (the left) do not swap. --------------------
+// the other's: the sticks and the face buttons do not swap. --------------------
 enum : int { kHelpNoIcon = -1, kHelpSword = -2, kHelpShield = -3, kHelpBow = -4, kHelpOcarina = -5 };
 struct HelpTile {
     const char* Title;
@@ -2150,7 +2150,7 @@ const HelpTopic kHelp[kHelpTopics] = {
      nullptr},
     {"Items & wheels",
      {{"Item wheel", "Hold the sword hand's grip, move your hand onto an item and let go. A quick tap puts the item away.", kHelpNoIcon},
-      {"Gear wheel", "Hold Y on the left controller. Move your left hand to the gear you want and let go.", kHelpNoIcon},
+      {"Gear wheel", "Hold Y. Move your shield hand to the gear you want and release Y.", kHelpNoIcon},
       {"Bombs and nuts", "The trigger takes one out. Throw it and let go; a still hand drops it.", 0x02},
       {"Bombchus", "Hold one near the floor and let go. It runs the way your hand points.", 0x09},
       {"Bottles", "Sweep to catch. Hold at your mouth to drink. Turn upside down and shake to pour.", 0x14},
@@ -2203,7 +2203,7 @@ const HelpTopic kHelp[kHelpTopics] = {
       {"{D} trigger", "Use the item in hand, bowstring, charged strike, lift, climb"},
       {"{D} grip", "Hold: item wheel. Tap: put away. At the shoulder: sword"}, {"A", "Act, talk, open"},
       {"B", "Lock on (Z-targeting on)"}, {"X", "Navi, when she calls"}, {"Left Y", "Hold for gear"}, {"Menu", "This menu"}},
-     "Sword hand in Controls swaps triggers and grips. Sticks and face buttons stay the same."},
+     "Sword hand swaps wheels, shoulders, triggers and grips. Sticks and face buttons stay the same."},
 };
 
 // Resolve the page on every visit, including when a different file's settings

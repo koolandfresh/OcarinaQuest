@@ -203,7 +203,7 @@ public final class SetupActivity extends Activity {
                     }
                     Standalone.manifest(this,current,hash);
                 }else{
-                    int need=(Standalone.SIZE==0 || Standalone.cached(root))?600:1450;
+                    int need=(Standalone.SIZE==0 || Standalone.cached(root))?800:1650;
                     Cartridge.require(root.getUsableSpace()>need*1024L*1024,"Free at least "+need+" MB and try again.");
                     Cartridge.require(tmp.mkdir(),"Could not create a temporary game folder.");
                     if(mode==FOLDER)hash=Cartridge.folder(folder(u),tmp,this::update);
@@ -211,7 +211,7 @@ public final class SetupActivity extends Activity {
                     Standalone.manifest(this,tmp,hash);
                 }
                 update("Preparing launcher resources",100);
-                Standalone.resources(this,root,this::update,mode==0);
+                Standalone.resources(this,root,mode==0 ? new File(root,"game") : tmp,this::update,mode==0);
                 if(cancelled)throw new InterruptedIOException();
                 if(mode!=0)Standalone.commit(root);
                 android.util.Log.i("QuestSetup","Completed mode="+mode+" elapsedMs="+(android.os.SystemClock.elapsedRealtime()-began));
@@ -233,7 +233,7 @@ public final class SetupActivity extends Activity {
                 Cartridge.require(Standalone.reserve(this),"The game is already running.");
                 try{
                     Cartridge.checkedCode(new File(root,"game"));
-                    Standalone.resources(this,root,this::update,false);
+                    Standalone.resources(this,root,new File(root,"game"),this::update,false);
                 }finally{Standalone.release();}
                 runOnUiThread(()->{
                     Intent i=new Intent(this,TriAevumVrActivity.class);

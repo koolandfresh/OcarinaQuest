@@ -9,6 +9,19 @@ namespace Oot3dNativeGame {
 namespace {
 
 #include "oot3d_vr_dialogue_data.inc"
+namespace de {
+#include "oot3d_vr_dialogue_de.inc"
+}
+namespace fr {
+#include "oot3d_vr_dialogue_fr.inc"
+}
+namespace es {
+#include "oot3d_vr_dialogue_es.inc"
+}
+namespace it {
+#include "oot3d_vr_dialogue_it.inc"
+}
+
 
 // Pond owner's lesson, follow-up, missed bite and both signs. Keep the native
 // choice, record, rules and event controls. Match unmodified EU English only.
@@ -67,8 +80,18 @@ void SetError(std::string *error, const char *message) {
     if (error != nullptr) *error = message;
 }
 
-const VrDialogueEdit *FindEdit(uint32_t id) {
-    const auto edits = VrDialogueEdits();
+std::span<const VrDialogueEdit> EditsForSlot(size_t slot) {
+    switch (slot) {
+    case kQmEuEnglish: return VrDialogueEdits();
+    case 3: return de::kVrDialogueEdits;
+    case 4: return fr::kVrDialogueEdits;
+    case 6: return es::kVrDialogueEdits;
+    case 8: return it::kVrDialogueEdits;
+    default: return {};
+    }
+}
+
+const VrDialogueEdit *FindEdit(uint32_t id, std::span<const VrDialogueEdit> edits) {
     const auto found = std::lower_bound(edits.begin(), edits.end(), id,
                                         [](const VrDialogueEdit &edit, uint32_t value) { return edit.Id < value; });
     return found != edits.end() && found->Id == id ? &*found : nullptr;
@@ -123,9 +146,10 @@ std::vector<uint8_t> ApplyVrDialogueToQm(std::span<const uint8_t> qm, VrDialogue
     if (qm.size() < kQmHeader || Get32(qm, 0) != kQmMagic) return {};
     const uint64_t entries = Get32(qm, 8);
     if (entries == 0U || kQmHeader + entries * kQmRecord > qm.size()) return {};
-    // Each entry's strings, the EU English ones rewritten
+    // Each entry's strings, only the five European slots have edits
     std::vector<std::vector<uint8_t>> strings(static_cast<size_t>(entries * kQmSlots));
-    std::vector<bool> seen(VrDialogueEdits().size(), false);
+    std::vector<bool> seen[kQmSlots];
+    for (size_t slot = 0; slot < kQmSlots; ++slot) seen[slot].resize(EditsForSlot(slot).size());
     bool changed = false;
     for (size_t entry = 0; entry < entries; ++entry) {
         const size_t record = kQmHeader + entry * kQmRecord;
@@ -133,19 +157,22 @@ std::vector<uint8_t> ApplyVrDialogueToQm(std::span<const uint8_t> qm, VrDialogue
             const uint32_t at = Get32(qm, record + 16U + slot * 8U), length = Get32(qm, record + 20U + slot * 8U);
             if (length == 0U) continue;
             if (uint64_t(at) + length > qm.size()) return {};
-            strings[entry * kQmSlots + slot].assign(qm.begin() + at, qm.begin() + at + length);
-        }
-        const VrDialogueEdit *edit = FindEdit(Get32(qm, record));
-        auto &text = strings[entry * kQmSlots + kQmEuEnglish];
-        if (edit == nullptr || text.empty()) continue;
-        seen[static_cast<size_t>(edit - VrDialogueEdits().data())] = true;
-        switch (ApplyVrDialogueEdit(*edit, text)) {
-        case VrDialogueOutcome::Applied: ++count.Applied, changed = true; break;
-        case VrDialogueOutcome::AlreadyApplied: ++count.AlreadyApplied; break;
-        case VrDialogueOutcome::Different: ++count.Different; break;
+            auto &text = strings[entry * kQmSlots + slot];
+            text.assign(qm.begin() + at, qm.begin() + at + length);
+            const auto edits = EditsForSlot(slot);
+            if (edits.empty()) continue;
+            const auto *edit = FindEdit(Get32(qm, record), edits);
+            if (edit == nullptr) continue;
+            seen[slot][static_cast<size_t>(edit - edits.data())] = true;
+            switch (ApplyVrDialogueEdit(*edit, text)) {
+            case VrDialogueOutcome::Applied: ++count.Applied, changed = true; break;
+            case VrDialogueOutcome::AlreadyApplied: ++count.AlreadyApplied; break;
+            case VrDialogueOutcome::Different: ++count.Different; break;
+            }
         }
     }
-    count.Missing += static_cast<size_t>(std::count(seen.begin(), seen.end(), false));
+    for (const auto &language : seen)
+        count.Missing += static_cast<size_t>(std::count(language.begin(), language.end(), false));
     // Tests: TRIAEVUM_VR_TEST_DIALOGUE=<to>:<from>[+][,...] (hex ids) - message <to> reads as <from>'s EU English
     // string (after the rewrite), with its box type and position too when '+' follows; a new game's first boxes
     // (0x109D, 0x109E) then show any message
@@ -199,10 +226,17 @@ std::vector<uint8_t> ApplyVrDialogueToQm(std::span<const uint8_t> qm, VrDialogue
 
 void ApplyVrDialogueToMessages(std::map<uint32_t, std::string> &messages) {
     for (auto &[id, text] : messages) {
-        const VrDialogueEdit *edit = FindEdit(id);
-        if (edit == nullptr) continue;
-        std::vector<uint8_t> bytes(text.begin(), text.end());
-        if (ApplyVrDialogueEdit(*edit, bytes) == VrDialogueOutcome::Applied) text.assign(bytes.begin(), bytes.end());
+        // Pause labels can arrive without a language index. Match the
+        // original bytes before applying any language's replacement.
+        for (size_t slot : {2U, 3U, 4U, 6U, 8U}) {
+            const auto *edit = FindEdit(id, EditsForSlot(slot));
+            if (!edit || text.size() != edit->OriginalLength) continue;
+            std::vector<uint8_t> bytes(text.begin(), text.end());
+            if (ApplyVrDialogueEdit(*edit, bytes) == VrDialogueOutcome::Applied) {
+                text.assign(bytes.begin(), bytes.end());
+                break;
+            }
+        }
     }
 }
 

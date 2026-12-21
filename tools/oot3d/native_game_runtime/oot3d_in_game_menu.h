@@ -90,9 +90,6 @@ struct InGameMenuHost {
   std::function<bool(std::string *)> RememberHelpCardShown;
   // Opens F1 (which closes this menu).
   std::function<void()> OpenAdvancedSettings;
-  // Ends the session normally: pending host settings are written through
-  // their owners and the window closes (the launch marker is cleared).
-  std::function<void()> QuitGame;
 };
 
 struct InGameMenuOwners {

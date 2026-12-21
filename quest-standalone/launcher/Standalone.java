@@ -110,7 +110,9 @@ final class Standalone {
         Files.move(tmp.toPath(),dest.toPath(),StandardCopyOption.ATOMIC_MOVE);
         android.util.Log.i("QuestSetup","Installed "+count+" renderer files, "+total+" bytes");
     }
-    static void resources(Context c,File root,Cartridge.Progress progress,boolean verify)throws IOException{
+    static void resources(Context c,File root,File game,Cartridge.Progress progress,boolean verify)throws IOException{
+        if (Boolean.parseBoolean("@VR_SCENES@"))
+            VrScenes.install(c.getAssets()::open, root, game, progress);
         copyAssets(c.getAssets(),"setup",root);
         if (SIZE == 0) return;
         installCache(c,root,progress);

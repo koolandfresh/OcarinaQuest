@@ -1261,6 +1261,7 @@ struct SwordDraw {
     bool Pending = false, Emptied = false;
     bool LetGo = false;   // a lit bomb or Bombchu being let go first; the wheel's choice cleared once it has
     double Since = 0.0;
+    uint32_t Player = 0U;
 } gSwordDraw;
 // Keep the requested item separate from gHolsterBow until the native
 // empty-hands operation (which stows the current bow) has finished.
@@ -10477,6 +10478,15 @@ void UpdateBottle(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
     Trace("TRIAEVUM_VR bottle swung at %.1f m/s%s\n", speed, "");
 }
 
+// The bomb actor update records both bombs and Bombchus. Validate the current
+// parent and held actor even when the wheel has changed or hand throwing is off.
+bool HeldExplosive(oot3d::recomp::a32::MemoryBus& memory) {
+    uint32_t play = 0U, player = 0U, held = 0U, parent = 0U;
+    return gThrow.Carried != 0U && memory.Read32(0x005043E0U, &play) && play != 0U &&
+                         memory.Read32(play + kPlayPlayer, &player) && memory.Read32(player + 0x1224U, &held) &&
+                         held == gThrow.Carried && memory.Read32(held + 0x124U, &parent) && parent == player;
+}
+
 void UpdateShoulder(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
     // The dominant hand over its own shoulder (behind the head, near it): its trigger draws or stows the sword
     // (Majora's Mask VR's holster). The bow is taken by the hand that holds it, from over that hand's own shoulder
@@ -10525,8 +10535,8 @@ void UpdateShoulder(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
     // stateFlags1 0x800) cannot be put away - the game itself has no way to: it is let go where the hand is first, as
     // a still hand's let-go drops it (AskRelease with no throw), and the weapon is drawn once the hand is empty. Not
     // while anything else is carried (a pot, a rock, a bomb flower), nor with a text box or menu (Holster.cpp's Allowed).
-    const bool sword = gHeldAction >= 3U && gHeldAction <= 5U;
-    const bool litInHand = gThrow.Owns && gThrow.InHand && gThrow.Carried != 0U && (gThrow.Item == 0x02U || gThrow.Item == 0x09U);
+    const bool sword = gHeldAction >= 3U && gHeldAction <= 5U && VrWheel().Selected < 0;
+    const bool litInHand = HeldExplosive(memory);
     const uint32_t carrying = litInHand ? 0U : 0x800U;
     const auto dropLit = [&](const char* what) {
         AskRelease(gThrow.Carried, dominant, nullptr, 0.0F);
@@ -10595,6 +10605,7 @@ void UpdateShoulder(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
     const auto drawBow = [&]() {
         gSwordDraw = {};
         gBowDraw = {};
+        gSwordToggle = gEmptyHands = false;
         if (!litInHand) ClearVrWheelSelection();
         if (!litInHand && (gHeldAction == 0U || (gHeldAction >= 8U && gHeldAction <= 15U))) {
             gHolsterBow = bowItem;
@@ -10675,7 +10686,10 @@ void UpdateShoulder(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
               "buttons 0x%08X, flags 0x%08X, sword %d, bow %d, gap %d)\n", hand.Time, x, y, z, zone ? 1 : 0, bowZone ? 1 : 0,
               adult ? "adult" : "child", owned, buttons, gFlags1, swordAllowed ? 1 : 0, bowAllowed ? 1 : 0, gap ? 1 : 0);
     lastGrip = grip;
-    if ((!swordAllowed && !bowAllowed) || gap) {
+    // A fast reach can span more than 25 cm in one sample. Accept a fresh
+    // squeeze at the destination, but never complete a pull across lost tracking.
+    if (gap) h.Pulling = false;
+    if (!swordAllowed && !bowAllowed) {
         h.Armed = h.Held = h.Pulling = h.GripArmed = false;
         gShoulderTrigger = false;
         return;
@@ -10710,8 +10724,15 @@ void UpdateShoulder(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
             action = 1;
         }
     }
-    gShoulderTrigger = trigger > 0.65F;
+    // Keep the press reserved when moving forward out of the shoulder slot.
+    if (trigger < 0.25F) gShoulderTrigger = false;
+    else if (zone && trigger > 0.65F) gShoulderTrigger = true;
+    gAtShoulder = gAtShoulder || gShoulderTrigger;
     if (action == 1 || action == -1 || action == -2) gBowDraw = {};
+    if (action == 1) {
+        gSwordToggle = gEmptyHands = false;
+        gHolsterUse = 0xFFU;
+    }
     if (action == 1 && (gHeldAction != 0U || VrWheel().Selected >= 0 || gBow.Owns || gHolsterBow != 0U)) {
         // Something else is in hand or chosen (an item, the bow, the slingshot): it is put away, and the sword is drawn
         // after. A lit bomb or Bombchu is let go where the hand is first (the wheel's choice cleared once it has).
@@ -10723,6 +10744,7 @@ void UpdateShoulder(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
         gSwordDraw.LetGo = litInHand;
         gSwordDraw.Emptied = false;
         gSwordDraw.Since = Now();
+        gSwordDraw.Player = gCombat.JumpPlayer;
         Fast::Vr::HapticPulse(dominant, 0.35F);
         Trace("TRIAEVUM_VR shoulder holster: the sword drawn over item %u (put away first)\n", gHeldAction);
     } else if (action == 1 || action == -1) {
@@ -10763,10 +10785,7 @@ void UpdateThrowables(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
     t.Slot = slot;
     t.Item = item;
     // In hand: the bomb or Bombchu Link holds (noted by its update), still his.
-    uint32_t play = 0U, player = 0U, held = 0U, parent = 0U;
-    const bool carried = t.Carried != 0U && memory.Read32(0x005043E0U, &play) && play != 0U &&
-                         memory.Read32(play + kPlayPlayer, &player) && memory.Read32(player + 0x1224U, &held) &&
-                         held == t.Carried && memory.Read32(held + 0x124U, &parent) && parent == player;
+    const bool carried = HeldExplosive(memory);
     t.InHand = carried;
     Fast::Vr::ControllerState controls;
     const int dominant = Fast::Vr::DominantHand();
@@ -10776,7 +10795,10 @@ void UpdateThrowables(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
     const auto tap = [&] { t.TapUntil = now + 0.12; };
     // A press begun with the hand over the shoulder is the weapon's draw (UpdateShoulder): nothing taken out, and its
     // let-go throws nothing.
-    if (pressedNow && !t.TriggerHeld && gAtShoulder && !carried) t.ShoulderPress = true;
+    if ((pressedNow && !t.TriggerHeld && gAtShoulder) || gSwordDraw.LetGo || gBowDraw.LetGo) {
+        t.ShoulderPress = true;
+        t.TapUntil = t.DeferUntil = -1.0;
+    }
     if (t.ShoulderPress) {
         if (!pressedNow) t.ShoulderPress = false;
         t.TriggerHeld = pressedNow;
@@ -11526,6 +11548,7 @@ void UpdateVrCombat(oot3d::recomp::a32::MemoryBus &memory) {
         jump.Grounded = grounded;
         jump.JumpPlayer = player;
         if (gBowDraw.Pending && gBowDraw.Player != player) gBowDraw = {};
+        if (gSwordDraw.Pending && gSwordDraw.Player != player) gSwordDraw = {};
         if (player == 0U || !memory.Read8(player + kPlayerHeldItemAction, &gHeldAction)) gHeldAction = 0U;
         // Aim smoothing (vr.cfg aim_smoothing): the filter counts the other way round, 100 none
         static Oot3dVr::AimFilter aimFilter[2];
@@ -11669,6 +11692,12 @@ void UpdateVrCombat(oot3d::recomp::a32::MemoryBus &memory) {
         c.ShieldNeedsRelease = true;
         gShieldMatrixPlayer = 0U;
     }
+    // Sample the shoulder slots before item handlers can spend this press.
+    if (!firstPerson) {
+        gBowDraw = {};
+        gSwordDraw = {};
+    }
+    UpdateShoulder(memory, firstPerson);
     UpdateBowPhysics(memory, firstPerson);
     UpdateBoomerangThrow(memory, firstPerson);
     UpdateThrowables(memory, firstPerson);
@@ -11677,8 +11706,6 @@ void UpdateVrCombat(oot3d::recomp::a32::MemoryBus &memory) {
     UpdateDive(firstPerson);
     UpdateBottle(memory, firstPerson);
     UpdateMasks(memory, firstPerson);
-    if (!firstPerson) gBowDraw = {};
-    UpdateShoulder(memory, firstPerson);
     if (!firstPerson) {
         c.ShieldGripHeld = false;
         c.Grounded = c.LockedJump = false;

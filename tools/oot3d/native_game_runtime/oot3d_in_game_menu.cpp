@@ -477,7 +477,10 @@ int VrPresetIndex(const Fast::Vr::Settings &v) {
         v.Foveation == p.Foveation && v.CpuLevel == p.CpuLevel && v.GpuLevel == p.GpuLevel &&
         v.Sharpening == p.Sharpening && v.Supersampling == p.Supersampling && v.AdaptiveRate && v.HeadsetRate &&
         v.SpaceWarpHz == p.SpaceWarpHz && v.DynamicResolution == (Fast::Vr::DetectedHeadset() != Fast::Vr::Headset::Pc) &&
-        !v.EnhancedLighting && !v.Shadows && !v.Grass && !v.AmbientOcclusion && !v.Reflections)
+#if !defined(_WIN32)
+        !v.Grass && !v.Reflections &&
+#endif
+        !v.EnhancedLighting && !v.Shadows && !v.AmbientOcclusion)
       return static_cast<int>(index);
   }
   return static_cast<int>(VrPresets().size());   // Custom
@@ -650,7 +653,7 @@ void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
   page("Controls", "Hands, gestures and quick select");
   card("Hands & vibration");
   choice("Sword hand", "left_handed",
-         "Use this hand for the sword and items. The shield moves to your other hand. Sticks and face buttons stay put.",
+         "Swaps shoulder draws, wheels and shield hand. Sticks and face buttons stay put.",
          {{"Right", "0"}, {"Left", "1"}}, [](const auto &v) { return v.LeftHanded ? 1 : 0; });
   number("Vibration strength", "haptics",
          "Set the strength of controller vibrations. Choose 0% to disable vibration.",
@@ -745,14 +748,6 @@ void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
          [](const auto &v) {
            return v.DaySpeed < 0.375F ? 0 : v.DaySpeed < 0.75F ? 1 : v.DaySpeed < 1.25F ? 2 : v.DaySpeed < 1.75F ? 3 : 4;
          });
-  if (mOwners.Host.QuitGame) {
-    card("Exit");
-    action("Quit game", "Close the application without saving game progress. Save first.", [this]() -> WriteResult {
-      mModel.SetModal(Menu::QuitConfirmation([this] { mOwners.Host.QuitGame(); }));
-      return {"Quit the game?", false};
-    });
-  }
-
   page("HUD & wrist", "Wrist displays, map and menus");
   card("Wrist display");
   choice("Display position", "lower_screen", "Choose where to see your wrist display or hide it.",
@@ -913,7 +908,11 @@ void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
       ok = VrFileWrite("dynamic_resolution", Fast::Vr::DetectedHeadset() == Fast::Vr::Headset::Pc ? "0" : "1") && ok;
       ok = VrFileWrite("adaptive_rate", "1") && ok;
       ok = VrFileWrite("headset_rate", "1") && ok;
-      for (const char *key : {"vr_lighting", "vr_shadows", "vr_grass", "vr_ambient_occlusion", "vr_reflections"})
+      for (const char *key : {"vr_lighting", "vr_shadows", "vr_ambient_occlusion"
+#if !defined(_WIN32)
+                              , "vr_grass", "vr_reflections"
+#endif
+                             })
         ok = VrFileWrite(key, "0") && ok;
       ok = VrFileWrite("cpu_level", VrLevelValue(p.CpuLevel)) && ok;
       ok = VrFileWrite("gpu_level", VrLevelValue(p.GpuLevel)) && ok;
@@ -927,6 +926,22 @@ void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
   }
   choice("Lighting contrast", "vr_vertex_lighting", "Increase the contrast between light and shade on surfaces lit by the game.",
          {{"Original", "0"}, {"Enhanced", "1"}}, [](const auto &v) { return v.VertexLighting ? 1 : 0; });
+#if defined(_WIN32)
+  const auto pcEffect = [&](const char *label, const char *key, const char *help, bool Fast::Vr::Settings::*member) {
+    toggle(label, key, help, [member](const auto &v) { return v.*member; });
+    auto &row = tab->Rows.back();
+    row.Read = [member] { return Fast::Vr::SavedSettings().*member ? 1 : 0; };
+    row.Write = [key](int value) {
+      return Fast::Vr::SetSetting(key, value ? "1" : "0") ? WriteResult{} : WriteResult{"Could not change effect", true};
+    };
+  };
+  pcEffect("Reflections", "vr_reflections",
+           "Show water reflections with per-pixel lighting across all files. Can reduce frame rate.",
+           &Fast::Vr::Settings::Reflections);
+  pcEffect("Grass", "vr_grass",
+           "Add moving grass across all files. Can reduce frame rate in open fields.",
+           &Fast::Vr::Settings::Grass);
+#endif
   choice("Edge smoothing", "vr_aa",
          "Reduce jagged outlines. FXAA can make fine details look softer.",
          {{"Off", "off"}, {"FXAA", "fxaa"}},
@@ -2133,7 +2148,7 @@ void InGameMenu::BuildGameTab(Menu::Document &document) {
 
   // The session: F1 for everything this menu has no row for, and quitting.
   const auto &host = mOwners.Host;
-  if (host.OpenAdvancedSettings || host.QuitGame) tab.Rows.push_back(Heading("Session"));
+  if (host.OpenAdvancedSettings) tab.Rows.push_back(Heading("Session"));
   if (host.OpenAdvancedSettings) {
     Row row;
     row.Key = "Advanced settings (F1)";
@@ -2143,18 +2158,6 @@ void InGameMenu::BuildGameTab(Menu::Document &document) {
     row.Activate = [this]() -> WriteResult {
       mOwners.Host.OpenAdvancedSettings();
       return {"Opening F1", false};
-    };
-    tab.Rows.push_back(std::move(row));
-  }
-  if (host.QuitGame) {
-    Row row;
-    row.Key = "Quit game";
-    row.Kind = RowKind::Action;
-    row.Help = "Closes the game after asking. Settings are kept; the game's own progress is saved only by "
-               "saving in the game (or by a save state).";
-    row.Activate = [this]() -> WriteResult {
-      mModel.SetModal(Menu::QuitConfirmation([this] { mOwners.Host.QuitGame(); }));
-      return {"Quit the game?", false};
     };
     tab.Rows.push_back(std::move(row));
   }

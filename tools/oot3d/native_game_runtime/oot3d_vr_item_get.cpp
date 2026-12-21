@@ -440,15 +440,14 @@ void PlaceRefill(oot3d::recomp::a32::MemoryBus &memory, uint32_t actor) {
         !memory.Read16(actor + 0x1B2U, &timer) || !timer ||
         !memory.Read32(actor + 0x210U, &model) || !model) return;
 
-    float stick[4], offset[3], target[3];
-    Fast::Vr::HeadState head;
-    if (!VrFirstPersonStick(stick) || Fast::Vr::GameCinema() || VrCutsceneCamera() ||
-        !Fast::Vr::LatestHead(&head)) return;
-    // A small acknowledgement below and beside the crosshair, in metres.
-    const float local[3] = {0.18F, -0.24F, -0.95F};
-    Fast::Vr::Rotate(head.Head.Orientation, local, offset);
-    for (int axis = 0; axis < 3; ++axis) offset[axis] += head.Head.Position[axis];
-    if (!VrTrackingPointToWorld(offset, target)) return;
+    float stick[4], target[3];
+    if (!VrFirstPersonStick(stick) || Fast::Vr::GameCinema() || VrCutsceneCamera()) return;
+    // Follow the same world-up offset as a trade item, independent of wrist roll.
+    // Never substitute a stale pose or the other controller if tracking drops.
+    Fast::Vr::HandSample hand;
+    if (!Fast::Vr::LatestHand(Fast::Vr::DominantHand(), &hand) || !hand.Valid ||
+        !VrTrackingPointToWorld(hand.Grip.Position, target)) return;
+    target[1] += kAboveHandMetres * std::max(1.0F, Fast::Vr::UnitsPerMetre());
 
     float m[12];
     for (uint32_t i = 0; i < 12; ++i) {

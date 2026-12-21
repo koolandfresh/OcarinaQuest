@@ -41,8 +41,15 @@ std::filesystem::path GameSessionLockPath(const std::filesystem::path &executabl
 #endif
     const auto activation = state / ".forge-activation";
     std::error_code error;
-    if (!std::filesystem::is_directory(activation, error)) return {};
-    return activation / "game-session.lock";
+    if (std::filesystem::is_directory(activation, error)) return activation / "game-session.lock";
+#if defined(_WIN32)
+    // Cartridge installs have a receipt instead of a Forge activation.
+    // The lock belongs to this install, never to a shared system folder.
+    if (std::filesystem::is_regular_file(executableDirectory / "OcarinaQuest.install.json", error) &&
+        std::filesystem::is_directory(state, error))
+        return state / "game-session.lock";
+#endif
+    return {};
 }
 
 std::filesystem::path PendingUpdateJournal(const std::filesystem::path &executableDirectory,

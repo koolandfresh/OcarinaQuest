@@ -1493,7 +1493,28 @@ void GfxRenderingAPIVulkan::CreateSwapchainResources() {
         uint32_t mirrorImages = support.Capabilities.minImageCount + 1U;
         if (support.Capabilities.maxImageCount > 0U)
             mirrorImages = std::min(mirrorImages, support.Capabilities.maxImageCount);
-        if (!VrVulkan::MirrorCreate(mPhysicalDevice, mDevice, mSurface, surfaceFormat, presentMode, extent,
+        auto mirrorFormat = surfaceFormat;
+#if defined(_WIN32)
+        if (mVrDirect) {
+            // The XR image is sRGB even though the render view is UNORM.
+            // Blitting reads the image format, decoding the source to linear.
+            // Encode it again for the desktop. An ordinary UNORM canvas
+            // already copies encoded bytes and must keep its UNORM target.
+            for (const auto& candidate : support.Formats) {
+                if (candidate.colorSpace != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR ||
+                    (candidate.format != VK_FORMAT_B8G8R8A8_SRGB && candidate.format != VK_FORMAT_R8G8B8A8_SRGB))
+                    continue;
+                VkFormatProperties properties{};
+                vkGetPhysicalDeviceFormatProperties(mPhysicalDevice, candidate.format, &properties);
+                if ((properties.optimalTilingFeatures & VK_FORMAT_FEATURE_BLIT_DST_BIT) != 0) {
+                    mirrorFormat = candidate;
+                    break;
+                }
+            }
+            SPDLOG_WARN("VR desktop mirror: direct sRGB eye to Vulkan format {}", static_cast<int>(mirrorFormat.format));
+        }
+#endif
+        if (!VrVulkan::MirrorCreate(mPhysicalDevice, mDevice, mSurface, mirrorFormat, presentMode, extent,
                                     mirrorImages, mGraphicsQueueFamily, transform))
             SPDLOG_WARN("VR: no window mirror; the game is still drawn for the headset");
         SPDLOG_WARN("VR eye canvas {}x{} ({} eye{}), window mirror {}x{}{}", canvas.width, canvas.height,

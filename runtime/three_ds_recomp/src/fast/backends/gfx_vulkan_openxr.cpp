@@ -134,6 +134,9 @@ float RecommendedResolutionScale() {
 
 Settings DefaultSettings() {
     Settings d;
+#if defined(_WIN32)
+    d.Grass = false;
+#endif
     const Headset headset = DetectedHeadset();
     if (headset == Headset::Pc) return d;
     const bool fast = Headset120(headset);
@@ -367,7 +370,7 @@ constexpr const char* kSmoothnessSettingsText =
     "# resolution_scale (above) for more speed.\n"
     "vr_ambient_occlusion = 0\n"
     "vr_reflections = 0\n"
-#if defined(__ANDROID__)
+#if defined(__ANDROID__) || defined(_WIN32)
     "vr_grass = 0\n";
 #else
     "vr_grass = 1\n";
@@ -7716,12 +7719,14 @@ void HeadsetThread() {
                         QuatMul(facing, roll, turned);
                         const XrQuaternionf digits{turned[0], turned[1], turned[2], turned[3]};
                         const float unit = side / 64.0F;
-                        const float height = 11.1F * unit * Fast::Vr::AmmoAtlas::Cell / Fast::Vr::AmmoAtlas::InkHeight;
+                        // Match the pre-font-change 32px digit cell (42% of the
+                        // sight width) plus 10%. Both atlases use 25.8px of ink.
+                        const float height = side * 0.42F * 1.10F;
                         const float step = height * Fast::Vr::AmmoAtlas::Advance / Fast::Vr::AmmoAtlas::Cell;
                         for (size_t i = 0; i < number.size(); ++i) {
                             const float advance = step * static_cast<float>(i);
-                            const float local2[3] = {22.5F * unit + advance * std::cos(angle),
-                                                     4.7F * unit + advance * std::sin(angle), 0.0F};
+                            const float local2[3] = {31.0F * unit + advance * std::cos(angle),
+                                                     11.0F * unit + advance * std::sin(angle), 0.0F};
                             float moved[3];
                             Fast::Vr::Rotate(facing, local2, moved);
                             const float at[3] = {aim.Position[0] + moved[0], aim.Position[1] + moved[1], aim.Position[2] + moved[2]};

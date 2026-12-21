@@ -114,7 +114,7 @@ struct Hold {
 };
 
 Wheel gItems, gGear;
-Hold gGrip, gY;
+Hold gGrip, gGearHold;
 VrWheelState gPublic;
 bool gArmed = false;          // the grip let go since it last opened or grew the item wheel
 bool gWheelTap = false;       // a short squeeze with the bow out (VrTakeWheelTap)
@@ -599,21 +599,24 @@ void UpdateVrWheel(bool allowed, oot3d::recomp::a32::MemoryBus& memory) {
                          : std::min(0.1F, std::chrono::duration<float>(now - gLastUpdate).count());
     gLastUpdate = now;
     const int hand = Fast::Vr::DominantHand();
-    Fast::Vr::HandSample sample, left;
+    Fast::Vr::HandSample sample, gearSample;
     Fast::Vr::ControllerState controls;
     Fast::Vr::HeadState head;
     const bool haveControls = Fast::Vr::LatestControllers(&controls);
-    const bool y = haveControls && (controls.Buttons & Fast::Vr::kControllerY) != 0U;
+    const int gearHand = 1 - hand;
+    const bool gearDown = haveControls && (controls.Buttons & Fast::Vr::kControllerY) != 0U;
+    static int previousHand = hand;
+    const bool changedHands = std::exchange(previousHand, hand) != hand;
     const bool valid = allowed && haveControls && Fast::Vr::LatestHand(hand, &sample) && Fast::Vr::LatestHead(&head);
     // Majora's Mask VR's SelectorState::Update
-    if (!valid) {
+    if (!valid || changedHands) {
         CloseWheel(gItems);
         CloseWheel(gGear);
         gArmed = false;
         gGrip.Down = false;
-        // Y still held when the wheels can open again: nothing until let go
-        gY.Down = y;
-        gY.Ignore = y;
+        // Gear button still held when the wheels can open again: nothing until let go
+        gGearHold.Down = gearDown;
+        gGearHold.Ignore = gearDown;
         return;
     }
     const float grip = hand == Fast::Vr::kRightHand ? controls.RightGrip : controls.LeftGrip;
@@ -671,34 +674,34 @@ void UpdateVrWheel(bool allowed, oot3d::recomp::a32::MemoryBus& memory) {
     };
     const auto readGear = [&] { ReadGearWedges(ReadSave(memory)); };
 
-    // The gear wheel: Y held, at the left hand (not while the item wheel shows)
-    if (y && !gY.Down) {
-        gY.Down = true;
-        gY.Since = now;
+    // The gear wheel: Y held, tracked at the shield hand (not while the item wheel shows)
+    if (gearDown && !gGearHold.Down) {
+        gGearHold.Down = true;
+        gGearHold.Since = now;
     }
-    const double yFor = gY.Down ? std::chrono::duration<double>(now - gY.Since).count() : 0.0;
-    const bool leftTracked = Fast::Vr::LatestHand(Fast::Vr::kLeftHand, &left);
-    if (gY.Down && y && !gY.Ignore && !Shown(gItems) && leftTracked && Grow(gGear, yFor, left, head, readGear)) {
-        Fast::Vr::HapticPulse(Fast::Vr::kLeftHand, 0.3F);
+    const double gearFor = gGearHold.Down ? std::chrono::duration<double>(now - gGearHold.Since).count() : 0.0;
+    const bool gearTracked = Fast::Vr::LatestHand(gearHand, &gearSample);
+    if (gGearHold.Down && gearDown && !gGearHold.Ignore && !Shown(gItems) && gearTracked && Grow(gGear, gearFor, gearSample, head, readGear)) {
+        Fast::Vr::HapticPulse(gearHand, 0.3F);
         Trace("gear wheel open", static_cast<int>(gGear.Wedges.size()));
         ListWedges("gear wheel", gGear);
     }
     if (gGear.Open) {
         readGear();   // Kept current: what is worn, the area's rules
-        const int hover = leftTracked ? Track(gGear, left) : -1;
-        if (hover != gGear.Hover && hover >= 0) Fast::Vr::HapticPulse(Fast::Vr::kLeftHand, 0.15F);
+        const int hover = gearTracked ? Track(gGear, gearSample) : -1;
+        if (hover != gGear.Hover && hover >= 0) Fast::Vr::HapticPulse(gearHand, 0.15F);
         gGear.Hover = hover;
     }
-    if (!y && gY.Down) {   // Y let go
-        gY.Down = false;
+    if (!gearDown && gGearHold.Down) {   // gear button released
+        gGearHold.Down = false;
         if (gGear.Open) {
             PickGear(gGear.Hover);
-            Fast::Vr::HapticPulse(Fast::Vr::kLeftHand, 0.3F);
+            Fast::Vr::HapticPulse(gearHand, 0.3F);
             CloseWheel(gGear);
         }
-        gY.Ignore = false;
+        gGearHold.Ignore = false;
     }
-    if (!gY.Down) Shrink(gGear, dt);
+    if (!gGearHold.Down) Shrink(gGear, dt);
 
     // The item wheel: the dominant grip held (not while the gear wheel shows)
     if (grip < 0.25F && !gGrip.Down) gArmed = true;
@@ -777,7 +780,7 @@ void ApplyVrWheelPick(Oot3dNativeGame::NativeA32Process& process) {
     if (e.Action == Act::Navi) {
         // Her View button, pressed by oot3d_vr_input.cpp for a fifth of a second: the game's own call
         gNaviCallUntil = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
-        Fast::Vr::HapticPulse(Fast::Vr::kLeftHand, 0.2F);
+        Fast::Vr::HapticPulse(1 - Fast::Vr::DominantHand(), 0.2F);
         if (Tracing()) std::fprintf(stderr, "TRIAEVUM_VR gear wheel: Navi called\n");
         return;
     }

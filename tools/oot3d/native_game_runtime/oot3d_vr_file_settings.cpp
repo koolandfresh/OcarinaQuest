@@ -260,6 +260,10 @@ void PutInEffect(int file) {
         int changed = 0;
         std::string waiting;
         for (const auto &[key, value] : lines) {
+#if defined(_WIN32)
+            // These two settings belong to the PC, including when loading old Quest files.
+            if (key == "vr_grass" || key == "vr_reflections") continue;
+#endif
             if (key == kAudioVolumeKey || key == kAudioMuteKey || !Fast::Vr::IsSettingKey(key)) continue;
             const auto now = config.find(key);
             if (now != config.end() && now->second == value) continue;

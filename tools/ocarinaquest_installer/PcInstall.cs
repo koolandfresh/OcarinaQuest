@@ -103,8 +103,7 @@ static partial class PcInstall
     {
         var root=Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder));
         if(root==Path.GetPathRoot(root)) throw Invalid();
-        using var payload=typeof(PcInstall).Assembly.GetManifestResourceStream(Payload)
-            ?? throw new IOException("This build has no PC VR runtime.");
+        using var payload=OpenPayload(Payload);
         JsonObject profile;
         try{profile=(await Prepare(root,cancel)).Profile;}
         catch(Exception e) when(e is System.Text.Json.JsonException or InvalidOperationException or ArgumentException){

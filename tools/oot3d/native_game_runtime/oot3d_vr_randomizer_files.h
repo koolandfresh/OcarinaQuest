@@ -337,8 +337,12 @@ constexpr uint32_t RewardBit(uint16_t item) {
     return item == Logic::Item::Kokiri_Emerald ? 1U << 18 : item == Logic::Item::Goron_Ruby ? 1U << 19 : item == Logic::Item::Zora_Sapphire ? 1U << 20 : 0;
 }
 
-// Called before the EUR game selects the play scene. A fresh file alone has
-// the child house entrance and opening movie together. No edits to disk.
+// File select sees the vanilla placeholder until the first save after the randomized opening.
+constexpr bool FreshOpening(uint32_t entrance, uint32_t age, uint32_t movie) {
+    return entrance == 0xbb && age == 1 && movie == 0xfff1;
+}
+
+// Called before the EUR game selects the play scene. No edits to disk.
 template<class Bus>
 void ApplyOpening(Bus& bus) {
     Wallet.Begin(bus);
@@ -346,9 +350,8 @@ void ApplyOpening(Bus& bus) {
     uint32_t entrance, age, movie;
     uint8_t mq = 0;
     if (const auto* playing = Active(bus, mq)) Gates::OnLoad(bus, playing->Rules, playing->Seed, mq != 0);
-    if (!bus.Read32(save, &entrance) || entrance != 0xbb ||
-        !bus.Read32(save + 4, &age) || age != 1 ||
-        !bus.Read32(save + 8, &movie) || movie != 0xfff1) return;
+    if (!bus.Read32(save, &entrance) || !bus.Read32(save + 4, &age) ||
+        !bus.Read32(save + 8, &movie) || !FreshOpening(entrance, age, movie)) return;
     const auto* file = Active(bus, mq);
     if (!file) return;
     const auto rules = file->ForPlay(mq != 0);

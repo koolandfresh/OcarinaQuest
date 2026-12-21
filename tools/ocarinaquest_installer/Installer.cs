@@ -19,6 +19,16 @@ sealed partial class Installer : Window
     string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"OcarinaQuest","PCVR");
     Platform target=PcInstall.Available?Platform.PC:Platform.Quest;
     bool installing;
+    string installStep="";
+    TextBlock? buildStatus;
+    readonly System.Diagnostics.Stopwatch elapsed = new();
+
+    void ShowProgress()
+    {
+        if (buildStatus == null) return;
+        string phase = pending?.IsCancellationRequested == true ? "Cancelling..." : installStep;
+        buildStatus.Text = $"{phase}   {elapsed.Elapsed:hh\\:mm\\:ss}";
+    }
     string? installed;
     int step;
     Game? game;
@@ -131,7 +141,11 @@ sealed partial class Installer : Window
         Put(new Border{Background=Palette.Colour("#64808AA1"),BorderThickness=new Thickness(0,0,0,1),BorderBrush=Brushes.WhiteSmoke},43,458,794,2);
         if(busy){
             Put(ActionButton(Stone.Red,installing?"Cancel":"Stop check",()=>pending?.Cancel()),42,480,182,57);
-            Put(Text(installing?"Verifying and installing PC VR…":"Checking locally…",19,true),460,480,372,57);
+            if (installing) {
+                buildStatus=Text("",19,true,TextAlignment.Right);
+                Put(buildStatus,244,480,588,57);
+                ShowProgress();
+            } else Put(Text("Checking locally\u2026",19,true),460,480,372,57);
             return;
         }
         var back=ActionButton(step==0?Stone.Red:Stone.Blue,step==0?"Cancel":"Back",()=>{
@@ -243,11 +257,9 @@ sealed partial class Installer : Window
             _=>"Return to System check to review "+issues.Count+" outstanding checks."
         },19,true),46,266,788,48);
         bool pc=target.HasFlag(Platform.PC) && PcInstall.Available && game.Region=="European";
-        string info=pc?"PC VR will be installed in the folder shown under System check. Your saved games and settings will be kept."
+        string info=pc?"Setup compiles the game offline. Allow 10 to 20 minutes for the first build on a recent gaming PC. Your saves and settings will be kept."
             :"Compatibility check only. PC VR requires the European game. For Quest, use the standalone APK.";
-        string result=installed!=null && PcInstall.Managed(folder) && !PcInstall.HasCompiledTitle(folder)
-            ? "Installed with the slower CPU interpreter. Gameplay may run below full speed. For best performance, use a prepared PC game."
-            : "Installed. Start "+installed;
+        string result="Installed. Start "+installed;
         Put(Text(installed!=null?result:message!=""?message:info,18),60,314,760,70);
         if(!busy && installed==null){
             Put(ActionButton(Stone.Blue,"Save check results",Export,font:19),pc?166:314,393,252,48);
@@ -262,11 +274,27 @@ sealed partial class Installer : Window
             "\n\nClose the game before continuing. Updates replace program files and preserve your saves and settings.",Title,
             MessageBoxButton.OKCancel,MessageBoxImage.Question,MessageBoxResult.Cancel)!=MessageBoxResult.OK)return;
         installing=true;
+        elapsed.Restart();
+        var timer=new System.Windows.Threading.DispatcherTimer { Interval=TimeSpan.FromSeconds(1) };
+        timer.Tick+=(_,_)=>ShowProgress();
+        timer.Start();
+        installStep="Verifying the game...";
+        var progress = new Progress<string>(step => {
+            if (!installing || !busy) return;
+            installStep = step;
+            ShowProgress();
+        });
         try{
             await Check(async token=>{
-                installed=await Task.Run(()=>PcInstall.Import(game.Source,folder,token),token);
+                installed=await Task.Run(()=>PcInstall.Import(game.Source,folder,token,progress),token);
             });
-        }finally{installing=false;Draw();}
+        } finally {
+            timer.Stop();
+            elapsed.Stop();
+            buildStatus=null;
+            installing=false;
+            Draw();
+        }
     }
 
     void Export()
@@ -292,12 +320,12 @@ sealed partial class Installer : Window
         using var source=new CancellationTokenSource();
         pending=source;message="";Draw();
         try{await job(source.Token);}
-        catch(OperationCanceledException){message="Check cancelled. You can try again.";}
+        catch(OperationCanceledException){message=installing?"Installation cancelled. Your game is unchanged.":"Check cancelled. You can try again.";}
         catch(IOException e) when((e.HResult&0xffff) is 32 or 33){
             message="A file is in use. Close the game and any open game files, then try again.";
         }
         catch(IOException e) when((e.HResult&0xffff) is 39 or 112){
-            message="The drive is full. Free at least 2 GiB and try again.";
+            message="The drive is full. Free at least 5 GiB and try again.";
         }
         catch(IOException e){message=e.Message;}
         catch(Exception e) when(e is UnauthorizedAccessException or System.ComponentModel.Win32Exception or ArgumentException){
@@ -345,6 +373,10 @@ sealed partial class Installer : Window
     [STAThread]
     static int Main(string[] args)
     {
+        if(args is ["--check-payloads"]) {
+            try { PcInstall.CheckPayloads(); return 0; }
+            catch (Exception) { return 1; }
+        }
         var app=new Application();
         if(args is ["--check-ui",string folderName,string input])
             return RunChecks(app,folderName,input);

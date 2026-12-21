@@ -593,7 +593,8 @@ the OpenXR SDK loader from release 1.1.60. The shader decoder uses Zstandard
 
 The Windows installer includes the .NET 8 and Windows Desktop runtimes.
 Their licenses and the .NET third-party notices are copied from the resolved
-Windows runtime packs into `Notices/` at publish time. The accompanying
+Windows runtime packs into `Notices/` at publish time. The Windows unpacker
+uses Zstandard (see `LICENSES/zstd-BSD-3-Clause.txt`). The accompanying
 `Notices/oq-verify.txt` lists the verifier's locked Windows dependencies
 and their license texts. Both installers use Fira Sans Condensed
 (see `LICENSES/FiraSans-OFL.txt`).
