@@ -36,10 +36,12 @@ sealed partial class Installer : Window
     CancellationTokenSource? pending;
     string message="";
     bool busy=>pending!=null;
+    const string Release="1.0";
+    const string Project="github.com/koolandfresh/OcarinaQuest";
 
     public Installer()
     {
-        Title="OcarinaQuest Installer  ·  Preview";
+        Title="OcarinaQuest Installer  ·  v"+Release;
         Icon=BitmapFrame.Create(new Uri("pack://application:,,,/art/installer.ico"));
         WindowStartupLocation=WindowStartupLocation.CenterScreen;
         ResizeMode=ResizeMode.CanResize;
@@ -152,7 +154,19 @@ sealed partial class Installer : Window
             if(step==0)Close();else Navigate(step-1);
         });
         Put(back,42,480,165,57);
-        Put(Text(PcInstall.Available?"PC VR setup  ·  Quest checks":"Preview  ·  Checks only",16,true),230,480,336,57);
+        // The version and what this installer does, then who made it and where the project lives
+        var about=new StackPanel{VerticalAlignment=VerticalAlignment.Center};
+        about.Children.Add(Text("v"+Release+"  ·  "+(PcInstall.Available?"PC VR setup  ·  Quest checks":"Checks only"),15,true));
+        var credit=Text("By koolandfresh  –  ",12);
+        var link=new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run(Project)){
+            NavigateUri=new Uri("https://"+Project),Foreground=Palette.Ink};
+        link.RequestNavigate+=(_,e)=>{
+            try{System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(e.Uri.AbsoluteUri){UseShellExecute=true});}catch{}
+            e.Handled=true;
+        };
+        credit.Inlines.Add(link);
+        about.Children.Add(credit);
+        Put(about,212,480,374,57);
         var next=ActionButton(Stone.Green,step switch{0=>"Continue",1=>"Check system",2=>"Review",_=>"Finish"},
             ()=>{if(step==3)Close();else Navigate(step+1);},
             step==0 || step==1&&game!=null || step>=2&&findings!=null);
@@ -306,7 +320,7 @@ sealed partial class Installer : Window
             return;
         }
         try {
-            File.WriteAllLines(save.FileName,new[]{"OcarinaQuest Installer preview","Compatibility checks only. No installation performed.",
+            File.WriteAllLines(save.FileName,new[]{"OcarinaQuest Installer v"+Release,"Compatibility checks only. No installation performed.",
                 $"Platform — {Targets[(int)target-1]}",$"Game — {game!.Region} revision verified"}.Concat(
                     findings!.Select(f=>$"{f.Label} — {(f.Ok?"OK":"Check")} — {f.Detail}")));
         }catch(Exception e) when(e is IOException or UnauthorizedAccessException){

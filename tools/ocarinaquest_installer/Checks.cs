@@ -51,7 +51,7 @@ static class Checks
             5 => "The file could not be read. Check access to the file and try again.",
             7 => "Unable to write the game files. Check free space and folder permissions.",
             6 => "Choose a folder containing code.bin, exheader.bin and romfs.bin.",
-            _ => "The game check could not finish. Try again with a fresh copy of this preview."
+            _ => "The game check could not finish. Try again with a fresh copy of the installer."
         });
     }
 

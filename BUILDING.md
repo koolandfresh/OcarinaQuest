@@ -2,7 +2,7 @@
 
 Use a disposable Linux or WSL2 build environment with a clean checkout. Keep game
 inputs and signing credentials outside the repository. These commands describe
-the release candidate toolchains. The last integration builds reused populated
+the release toolchains. The last integration builds reused populated
 dependency caches.
 
 ## Quest 3
@@ -41,7 +41,7 @@ python3 inventory.py
 cd launcher
 python3 prepare_metadata.py "$OQ_GAME" "$OQ_METADATA"
 bash native.sh
-OQ_ONLINE=1 bash package.sh device
+OQ_ONLINE=1 bash package.sh seeded
 ```
 
 The metadata output directory must be new. The generator checks the three
@@ -64,15 +64,12 @@ Run `bash package.sh seeded`. Both importers
 use the same scene edits and fetch matching texture ranges from the
 player's verified RomFS.
 
-The minimal device variant omits the shader recordings and playthrough
-manifests. Without `OQ_VR_PACK` it also omits the town edits. Use the full
-build to test map and shader parity.
 Each release build uses a fresh staged Android project. The normal Android
 development flavor and old preview retain their own package names.
 
 ### Signing
 
-The output of either release command is unsigned. In a trusted environment,
+The output of the release command is unsigned. In a trusted environment,
 set `OQ_KEYSTORE` to the private keystore path, `OQ_KEY_ALIAS` to its alias
 and `OQ_CERT_SHA256` to the signing certificate fingerprint verified separately.
 Run the following from the launcher folder. The signer reads the keystore
@@ -80,7 +77,7 @@ password on standard input. Use a protected credential provider. Never put
 the password in a shell command, source file or log.
 
 ```bash
-bash sign_release.sh OcarinaQuest-device-unsigned.apk OcarinaQuest-Device.apk
+bash sign_release.sh OcarinaQuest-seeded-unsigned.apk OcarinaQuest-Quest.apk
 ```
 
 The signer checks the app identity, debugging flag, alignment, signer count,

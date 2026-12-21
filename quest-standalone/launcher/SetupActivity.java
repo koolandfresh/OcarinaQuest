@@ -92,6 +92,11 @@ public final class SetupActivity extends Activity {
             progress.setProgressTintList(android.content.res.ColorStateList.valueOf(0xffffd476));panel.addView(progress,-1,dp(16));
             buttons=new LinearLayout(this);buttons.setGravity(Gravity.CENTER);buttons.setPadding(0,dp(9),0,0);
             panel.addView(buttons,-1,-2);
+            // The version, who made it and where the project lives
+            String version="";
+            try{version=" v"+getPackageManager().getPackageInfo(getPackageName(),0).versionName;}catch(Exception ignored){}
+            TextView about=label("OcarinaQuest"+version+"\nBy koolandfresh  \u2013  github.com/koolandfresh/OcarinaQuest",13,false);
+            about.setTextColor(0xffc8d0ea);about.setPadding(0,dp(18),0,0);panel.addView(about);
             box.addView(panel,-1,-2);sc.addView(box);
             outer.addView(sc,new FrameLayout.LayoutParams(Math.min(dp(740),getResources().getDisplayMetrics().widthPixels),-1,Gravity.CENTER));
             setContentView(outer);

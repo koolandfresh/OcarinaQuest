@@ -37,7 +37,9 @@ if release:
     # The base project's developer identity must still have no release variant.
     change(gradle,'    beforeVariants(selector().withFlavor("title" to "dev").withBuildType("release")) { it.enable = false }','')
 change(gradle,'versionCode = 1\n',f'versionCode = {version}\n')
-name = '1.0-rc-'+variant if release else '1.0-standalone-preview'
+# The release carries the game's own version (oot3d_ocarinaquest_version.h); other builds keep a name that tells them apart.
+game_version = re.search(r'#define OCARINAQUEST_VERSION "([^"]+)"', (src/'tools/oot3d/native_game_runtime/oot3d_ocarinaquest_version.h').read_text()).group(1)
+name = game_version if variant == 'seeded' else ('1.0-rc-'+variant if release else '1.0-standalone-preview')
 change(gradle,'versionName = ocarinaQuestVersion',f'versionName = "{name}"')
 change(gradle,'    compileSdk = 35','    compileSdk = 35\n    androidResources { noCompress += "seed" }')
 dev=app/'src/dev'

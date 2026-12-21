@@ -1,6 +1,6 @@
-# OcarinaQuest Installer preview
+# OcarinaQuest Installer
 
-The x64 wizard imports a verified European cartridge, updates a previous cartridge installation or adds VR to an existing prepared game. See the [player guide](Preview.txt).
+The x64 wizard imports a verified European cartridge, updates a previous cartridge installation or adds VR to an existing prepared game. See the [player guide](README.txt).
 
 ## Prepare the offline Windows compiler and VR data
 

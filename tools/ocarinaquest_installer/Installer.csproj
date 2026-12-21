@@ -8,7 +8,7 @@
     <AssemblyName>OcarinaQuest Installer</AssemblyName>
     <ApplicationIcon>art/installer.ico</ApplicationIcon>
     <RootNamespace>OcarinaQuest</RootNamespace>
-    <Version>0.1.0-rc.137</Version>
+    <Version>1.0.0</Version>
     <DebugType>embedded</DebugType>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
@@ -32,7 +32,7 @@
   <ItemGroup>
     <EmbeddedResource Include="PcVrData.json" LogicalName="OcarinaQuest.PcVrData" />
     <Resource Include="art/stone.gz" />
-    <Content Include="Preview.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="README.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Resource Include="art/installer.ico" />
     <Resource Include="../oot3d/ui_menu/font/FiraSansCondensed-*.ttf" Link="Fonts/%(Filename)%(Extension)" />
     <Resource Include="../../ports/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png" Link="art/ocarina.png" />

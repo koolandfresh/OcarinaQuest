@@ -1,10 +1,11 @@
-OcarinaQuest Installer  /  Windows x64  /  Release candidate 137
+OcarinaQuest Installer  /  Windows x64  /  Version 1.0
+By koolandfresh  /  github.com/koolandfresh/OcarinaQuest
 
 The Windows x64 installer includes the .NET 8 Desktop Runtime.
 No separate .NET installation is required. Game compilation runs locally.
 
 Extract the entire download before opening OcarinaQuest Installer.exe.
-Keep oq-verify.exe and Notices beside it. This Windows preview is unsigned.
+Keep oq-verify.exe and Notices beside it. This Windows installer is unsigned.
 
 Install PC VR
 1. Select PC VR. Choose your decrypted European .3ds or .cci file.

@@ -1,20 +1,18 @@
 # OcarinaQuest Standalone for Quest 3
 
-Release candidates use `org.ocarinaquest.release`. They keep their own settings,
+The release uses `org.ocarinaquest.release`. It keeps its own settings,
 saves and cache. Older debug previews use `org.ocarinaquest.standalone`.
-Existing apps and their saves remain separate. Both release variants share the
-same identity and signing certificate. Install one variant at a time.
+Existing apps and their saves remain separate.
 
-- **Device (109)** generates a cache as you play. Initial encounters with new effects may stutter.
-- **Seeded (137)** has the shared VR scenes and recorded shader combinations,
-  and always prepares its shaders before play. It can upgrade 110
-  in place and keeps its renderer cache. Android normally blocks downgrades.
+The release build (version 1.0, build 137) has the shared VR scenes and recorded
+shader combinations, and always prepares its shaders before play. It can upgrade
+build 110 in place and keeps its renderer cache. Android normally blocks downgrades.
 
 ## Using the launcher
 
 1. Install the signed APK using a supported APK installation method. Keep at least 2 GiB free after installation for setup, plus room for caches and saves.
 2. Open **OcarinaQuest**. Choose **Choose file** for your own already-decrypted European .3ds or .cci, or **Choose folder** for the directory containing code.bin, exheader.bin and romfs.bin. The Android system picker needs access to the chosen file or folder. No game data download is provided.
-3. Wait for verification, then select **Play in VR**. The seeded build always prepares its shaders before play; there is no setting for it. The first start takes the longest.
+3. Wait for verification, then select **Play in VR**. The release build always prepares its shaders before play; there is no setting for it. The first start takes the longest.
 4. **Verify files** checks all three installed files and any bundled portable shader pack. **Replace** stages and verifies a fresh copy before switching the game directory. It leaves saves and settings in place. Uninstalling the standalone application can remove its local data.
 
 Only the catalogue code and filesystem hashes and two corresponding European header hashes in Cartridge.java are accepted. Other regions, modified game files and encrypted images are unsupported.
@@ -25,15 +23,15 @@ The launcher streams the selected input into an incoming directory, checks file 
 
 The APK includes a block boundary table for the supported revision. It contains offsets and lengths only. The actual instructions come from the player's verified copy at launch. The ARM64 module translates 162,766 blocks into 22,552,576 bytes of page-aligned memory on the tested Quest. It changes writable pages to executable and dispatches only to registered entries. System calls exit through the existing runtime ABI. Native helper callbacks can handle a call or return control to the original function. Memory faults, execution budgets and unsupported destinations return to the host.
 
-The device build uses a persistent local renderer cache. The seeded build uses
+The release build uses
 the portable pack, matching driver cache and recorded recipes in a separate
 cache directory. The renderer checks compatibility before loading driver data.
 
 ## Rebuilding
 
-See the [build guide](../../BUILDING.md). For the full candidate, set
+See the [build guide](../../BUILDING.md). For the release build, set
 `OQ_VR_PACK` to the Windows VR input ZIP and supply the Quest renderer
-recording in `quest-standalone/launcher/quest-cache.private/`. The candidate
+recording in `quest-standalone/launcher/quest-cache.private/`. The build
 checks the portable pack and four recipe lists against `PcVrData.json`.
 The launcher rebuilds edited geometry from the selected game's RomFS and
 checks each output against the same manifest before replacing a file.

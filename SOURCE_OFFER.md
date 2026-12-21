@@ -1,4 +1,4 @@
-# OcarinaQuest release candidate source
+# OcarinaQuest source
 
 Use the [build guide](BUILDING.md) for toolchains, build steps and private input requirements.
 
