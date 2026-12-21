@@ -20,7 +20,7 @@
 OcarinaQuest is an unofficial VR adaptation of *Ocarina of Time 3D*. 
 
 
-**You’ll need your own copy of the Nintendo 3DS game.** OcarinaQuest does not include the game or download it for you.
+**You’ll need your own copy of the Nintendo 3DS game.** OcarinaQuest does not include the game or download it for you. This repo contains no code from the game.
 
 ## What's in the game
 
