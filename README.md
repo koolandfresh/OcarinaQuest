@@ -115,7 +115,7 @@ On the file select screen, open **Options** and choose your **Sword hand**. The 
 | Select an item | Hold the sword-hand grip, move to an item on the wheel and release. Tap the grip to put it away. |
 | Change gear | Hold **Y**, point your shield hand at the gear you want and release **Y**. |
 | Play the Ocarina | Pull the shield-hand trigger near your mouth. Use either stick’s four directions and **A** for the five notes. |
-| Pause | Press **Menu**, then choose **How to play** for the full controls guide. |
+| Pause | Press **Menu**, then choose **How to play** for the full controls guide. On PC, the default for pause/menu is pressing both sticks in at once, due to conflicts with the menu button and Virtual Desktop (there is a toggle option regardless) |
 
 **If you play left-handed**, hold the left grip for the item wheel and the right grip for your shield. **Y** still opens the gear wheel.
 
