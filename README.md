@@ -24,7 +24,7 @@ OcarinaQuest is an unofficial VR adaptation of *Ocarina of Time 3D*.
 
 ## What's in the game
 
-- **Ocarina of Time in full VR.** A VR port that's designed carefully for the best possible experience.
+- **Ocarina of Time in full VR.** A VR port that's designed carefully for the best possible experience, using the updated 3DS version rather than the comparatively dated N64 original.
 
 - **120hz full speed** on the Quest 3 and PCVR
 
