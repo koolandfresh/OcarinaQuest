@@ -6,15 +6,15 @@ Existing apps and their saves remain separate. Both release variants share the
 same identity and signing certificate. Install one variant at a time.
 
 - **Device (109)** generates a cache as you play. Initial encounters with new effects may stutter.
-- **Seeded (137)** has the shared VR scenes, shader
-  preparation option and recorded shader combinations. It can upgrade 110
+- **Seeded (137)** has the shared VR scenes and recorded shader combinations,
+  and always prepares its shaders before play. It can upgrade 110
   in place and keeps its renderer cache. Android normally blocks downgrades.
 
 ## Using the launcher
 
 1. Install the signed APK using a supported APK installation method. Keep at least 2 GiB free after installation for setup, plus room for caches and saves.
 2. Open **OcarinaQuest**. Choose **Choose file** for your own already-decrypted European .3ds or .cci, or **Choose folder** for the directory containing code.bin, exheader.bin and romfs.bin. The Android system picker needs access to the chosen file or folder. No game data download is provided.
-3. Wait for verification, then select **Play in VR**. In the seeded build **Prepare shaders before play** is enabled by default. Keep it enabled to reduce first-use pauses. Unticking it allows a quicker start with possible stutter and disables the renderer’s recipe collection. The choice persists.
+3. Wait for verification, then select **Play in VR**. The seeded build always prepares its shaders before play; there is no setting for it. The first start takes the longest.
 4. **Verify files** checks all three installed files and any bundled portable shader pack. **Replace** stages and verifies a fresh copy before switching the game directory. It leaves saves and settings in place. Uninstalling the standalone application can remove its local data.
 
 Only the catalogue code and filesystem hashes and two corresponding European header hashes in Cartridge.java are accepted. Other regions, modified game files and encrypted images are unsupported.

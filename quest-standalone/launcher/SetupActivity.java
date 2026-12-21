@@ -22,7 +22,6 @@ public final class SetupActivity extends Activity {
     private TextView detail,heading;
     private ProgressBar progress;
     private LinearLayout buttons;
-    private CheckBox warm;
     private Typeface regular,bold;
     private final Bitmap[] stone=new Bitmap[7];
     private int dp(float v){return (int)(getResources().getDisplayMetrics().density*v+.5f);}
@@ -93,15 +92,6 @@ public final class SetupActivity extends Activity {
             progress.setProgressTintList(android.content.res.ColorStateList.valueOf(0xffffd476));panel.addView(progress,-1,dp(16));
             buttons=new LinearLayout(this);buttons.setGravity(Gravity.CENTER);buttons.setPadding(0,dp(9),0,0);
             panel.addView(buttons,-1,-2);
-            warm=new CheckBox(this);
-            warm.setText("Prepare shaders before play  •  Recommended for smoother play");
-            warm.setTypeface(regular);warm.setTextSize(15);warm.setTextColor(0xffffe6b6);
-            warm.setButtonTintList(android.content.res.ColorStateList.valueOf(0xffffd476));
-            warm.setChecked(getPreferences(MODE_PRIVATE).getBoolean("warm",true));
-            warm.setOnCheckedChangeListener((v,on)->getPreferences(MODE_PRIVATE).edit().putBoolean("warm",on).apply());
-            warm.setPadding(dp(5),0,0,0);warm.setVisibility(View.GONE);
-            LinearLayout.LayoutParams option=new LinearLayout.LayoutParams(-2,-2);
-            option.gravity=Gravity.CENTER_HORIZONTAL;option.topMargin=dp(10);panel.addView(warm,option);
             box.addView(panel,-1,-2);sc.addView(box);
             outer.addView(sc,new FrameLayout.LayoutParams(Math.min(dp(740),getResources().getDisplayMetrics().widthPixels),-1,Gravity.CENTER));
             setContentView(outer);
@@ -128,7 +118,6 @@ public final class SetupActivity extends Activity {
         installed=Standalone.ready(root);
         busy=false;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         progress.setVisibility(View.GONE);buttons.removeAllViews();
-        warm.setVisibility(installed && Standalone.SIZE>0?View.VISIBLE:View.GONE);
         heading.setText(installed?"Ready to play":"Set up your game");
         detail.setText(msg!=null?msg:installed?"European edition   •   Touch controllers\nGame saves and settings stay in this standalone app.":
             "Choose your own decrypted European .3ds or .cci file, or the folder containing code.bin, exheader.bin and romfs.bin.");
@@ -141,7 +130,6 @@ public final class SetupActivity extends Activity {
         }else select();
     }
     private void select(){
-        warm.setVisibility(View.GONE);
         heading.setText(installed?"Replace game files":"Set up your game");
         if(installed)detail.setText("Choose a fresh European copy. Your saves and settings will be kept.");
         action("Choose file",0,()->pick(FILE));action("Choose folder",4,()->pick(FOLDER));
@@ -181,7 +169,6 @@ public final class SetupActivity extends Activity {
     private void start(Uri u,int mode){
         if(busy)return;
         long began=android.os.SystemClock.elapsedRealtime();
-        warm.setVisibility(View.GONE);
         busy=true;cancelled=false;getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         buttons.removeAllViews();action("Cancel",1,()->cancelled=true);
         heading.setText(mode==0?"Checking game files":"Preparing your game");
@@ -226,7 +213,6 @@ public final class SetupActivity extends Activity {
     private void play(){
         if(busy)return;
         android.util.Log.i("QuestSetup","Play selected");
-        warm.setVisibility(View.GONE);
         busy=true;cancelled=false;buttons.removeAllViews();detail.setText("Starting VR…");
         new Thread(()->{
             try{
@@ -237,7 +223,8 @@ public final class SetupActivity extends Activity {
                 }finally{Standalone.release();}
                 runOnUiThread(()->{
                     Intent i=new Intent(this,TriAevumVrActivity.class);
-                    i.putExtra("warm",Standalone.SIZE>0 && warm.isChecked());
+                    // Not a choice: a build that carries its shader recordings always prepares them before play.
+                    i.putExtra("warm",Standalone.SIZE>0);
                     i.setAction(Intent.ACTION_MAIN);i.addCategory("com.oculus.intent.category.VR");
                     startActivity(i);finish();
                 });
