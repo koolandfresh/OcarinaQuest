@@ -149,6 +149,11 @@ Settings DefaultSettings() {
 
 namespace {
 std::atomic<float> gFakeHandSequenceFrom{-1.0F};   // tests: FakeHandSequenceFrom (-1: not yet)
+// While Start looks for the headset the last line logged is kept: the reason given to the player on a PC when
+// none is found (StartFailure).
+std::atomic<bool> gStartReasonKept{false};
+std::mutex gStartReasonMutex;
+std::string gStartReason;
 
 void Log(const char* format, ...) {
     char text[1024];
@@ -158,6 +163,10 @@ void Log(const char* format, ...) {
     va_end(args);
     std::fprintf(stderr, "TRIAEVUM_VR %s\n", text);
     SPDLOG_WARN("VR: {}", text);
+    if (gStartReasonKept.load(std::memory_order_relaxed)) {
+        std::scoped_lock lock(gStartReasonMutex);
+        gStartReason = text;
+    }
 }
 
 constexpr float kPi = 3.14159265358979F;
@@ -10186,9 +10195,20 @@ bool Start() {
         Log("fake headset: no OpenXR runtime; the camera follows a slowly turning head");
         return true;
     }
+    gStartReasonKept.store(true);
     s.Available = Fast::VrVulkan::StartRuntime();
+    gStartReasonKept.store(false);
+#if defined(_WIN32)
+    if (!s.Available) Log("no headset to play on: the game ends with a message (it is VR only)");
+#else
     if (!s.Available) Log("VR is off for this run; the game plays in the window");
+#endif
     return s.Available;
+}
+
+std::string StartFailure() {
+    std::scoped_lock lock(gStartReasonMutex);
+    return S().Available ? std::string() : gStartReason;
 }
 
 void RequestRecenter() {

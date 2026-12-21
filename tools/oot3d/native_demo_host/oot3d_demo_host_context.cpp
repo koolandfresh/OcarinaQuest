@@ -287,14 +287,24 @@ std::string FatalLogDirectoryForDemo() {
     }
 }
 
-void ShowFatalErrorForDemo(const std::string& title, const std::string& text) noexcept {
+namespace {
+void ShowEndingDialog(bool fault, const std::string& title, const std::string& text) noexcept {
 #if defined(__ANDROID__) || defined(__SWITCH__)
+    (void)fault;
     (void)title;
     (void)text;
 #else
     if (Ship::CrashHandler::DialogShown() || Ship::CrashHandler::DialogsSuppressed()) return;
+#ifdef _WIN32
+    // A notice is shown by the system's own message box: a close button in its title bar as well as OK.
+    const bool systemBox = !fault;
+#else
+    const bool systemBox = false;
+#endif
     // SDL shows a message box with or without SDL_Init.
-    if (SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, title.c_str(), text.c_str(), nullptr) == 0) return;
+    if (!systemBox && SDL_ShowSimpleMessageBox(fault ? SDL_MESSAGEBOX_ERROR : SDL_MESSAGEBOX_INFORMATION,
+                                               title.c_str(), text.c_str(), nullptr) == 0)
+        return;
 #ifdef _WIN32
     const auto wide = [](const std::string& utf8) {
         std::wstring result(static_cast<size_t>(MultiByteToWideChar(CP_UTF8, 0, utf8.c_str(), -1, nullptr, 0)), L'\0');
@@ -305,11 +315,23 @@ void ShowFatalErrorForDemo(const std::string& title, const std::string& text) no
         return result;
     };
     try {
-        MessageBoxW(nullptr, wide(text).c_str(), wide(title).c_str(), MB_OK | MB_ICONERROR | MB_SETFOREGROUND);
+        // A notice stays above other windows: the game's own window is gone by now, and the message is all
+        // the player gets to see of this start.
+        MessageBoxW(nullptr, wide(text).c_str(), wide(title).c_str(),
+                    MB_OK | (fault ? MB_ICONERROR : (MB_ICONINFORMATION | MB_TOPMOST)) | MB_SETFOREGROUND);
     } catch (...) {
     }
 #endif
 #endif
+}
+} // namespace
+
+void ShowFatalErrorForDemo(const std::string& title, const std::string& text) noexcept {
+    ShowEndingDialog(true, title, text);
+}
+
+void ShowStartNoticeForDemo(const std::string& title, const std::string& text) noexcept {
+    ShowEndingDialog(false, title, text);
 }
 
 Fast::Fast3dWindow& GetActiveFast3dWindowForDemo() {

@@ -29,6 +29,9 @@
 #include "triaevum_console.h"
 #include "triaevum_early_log.h"
 #include "triaevum_fatal_report.h"
+#if defined(_WIN32)
+#include "fast/vr/vr_head.h"
+#endif
 #include "triaevum_game_session_lock.h"
 #include "triaevum_product_info.h"
 #include "oot3d_native_a32_window.h"
@@ -515,6 +518,22 @@ int main(int argc, char** argv) {
 #else
         throw std::runtime_error(
             "native A32 window runtime is unavailable in this build");
+#endif
+#if defined(_WIN32)
+    } catch (const Fast::Vr::NoHeadset& ex) {
+        // Not a fault: the PC game is VR only and has no headset to play on. The player is told why and the
+        // game ends. Usually this happens while the launch arguments are read, before anything is opened.
+        // If instead the headset's graphics fail after the window exists, the launch marker is removed here:
+        // otherwise the next start would be treated as following a failed graphics start, which restarts the
+        // picture settings from their defaults.
+        std::cerr << "oot3d_native_game: no VR headset: " << ex.what() << std::endl;
+        ClearLaunchMarkerForDemo();
+        AbandonBackgroundWorkForDemo();
+        DestroyContextForDemo();
+        if (fatalDialog)
+            ShowStartNoticeForDemo(OcarinaQuest::NoHeadsetDialogTitle(ex.GraphicsFailed),
+                                   OcarinaQuest::NoHeadsetDialogText(ex.what(), ex.GraphicsFailed));
+        return 1;
 #endif
     } catch (const std::exception& ex) {
         std::cerr << "oot3d_native_game: " << ex.what() << '\n'

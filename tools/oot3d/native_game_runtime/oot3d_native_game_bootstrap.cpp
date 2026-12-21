@@ -494,6 +494,11 @@ bool ParseOot3dNativeGameArgs(int argc, char** argv, Oot3dNativeGameLaunch& laun
             launch.Host.Width = vrWidth;
             launch.Host.Height = vrHeight;
         }
+#if defined(_WIN32)
+        // The PC game is VR only: with no headset there is nothing to play with. The start ends here, before
+        // any window, settings file or log is opened, and the player is told why (Fast::Vr::NoHeadset).
+        if (!Fast::Vr::Available()) throw Fast::Vr::NoHeadset(Fast::Vr::StartFailure());
+#endif
     }
 
     if (launch.Host.ThroughputBenchmark) {

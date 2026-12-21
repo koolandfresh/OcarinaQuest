@@ -16,6 +16,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -483,8 +484,19 @@ void SetRequested(bool requested);
 bool Start();
 // A headset (or the fake one) is available.
 [[nodiscard]] bool Available();
+// Why Start found no headset: the runtime's last message, for the player. Empty when a headset was found.
+[[nodiscard]] std::string StartFailure();
+// A PC start with VR asked for and no headset to use. The PC game is VR only (it takes no keyboard, mouse or
+// gamepad input), so the start ends with a message to the player instead of going on in a window.
+struct NoHeadset : std::runtime_error {
+    // graphicsFailed: a headset was found and its graphics could not be set up (the message then says that,
+    // not that no headset was found).
+    explicit NoHeadset(const std::string& reason, bool graphicsFailed = false)
+        : std::runtime_error(reason), GraphicsFailed(graphicsFailed) {}
+    bool GraphicsFailed;
+};
 // VR was asked for and a headset (or the fake one) is there: the window and picture take the
-// eye's shape. Without a headset a --vr run plays in the window as usual.
+// eye's shape. Without a headset a --vr run ends with a message on the PC and plays in the window elsewhere.
 [[nodiscard]] inline bool Active() { return Requested() && Available(); }
 // The headset's session is running (fake: always, once started).
 [[nodiscard]] bool Running();

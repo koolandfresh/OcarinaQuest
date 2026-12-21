@@ -267,6 +267,12 @@ void GfxRenderingAPIVulkan::CreateInstance() {
     // VR mode: the OpenXR runtime creates the instance (adding what it needs).
     if (Vr::Requested())
         Vr::Start();
+#if defined(_WIN32)
+    // The PC game is VR only: with no headset there is nothing to play with, so the start ends here and the
+    // player is told why (Vr::NoHeadset).
+    if (Vr::Requested() && !Vr::Available())
+        throw Vr::NoHeadset(Vr::StartFailure());
+#endif
     if (VrVulkan::Enabled())
         CheckVk(VrVulkan::CreateInstance(&createInfo, &mInstance), "xrCreateVulkanInstanceKHR");
     else
@@ -840,6 +846,12 @@ void GfxRenderingAPIVulkan::CreateLogicalDevice() {
         CheckVk(vkCreateDevice(mPhysicalDevice, &createInfo, nullptr, &mDevice), "vkCreateDevice");
     if (vrQueue)
         VrVulkan::Bind(mInstance, mPhysicalDevice, mDevice, mGraphicsQueueFamily, vrQueueIndex);
+#if defined(_WIN32)
+    // The PC game is VR only: a headset that was found but cannot be given its graphics on this card ends the
+    // start as well, with a message that says so (Vr::NoHeadset).
+    if (Vr::Requested() && !Vr::Fake() && (!vrQueue || !Vr::Available()))
+        throw Vr::NoHeadset("the VR runtime could not set up the headset's graphics on this graphics card", true);
+#endif
     if (shadingRateEnabled) {
         Renderer3ds::PicaVrs::gCmdSetRate = reinterpret_cast<PFN_vkCmdSetFragmentShadingRateKHR>(
             vkGetDeviceProcAddr(mDevice, "vkCmdSetFragmentShadingRateKHR"));

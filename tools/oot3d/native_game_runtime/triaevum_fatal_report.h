@@ -32,4 +32,10 @@ inline constexpr std::string_view kFatalLinePrefix = "TRIAEVUM_FATAL ";
 
 inline constexpr const char* kFatalDialogTitle = "OcarinaQuest could not continue";
 
+// A PC start with no VR headset to play on. Not a fault, so it has its own title and a text that says why the
+// game closed and what to do (the reason is the VR runtime's last message and may be empty). graphicsFailed: a
+// headset was found and its graphics could not be set up; the title and text say that instead.
+[[nodiscard]] const char* NoHeadsetDialogTitle(bool graphicsFailed);
+[[nodiscard]] std::string NoHeadsetDialogText(std::string_view reason, bool graphicsFailed);
+
 } // namespace OcarinaQuest

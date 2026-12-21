@@ -25,5 +25,7 @@ std::string FatalLogDirectoryForDemo();
 // Shows the error that ends the runtime in a native dialog naming the log
 // folder, unless a crash handler already showed one (desktop only).
 void ShowFatalErrorForDemo(const std::string& title, const std::string& text) noexcept;
+// The same dialog for a start that ends without a fault (a PC with no VR headset): a notice, not an error.
+void ShowStartNoticeForDemo(const std::string& title, const std::string& text) noexcept;
 Fast::Fast3dWindow& GetActiveFast3dWindowForDemo();
 Fast::GfxRenderingAPI& GetActiveRenderingApiForDemo(Fast::Fast3dWindow& window);

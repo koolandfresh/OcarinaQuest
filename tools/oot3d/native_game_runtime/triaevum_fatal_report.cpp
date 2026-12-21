@@ -72,4 +72,28 @@ std::string FatalDialogText(std::string_view message, std::string_view logDirect
     return text;
 }
 
+const char* NoHeadsetDialogTitle(bool graphicsFailed) {
+    return graphicsFailed ? "OcarinaQuest could not start in VR" : "OcarinaQuest needs a VR headset";
+}
+
+std::string NoHeadsetDialogText(std::string_view reason, bool graphicsFailed) {
+    constexpr size_t kReasonLimit = 300;
+    std::string text = graphicsFailed
+        ? "OcarinaQuest found your VR headset but could not start its picture, so it has closed.\n\n"
+        : "OcarinaQuest could not find a VR headset, so it has closed.\n\n";
+    text += "This game is played in VR only. It cannot be played on the monitor, and it has no keyboard, mouse or "
+            "gamepad controls.\n\n";
+    text += graphicsFailed
+        ? "Restart your headset's PC connection (Virtual Desktop, Meta Quest Link or SteamVR), then open "
+          "OcarinaQuest again."
+        : "To play, turn on your headset and connect it to this PC with Virtual Desktop, Meta Quest Link or "
+          "SteamVR. When the headset shows the PC connection, open OcarinaQuest again.";
+    if (!reason.empty()) {
+        text += "\n\nDetails: ";
+        text += reason.substr(0, kReasonLimit);
+        if (reason.size() > kReasonLimit) text += "...";
+    }
+    return text;
+}
+
 } // namespace OcarinaQuest
