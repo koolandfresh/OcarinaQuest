@@ -121,7 +121,7 @@ On the file select screen, open **Options** and choose your **Sword hand**. The 
 
 ## Randomizer
 
-Select an empty save slot and choose **Randomizer (Beta)** on the **Choose Your Adventure** screen. Use **Settings** to customise starting age, items, entrances, enemies and exclusions. Enter a seed or select **Roll seed**.
+Select an empty save slot and choose **Randomizer** on the **Choose Your Adventure** screen. Use **Settings** to customise starting age, items, entrances, enemies and exclusions. Enter a seed or select **Roll seed**.
 
 To play the same adventure as a friend, send them your **share code**. It includes the seed and settings. Choose **Enter code** to load one, or **Settings Presets** to save your own rules for future runs. Use the same OcarinaQuest version and quest layout.
 
