@@ -143,6 +143,10 @@ Back up your saves before changing devices or removing an installation.
 
 If you report a problem, include the OcarinaQuest version, headset, area, quest mode and steps to reproduce it. For a randomizer issue, include your share code. Please keep game files and personal data out of reports.
 
+## AI Disclaimer
+
+AI was used in the development of this mod. If it had not been then it would not exist. 
+
 ## Source and credits
 
 See [Building OcarinaQuest](BUILDING.md) for the toolchains, inputs and build steps for both platforms.
