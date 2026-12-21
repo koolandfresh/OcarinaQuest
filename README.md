@@ -22,21 +22,11 @@ OcarinaQuest is an unofficial VR adaptation of *Ocarina of Time 3D*.
 
 **You’ll need your own copy of the Nintendo 3DS game.** OcarinaQuest does not include the game or download it for you. This repo contains no code from the game.
 
-## What's in the game
+## Features
 
 - **Ocarina of Time in full VR.** A VR port that's designed carefully for the best possible experience, using the updated 3DS version rather than the comparatively dated N64 original.
 
 - **120hz full speed** on the Quest 3 and PCVR
-
--  **3D binaural surround sound** 
-
-- **All weapons fully implemented into VR**, such as real bow and slingshot motions
-
-- **Motion based climbing** - you can manually climb vines and ladders using the VR controllers (or walk towards it and keep walking to climb with the analog stick)
-
-- **Brand new menus designed for VR** and two item selection wheels (one for gear, one for weapons, per age)
-
-- **VR Gestures**  Draw the sword and bow/slingshot (draw from behind your shoulders), change boots (touch your boots and press both triggers) and use the ocarina (raise the controller to near your mouth and press trigger) without using menus. 
 
 - **Fully explorable market/town** The town/market in both eras is now in full first person view, with adjustments made to finish incomplete buildings. The temple of time courtyard/market is now seamless. I've had to move some NPCs to the back alley and drawbridge area to reduce the hit on framerate. The Castle Courtyard stealth area is now also in first person.
 
@@ -53,6 +43,16 @@ OcarinaQuest is an unofficial VR adaptation of *Ocarina of Time 3D*.
 - **New areas...and new enemies!** There's a suspicious golden gauntlet boulder in Hyrule Field now, what could be under it?!
 
 - **Randomizer** Fully featured - everything included from the N64 one.
+
+-  **3D binaural surround sound** 
+
+- **All weapons fully implemented into VR**, such as real bow and slingshot motions
+
+- **Motion based climbing** - you can manually climb vines and ladders using the VR controllers (or walk towards it and keep walking to climb with the analog stick)
+
+- **Brand new menus designed for VR** and two item selection wheels (one for gear, one for weapons, per age)
+
+- **VR Gestures**  Draw the sword and bow/slingshot (draw from behind your shoulders), change boots (touch your boots and press both triggers) and use the ocarina (raise the controller to near your mouth and press trigger) without using menus. 
 
 ## Notes on VR implementation
 
