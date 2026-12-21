@@ -6,7 +6,7 @@
 
 <p align="center">
   <strong>The Legend of Zelda: Ocarina of Time 3D in first-person VR</strong><br>
-  Meta Quest 3 standalone &nbsp; · &nbsp; Windows PCVR via OpenXR
+  Meta Quest standalone &nbsp; · &nbsp; Windows PCVR via OpenXR
 </p>
 
 <p align="center">
@@ -19,8 +19,7 @@
 
 OcarinaQuest is an unofficial VR adaptation of *Ocarina of Time 3D*. 
 
-
-**You’ll need your own copy of the Nintendo 3DS game.** OcarinaQuest does not include the game or download it for you. This repo contains no code from the game.
+**You’ll need your own copy of the Nintendo 3DS game.** OcarinaQuest does not include the game or download it for you. This repo contains no code from the game. I've completed the game on my Quest 3 both in normal and Master Quest, with extensive testing on PCVR.
 
 ## Features
 
