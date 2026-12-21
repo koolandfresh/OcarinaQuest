@@ -6,12 +6,13 @@ Existing apps and their saves remain separate. Both release variants share the
 same identity and signing certificate. Install one variant at a time.
 
 - **Device (109)** generates a cache as you play. Initial encounters with new effects may stutter.
-- **Seeded (110)** is an internal comparison build with a partial playthrough snapshot.
-  It retains the preparation option. It can upgrade 109 in place. Android normally blocks downgrades.
+- **Seeded (137)** has the shared VR scenes, shader
+  preparation option and recorded shader combinations. It can upgrade 110
+  in place and keeps its renderer cache. Android normally blocks downgrades.
 
 ## Using the launcher
 
-1. Install the signed APK using a supported APK installation method. Keep at least 1.5 GiB free after installation for setup, plus room for caches and saves. The installer distributed here is a local development build.
+1. Install the signed APK using a supported APK installation method. Keep at least 2 GiB free after installation for setup, plus room for caches and saves.
 2. Open **OcarinaQuest**. Choose **Choose file** for your own already-decrypted European .3ds or .cci, or **Choose folder** for the directory containing code.bin, exheader.bin and romfs.bin. The Android system picker needs access to the chosen file or folder. No game data download is provided.
 3. Wait for verification, then select **Play in VR**. In the seeded build **Prepare shaders before play** is enabled by default. Keep it enabled to reduce first-use pauses. Unticking it allows a quicker start with possible stutter and disables the renderer’s recipe collection. The choice persists.
 4. **Verify files** checks all three installed files and any bundled portable shader pack. **Replace** stages and verifies a fresh copy before switching the game directory. It leaves saves and settings in place. Uninstalling the standalone application can remove its local data.
@@ -30,8 +31,20 @@ cache directory. The renderer checks compatibility before loading driver data.
 
 ## Rebuilding
 
-See the [build guide](../../BUILDING.md). Only seeded and preview packaging
-require the additional recordings described below. Keep the prepared corpus
+See the [build guide](../../BUILDING.md). For the full candidate, set
+`OQ_VR_PACK` to the Windows VR input ZIP and supply the Quest renderer
+recording in `quest-standalone/launcher/quest-cache.private/`. The candidate
+checks the portable pack and four recipe lists against `PcVrData.json`.
+The launcher rebuilds edited geometry from the selected game's RomFS and
+checks each output against the same manifest before replacing a file.
+
+For an offline test, compile `Cartridge.java`, `VrScenes.java` and
+`VrScenesTest.java` with `javac --release 8 -d <classes>`. Run
+`java -cp <classes> org.triaevum.android.VrScenesTest <apk> <cartridge> <private-test-directory>`.
+The test checks a clean import, reuse, malformed recipes, repair and save preservation.
+Its output directory contains extracted game data. Keep it outside Git.
+
+For legacy preview builds without the shared pack, keep the prepared corpus
 in `OcarinaQuest-inputs/forge/shader-corpus` beside the checkout and the Quest
 recording in `quest-standalone/launcher/quest-cache.private/`. Run `bash lighting.sh`
 to reconstruct the lighting supplement when its matching recording inputs

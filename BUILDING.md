@@ -3,7 +3,7 @@
 Use a disposable Linux or WSL2 build environment with a clean checkout. Keep game
 inputs and signing credentials outside the repository. These commands describe
 the release candidate toolchains. The last integration builds reused populated
-dependency caches. An empty-machine bootstrap still needs verification.
+dependency caches.
 
 ## Quest 3
 
@@ -55,9 +55,18 @@ its dependencies. With a populated FetchContent mirror, pass
 `-DTRIAEVUM_ANDROID_DEPENDENCY_SOURCE_CACHE=/root/triaevum-android-build/dep-cache`
 at configure time. This is the arrangement used for integration tests.
 
-For the internal partial-cache comparison only, follow the [seed input
-notes](quest-standalone/launcher/README.md) then use `bash package.sh seeded`.
-The device variant excludes both recording seeds and all playthrough manifests.
+For the full build, first generate the Windows VR data pack
+using the [offline installer instructions](tools/ocarinaquest_installer/README.md).
+Set `OQ_VR_PACK` to its absolute path in the build environment. Put the
+verified Quest renderer recording in the launcher workspace as
+described in the [seed input notes](quest-standalone/launcher/README.md).
+Run `bash package.sh seeded`. Both importers
+use the same scene edits and fetch matching texture ranges from the
+player's verified RomFS.
+
+The minimal device variant omits the shader recordings and playthrough
+manifests. Without `OQ_VR_PACK` it also omits the town edits. Use the full
+build to test map and shader parity.
 Each release build uses a fresh staged Android project. The normal Android
 development flavor and old preview retain their own package names.
 

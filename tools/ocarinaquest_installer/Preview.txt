@@ -1,4 +1,7 @@
-OcarinaQuest Installer  /  Windows x64  /  Preview 4
+OcarinaQuest Installer  /  Windows x64  /  Release candidate 137
+
+The Windows x64 installer includes the .NET 8 Desktop Runtime.
+No separate .NET installation is required. Game compilation runs locally.
 
 Extract the entire download before opening OcarinaQuest Installer.exe.
 Keep oq-verify.exe and Notices beside it. This Windows preview is unsigned.
@@ -7,22 +10,24 @@ Install PC VR
 1. Select PC VR. Choose your decrypted European .3ds or .cci file.
    You can also choose a folder containing code.bin, exheader.bin and romfs.bin.
 2. Review the OpenXR and storage checks. Use an empty folder with at least
-   2 GiB free. By default the game goes in %LOCALAPPDATA%\OcarinaQuest\PCVR.
+   5 GiB free. By default the game goes in %LOCALAPPDATA%\OcarinaQuest\PCVR.
 3. Select Install PC VR and confirm. Your original game file stays in place.
 4. Connect your headset and open OcarinaQuest-VR.exe in the game folder.
    Initial graphics preparation can take several minutes. You may see
    stutters as effects appear for the first time.
 
-PC performance
-The cartridge importer uses a slow CPU interpreter if no matching compiled
-module is available. This can make gameplay unplayable even on a fast GPU.
-For best performance choose an existing prepared PC game, or place your own
-matching European triaevum_title_aot.dll beside the installer before setup.
-The installer verifies the module and retains it on subsequent updates.
+Setup verifies your game and compiles a native Windows module on your PC.
+Everything needed for compilation runs offline. The first build can take
+10 to 20 minutes on a recent gaming PC. Slower PCs may take longer. The progress display
+shows the current step and file count. You can cancel during compilation.
+
+Setup also reconstructs the VR town scenes using your game's textures.
+It checks the resulting files before switching to the new installation.
 
 Update a cartridge installation
 Close the game. Use Choose folder to select the folder containing
 OcarinaQuest.install.json. Select Update PC VR. Keep the receipt in place.
+Setup reuses a verified local module when it matches this version.
 Your saves, settings and renderer cache stay in the data folder.
 If setup detects modified program files, use a separate empty folder.
 
@@ -34,7 +39,7 @@ Remove only these two added files to undo this option. This older setup
 does not support in-place updates.
 
 US files can be identified but cannot be installed. The Windows wizard
-can check a connected Quest. Use OcarinaQuest-Device.apk on the headset
+can check a connected Quest. Use OcarinaQuest-Quest.apk on the headset
 to install and select the game there.
 
 OcarinaQuest contributors / TriAevum contributors
