@@ -85,8 +85,8 @@ The standalone installer runs on the headset.
 
 1. Sideload `OcarinaQuest-Quest.apk` onto your Quest 3. Put your game file somewhere the headset’s file picker can access, such as **Downloads**.
 2. Open **OcarinaQuest**. Select **Choose file** for a cartridge image or **Choose folder** for the three extracted files.
-3. Wait for verification and setup to finish. Leave **Prepare shaders before play** enabled to reduce pauses when effects first appear.
-4. Select **Play in VR**.
+3. Wait for verification and setup to finish. 
+4. Select **Play in VR**. The game will compile shaders on first boot - this will take a few minutes on first launch but will only take seconds in subsequent launches.
 
 ## Windows PCVR
 
