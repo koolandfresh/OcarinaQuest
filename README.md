@@ -21,7 +21,9 @@ OcarinaQuest is an unofficial VR adaptation of *Ocarina of Time 3D*.
 
 **You’ll need your own copy of the Nintendo 3DS game.** OcarinaQuest does not include the game or download it for you. This repo contains no code from the game. I've completed the game on my Quest 3 both in normal and Master Quest, with extensive testing on PCVR.
 
-This has **not been tested on a Quest 2**, and I cannot say if it will work, due to it pushing the quest 3's hardware.
+This has **not been tested on a Quest 2**, and I cannot say if it will work, due to it pushing the quest 3's hardware. As far as I'm aware this is the first ever 3DS game converted/ported to VR.
+
+I heavily recommended using a usb c power bank while playing.
 
 ## Features
 
