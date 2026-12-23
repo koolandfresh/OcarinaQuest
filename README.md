@@ -57,6 +57,15 @@ I heavily recommended using a usb c power bank while playing.
 
 - **VR Gestures**  Draw the sword and bow/slingshot (draw from behind your shoulders), change boots (touch your boots and press both triggers) and use the ocarina (raise the controller to near your mouth and press trigger) without using menus. 
 
+## HD texture packs on PCVR
+
+From version 1.1, the Windows PCVR version can use your own HD texture pack. Put a pack in the Azahar (Citra) custom texture format in a folder named `Textures` next to `OcarinaQuest-VR.exe`, then turn it on or off under **Settings > Graphics > HD textures**. No texture pack is included. The screenshots below were taken on PCVR with a texture pack loaded.
+
+| | |
+|---|---|
+| ![Ganon's Tower with an HD texture pack](screenshots/hd-textures-ganons-tower.webp) | ![Hyrule Field with an HD texture pack and grass](screenshots/hd-textures-hyrule-field.webp) |
+| ![The Hookshot in a dungeon with an HD texture pack](screenshots/hd-textures-hookshot.webp) | ![Stalfos in a dungeon with an HD texture pack](screenshots/hd-textures-stalfos.webp) |
+
 ## Notes on VR implementation
 
 With regards to gameplay, the main issue I had was that many gameplay elements in Ocarina of Time simply do not translate as they are to VR. Therefore I've made the following changes:
