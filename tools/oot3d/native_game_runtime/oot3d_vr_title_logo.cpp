@@ -10,7 +10,7 @@
 namespace Oot3dNativeGame {
 namespace {
 
-// ---- the lettering: "V" and "R" as our own outlines ------------------------------------------------------------
+// ---- the lettering: "V" and "R" as outlines made here ----------------------------------------------------------
 // Design units: the capitals 1000 high (y down from their top), the pair 1860 wide. A heavy left stroke and a light
 // right one, flared serifs (a serif's underside curves into its stem), as the logo's other capitals are drawn.
 struct Point {

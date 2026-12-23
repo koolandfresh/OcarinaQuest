@@ -13,7 +13,7 @@
 #include <set>
 #include <string>
 #include <unordered_map>
-// What the things look like is the hand-over's own business. The test looks over its shoulder.
+// The test reads the hand-over's private members.
 #define private public
 #include "../oot3d_vr_randomizer_handover.h"
 #undef private

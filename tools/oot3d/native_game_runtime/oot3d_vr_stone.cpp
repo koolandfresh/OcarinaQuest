@@ -35,7 +35,7 @@ constexpr std::array<StoneLook, static_cast<size_t>(VrStone::Count)> kLooks{{
     {{186, 136, 90}, {245, 215, 170}, {110, 62, 26}, 10},     // amber: Options
     {{190, 185, 150}, {150, 140, 104}, {120, 108, 70}, 11},   // cream: the file's slab
     {{132, 131, 194}, {210, 212, 250}, {70, 70, 150}, 12},    // violet: the chosen file's slab
-    // the bosses' plaques (challenge00's, by eye)
+    // the bosses' plaques (matched to challenge00's)
     {{92, 70, 40}, {230, 190, 90}, {40, 110, 60}, 40},        // Gohma
     {{96, 118, 112}, {200, 230, 220}, {40, 150, 140}, 41},    // King Dodongo
     {{122, 84, 160}, {225, 200, 245}, {80, 40, 120}, 42},     // Barinade

@@ -1,4 +1,4 @@
-"""Build our installer materials from the game's procedural VR menu code.
+"""Build the installer's materials from the game's procedural VR menu code.
 Run in a VS x64 developer prompt (cl), or with a C++17 compiler on PATH.
 No ROM or third party UI graphics are used.
 """

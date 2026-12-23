@@ -34,7 +34,7 @@ struct Award {
 constexpr Award Entry(uint8_t id) { return {Effect::Row, id}; }
 
 // Every item which the full pool can place. An empty award means that the game has
-// nothing for it yet.
+// no item for it.
 constexpr Award AwardOf(uint16_t item) {
     namespace I = Logic::Item;
     // A pouch holds as many as its layout has. See Settle.

@@ -171,7 +171,7 @@ bool Oot3dPicaPresentationScheduler::Execute(
   mCompositionDrawScratch.reserve(sample.Draws.size());
   mOmittedDrawScratch.assign(sample.Draws.size(), false);
   // Single-pass stereo's per-eye recording (TRIAEVUM_VR_EYE_CULL): each draw's eye rectangles, from the view cull
-  // Mirrored views can collect occlusion checks, but keep every eye draw until the MQ projection is verified.
+  // In a mirrored world (Master Quest) every eye draw is kept, unless the cull mode is 2.
   const int cullMode = Fast::Vr::EyeCullMode();
   const bool eyeCull = cullMode != 0 && Fast::Vr::RenderEye() == Fast::Vr::kRenderBothEyes &&
                        (cullMode == 2 || !Fast::Vr::WorldMirrored());
@@ -705,7 +705,7 @@ bool Oot3dPicaPresentationScheduler::Execute(
                    pictureBounds[2], pictureBounds[5]);
   }
   // The list goes to eye_draws.txt in the working folder (TRIAEVUM_VR_EYE_DRAWS_FILE another file): line by line on
-  // stderr it held the render thread for seconds
+  // stderr it would hold the render thread for seconds
   if (listing) {
     static const char *const listFile = [] {
       const char *text = std::getenv("TRIAEVUM_VR_EYE_DRAWS_FILE");

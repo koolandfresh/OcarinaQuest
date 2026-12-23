@@ -169,10 +169,21 @@ struct AzaharTexturePackStatus {
     size_t IndexedMaterials = 0;
     size_t LoadedMaterials = 0;
     size_t FailedMaterials = 0;
+    // The size of the decoded pictures kept ready for the renderer (their count is LoadedTextures), and how
+    // many were let go to stay within the budget.
+    uint64_t DecodedBytes = 0;
+    size_t ReleasedTextures = 0;
     std::filesystem::path LoadDirectory;
     std::filesystem::path DumpDirectory;
     std::string LastError;
 };
+
+// The folder a pack loads from, given a folder the player put one in: the
+// shallowest folder at or beneath it that holds a pack.json (the pack's own
+// folder, however much of its archive was copied), else the folder itself when
+// a texture file lies anywhere beneath it (a pack without pack.json, read with
+// Azahar's legacy defaults). Empty: no texture file there.
+[[nodiscard]] std::filesystem::path FindAzaharTexturePackRoot(const std::filesystem::path& folder);
 
 // Azahar's modern custom-texture identity is CityHash64 over the untouched
 // native PICA upload bytes.
@@ -222,6 +233,19 @@ class AzaharTexturePackRuntime final {
     ResolveOrQueue(const AzaharTextureRequest& request);
     [[nodiscard]] AzaharTextureResolveResult
     PollQueued(uint64_t nativeHash) const;
+    // As PollQueued, for a texture resolved earlier: a picture let go since
+    // (SetDecodedPictureBudget) is queued again instead of reported missing.
+    [[nodiscard]] AzaharTextureResolveResult
+    PollOrQueue(uint64_t nativeHash);
+    // The decoded pictures are kept only until the renderer has its own copy
+    // on the GPU: at most `bytes` of them stay ready, the least recently asked
+    // for let go first, none asked for within `graceSeconds` (a picture whose
+    // upload waits for a later frame is asked for every frame). A picture let
+    // go is decoded again when it is next asked for.
+    void SetDecodedPictureBudget(uint64_t bytes, double graceSeconds);
+    // Lets go of the decoded pictures over the budget. The renderer calls it
+    // once a frame; loads and lookups trim as they go.
+    void TrimDecodedPictures();
     [[nodiscard]] AzaharMaterialResolveResult
     ResolveMaterialOrQueue(uint64_t nativeHash, uint64_t expectedGeneration);
     void ReportMaterialUploadFailure(uint64_t nativeHash, uint64_t generation, std::string error);

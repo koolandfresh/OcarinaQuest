@@ -1,6 +1,6 @@
 """Write the checks which are things in a room: pots, crates, rupees, beehives and more.
 
-    python make_objects.py path/to/ootr-parity-audit
+    python make_objects.py path/to/ootr-reference
 
 The folder needs LocationList.py from the v9.1 tag and rooms.json, the actor
 numbers of each room's own list: {"scene/master quest/room/setup": [id, ...]}. A

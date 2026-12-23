@@ -483,6 +483,9 @@ void GfxRenderingAPIVulkan::StartFrame() {
     }
     mFrameAzaharTextureGeneration =
         azaharTexturePacks.Generation();
+    // The pictures uploaded in earlier frames are on the GPU now: the pack
+    // lets go of the decoded ones over its budget.
+    azaharTexturePacks.TrimDecodedPictures();
     const auto materialRevision = azaharTexturePacks.MaterialRevision();
     if (mFrameMaterialRevision != materialRevision &&
         Extension::UsesPbrMaterials(graphicsSettings.Effects.SurfaceLighting)) {

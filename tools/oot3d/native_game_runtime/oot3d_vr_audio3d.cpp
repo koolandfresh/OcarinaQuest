@@ -140,7 +140,7 @@ bool Trace() {
 }
 
 // The WAV tap (TRIAEVUM_VR_AUDIO3D_WAV): the output as the player gets it, from either thread (one at a time:
-// the owner of the player)
+// whichever thread holds the audio player)
 struct WavTap {
     std::mutex Mutex;
     FILE *File = nullptr;
@@ -567,7 +567,7 @@ void WorkerMain() {
             e.Tail.store(tail + 1U, std::memory_order_release);
         }
         // Not asked again before the queue can have lost a few milliseconds: each question takes the audio device's
-        // lock, which SDL's own thread needs to take its next buffer (asked every millisecond, it missed some)
+        // lock, which SDL's own thread needs to take its next buffer (asked every millisecond, that thread misses some)
         ShortSleep(e.DeviceFrames != 0U ? 4 : 1);
     }
     e.Idle.store(true);
@@ -995,8 +995,7 @@ void DumpMemory(NativeA32Memory &memory, const char *path) {
 }
 
 // Tests: TRIAEVUM_VR_AUDIO3D_PROBE=1 - the table and the listener once a second while sounds are placed (every
-// 10 s otherwise); TRIAEVUM_VR_AUDIO3D_DUMP=<seconds> - the guest's memory once, to _DUMP_PATH (the structures
-// above were found in such a dump)
+// 10 s otherwise); TRIAEVUM_VR_AUDIO3D_DUMP=<seconds> - the guest's memory once, to _DUMP_PATH
 void Probe(NativeA32Memory &memory) {
     static const bool probe = EnvOn("TRIAEVUM_VR_AUDIO3D_PROBE", false);
     static const double dumpAt = EnvNumber("TRIAEVUM_VR_AUDIO3D_DUMP", -1.0);

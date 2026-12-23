@@ -36,7 +36,7 @@ enum class VrTestSizeKind : int {
 
 // The share set for a kind; `isDefault`: none set, so the kind's default (VrTestSizeDefault) is returned.
 float VrTestSize(VrTestSizeKind kind, bool* isDefault = nullptr);
-// A kind's default: the sizes chosen in play on the Developer page (a small rock 0.70, a big boulder 0.75, a bush 0.50,
+// A kind's default (a small rock 0.70, a big boulder 0.75, a bush 0.50,
 // a pot 0.45, a crate 0.50, a cucco 0.85, an explosive 0.85; Ruto 0 m ahead, 0.19 m clear, held at 0.10 of her height).
 float VrTestSizeDefault(VrTestSizeKind kind);
 // Sets a kind's value (a size clamped to 0.2 .. 1.0, Ruto's to their own ranges) at once and saves the file; `toDefault` clears it. False: not saved.

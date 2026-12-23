@@ -1,4 +1,4 @@
-OcarinaQuest Installer  /  Windows x64  /  Version 1.0
+OcarinaQuest Installer  /  Windows x64  /  Version 1.1
 By koolandfresh  /  github.com/koolandfresh/OcarinaQuest
 
 The Windows x64 installer includes the .NET 8 Desktop Runtime.
@@ -38,6 +38,15 @@ Keep that folder as the destination. Setup adds OcarinaQuest-VR.exe and
 data/OcarinaQuest-VR.launch.json. It shares the base saves and settings.
 Remove only these two added files to undo this option. This older setup
 does not support in-place updates.
+
+HD texture packs
+OcarinaQuest can use your own texture pack in the Azahar (Citra) custom
+texture format. No pack is included. After installing, create a folder
+named Textures beside OcarinaQuest-VR.exe and copy the pack into it.
+You can copy the whole unpacked pack or only its texture folder.
+The game looks for the pack when it starts. Settings > Graphics >
+HD textures turns it on and off. A 4K pack uses more video memory than
+a 1080p pack. Updating leaves the Textures folder in place.
 
 US files can be identified but cannot be installed. The Windows wizard
 can check a connected Quest. Use OcarinaQuest-Quest.apk on the headset

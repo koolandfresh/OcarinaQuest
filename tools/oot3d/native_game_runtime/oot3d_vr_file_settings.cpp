@@ -191,7 +191,7 @@ void WriteRecord() {
     (void)WriteText(RecordPath(), text);
 }
 
-// The audio lines of a set: the owner's now, else the file's own, else none
+// The audio lines of a set: the audio settings' own now, else the file's own, else none
 std::string AudioLines(int file, bool fromOwner) {
     int volume = -1;
     bool muted = false;
@@ -209,7 +209,7 @@ std::string AudioLines(int file, bool fromOwner) {
            kAudioMuteKey + " = " + (muted ? "1" : "0") + "\n";
 }
 
-// A file's set made from vr.cfg as it is now (the settings in effect) and the audio owner's values
+// A file's set made from vr.cfg as it is now (the settings in effect) and the audio settings' own values
 void CopyInEffect(int file, const char *why) {
     if (!ValidFile(file)) return;
     (void)Fast::Vr::SavedSettings();   // vr.cfg read (and written, the first time) before it is copied
@@ -261,8 +261,8 @@ void PutInEffect(int file) {
         std::string waiting;
         for (const auto &[key, value] : lines) {
 #if defined(_WIN32)
-            // These two settings belong to the PC, including when loading old Quest files.
-            if (key == "vr_grass" || key == "vr_reflections") continue;
+            // These settings belong to the PC, including when loading old Quest files.
+            if (key == "vr_grass" || key == "vr_reflections" || key == "hd_textures") continue;
 #endif
             if (key == kAudioVolumeKey || key == kAudioMuteKey || !Fast::Vr::IsSettingKey(key)) continue;
             const auto now = config.find(key);
@@ -271,7 +271,7 @@ void PutInEffect(int file) {
             ++changed;
             if (Fast::Vr::SettingAppliesAtStart(key)) waiting += (waiting.empty() ? "" : ", ") + key;
         }
-        // The audio owner's two
+        // The audio settings' own two
         const auto v = lines.find(kAudioVolumeKey), m = lines.find(kAudioMuteKey);
         int volume = -1;
         bool muted = false;

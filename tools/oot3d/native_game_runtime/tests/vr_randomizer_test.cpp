@@ -260,8 +260,8 @@ static void TestFiles() {
             assert(bus.exits[0] == from.Route.Out);
             assert(bus.exits[1] == (to.Scene == 52 ? from.Route.Out : 0xffff));
         }
-        // OQ7 PC traces from four fresh adult starts. Keep independent expected
-        // exit IDs so a matching error in the planner and patcher cannot pass.
+        // Exit IDs of four fresh adult starts (format OQ7), kept independent
+        // so that a matching error in the planner and patcher cannot pass.
         struct RouteTrace {
             uint32_t seed;
             uint16_t outside, index, entrance, inside, originalReturn, spawn;
@@ -1050,7 +1050,7 @@ int main() {
         Rewards r{};
         assert(!Generate(w, 0, r) && !Generate(w, MaxSeed + 1, r));
         for (unsigned i = 0; i < w.Size(); ++i) r[i] = w[i].Item();
-        assert(!Reachable(w, r)); // Unshuffled sling is behind our stricter tree gate.
+        assert(!Reachable(w, r)); // Unshuffled sling is behind the stricter tree gate.
         for (unsigned seed = 1; seed <= MaxSeed; ++seed) {
             assert(Generate(w, seed, r) && Reachable(w, r));
             if (seed > 1000) continue;

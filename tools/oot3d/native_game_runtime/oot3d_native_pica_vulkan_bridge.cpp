@@ -263,7 +263,7 @@ bool MirroredHandDraw(const Oot3dPicaVulkanDrawPlan& plan) {
 // screen spans the whole view, the circle a huge tall oval.
 // Here the eyes have ONE disc instead, fixed to the head: kVrLensDiscRadius at kVrLensDiscDistance straight ahead,
 // seen by each eye from where it is, so both eyes see the same disc in space. The game's mask draw writes its depth
-// over our own shape (outside the disc when the room's lens shows its actors, inside it when it hides them), its
+// over the disc's own shape (outside the disc when the room's lens shows its actors, inside it when it hides them), its
 // colour not written; its actors are drawn as the game draws them, so they are kept to the disc, or out of it, as
 // on the 3DS; the game's haze draw lays its colour over the eye outside the disc. Draws whose mesh or projection is
 // not the game's are drawn as the game draws them. TRIAEVUM_VR_LENS=0 (tests): the game's own drawing.
@@ -547,7 +547,7 @@ void BalanceVrVertexLights(const Oot3dPicaVulkanDrawPlan& plan, const Oot3dPicaV
         lift = std::max(lift, peak * gain);
     }
     if (!(lift > 0.0F)) return;
-    // Only trade ambient for light we actually added. The reduction peaks at
+    // Only trade ambient for light actually added. The reduction peaks at
     // 6% in the midtones and vanishes at both black and full intensity.
     const uint32_t first = layout->LightDirectionUniforms[0];
     if (rows[first][3] == enabled) scale(first + 2U, 1.0F - lift);
@@ -885,7 +885,7 @@ bool WithOot3dPicaVulkanDrawView(
     auto fragmentUniforms = fragmentState
         ? PackFragmentUniforms(fragmentUniformState, viewport)
         : std::array<uint8_t, Fast::Extension::kPicaPackedFragmentUniformSize>{};
-    // The lens's mask writes depth over all of our shape: its alpha test kept from discarding any of it
+    // The lens's mask writes depth over all of the disc's shape: its alpha test kept from discarding any of it
     std::optional<int32_t> lensAlphaReference;
     if (lensDrawn && lens.Role != Oot3dPicaLensRole::Haze) {
         lensAlphaReference = AlphaReferenceKeepingAll(DecodeOot3dPicaAlphaTest(fragmentUniformState.FragmentControl[1]).Compare);
@@ -1165,14 +1165,14 @@ bool WithOot3dPicaVulkanDrawView(
     draw.Stencil.Pass =
         SameValueEnum<Oot3d::Renderer::PicaStencilAction>(stencil.Pass);
     if (lensDrawn) {
-        // Either way round (our winding is not the game's mesh's)
+        // Either way round (the disc's winding is not the game's mesh's)
         draw.CullMode = Oot3d::Renderer::NativeCullMode::KeepAll;
         if (lens.Role == Oot3dPicaLensRole::Haze) {
             // Over whatever the eye shows outside the disc
             draw.DepthTestEnabled = false;
             draw.DepthWriteEnabled = false;
         } else {
-            // The game's mask depth over all of our shape, no colour
+            // The game's mask depth over all of the disc's shape, no colour
             draw.ColorWriteMask = 0U;
             draw.Blend.Enabled = false;
             draw.DepthTestEnabled = true;

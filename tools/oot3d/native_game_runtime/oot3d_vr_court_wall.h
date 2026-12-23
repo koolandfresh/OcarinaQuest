@@ -1,7 +1,7 @@
 #pragma once
 
 // VR: the Temple of Time courtyard's walls in the joined Market (scenes 32, 33, 34, the Market's frame) as occluders.
-// Built in Blender to hide the Market square and its people from the courtyard until Link is round the corner at the
+// They hide the Market square and its people from the courtyard until Link is round the corner at the
 // top of the steps (the steps run west from the courtyard at z -630..-450, between the pillar at the west wall's end
 // and the long building): the courtyard's west wall, the pillar, the long building's north front and the courtyard's
 // south wall. Each rectangle lies inside a solid face towards the courtyard, with a margin; oot3d_vr_town.cpp checks

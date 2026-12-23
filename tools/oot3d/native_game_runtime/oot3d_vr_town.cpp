@@ -691,7 +691,7 @@ void AddAlley(std::vector<TownPiece> &list, const AlleyVersion &alley) {
     // low wall there, z 364..547, roofed with it), its east side x -320 up to the block (z 361)
     // The alley is a U bend from the Market square and back, so each arm's mouth stays open - no
     // paving on, no front across it or down its sides: the Market itself is drawn past it, TownLinks.
-    // kClosedEnds keeps what closed them, unused.
+    // kClosedEnds (off) closes them instead.
     constexpr bool kClosedEnds = false;
     if (kClosedEnds) {
         AddFloorTiles(paving.Triangles, -640.0F, -320.0F, -30.0F, 200.0F, 0.0F, 160.0F, 85.7F, 120U);
@@ -1474,7 +1474,7 @@ const std::vector<TownPiece> &TownPieces() {
             AddPrecinctBedSide(list, 35, 0xC156010DD197645BULL, 1284U);
             AddPrecinctBedSide(list, 36, 0xC156010DD197645BULL, 1284U);
             AddPrecinctBedSide(list, 37, 0x2A7E33C79741ABDAULL, 1182U);
-            // The road's north side, the Mask Shop to the steps, is not built: AddNorthRoadWall is kept, unused
+            // The road's north side, the Mask Shop to the steps, is left open (AddNorthRoadWall is not called)
             for (const auto &[texture, count] : std::initializer_list<std::pair<uint64_t, uint32_t>>{
                      {0xA1E0704F1E9772A8ULL, 258U}, {0xE42A7C2920066C74ULL, 3864U}, {0xCC258D386555C66DULL, 627U},
                      {0x1F538A9700B67957ULL, 540U}, {0x4C07E370866ED589ULL, 324U}, {0xABDC96A7600E1367ULL, 162U},
@@ -1849,8 +1849,8 @@ void AddTownPieces(Oot3dPicaVulkanDrawPlan &plan, int scene, bool ownBoxesOnly =
                 low[0] = std::min(low[0], added[k].Position[0]), high[0] = std::max(high[0], added[k].Position[0]);
                 low[1] = std::min(low[1], added[k].Position[2]), high[1] = std::max(high[1], added[k].Position[2]);
             }
-            // The edited child garden extends west to x -896. The old return
-            // at -489 would now end in mid-air through the house's planter.
+            // The edited child garden extends west to x -896: a return
+            // at -489 would end in mid-air through the house's planter.
             if ((scene == 27 || scene == 28) && texture == 0xC0FC00E170479C5CULL &&
                 low[0] == -489.0F && high[0] == -489.0F && low[1] >= 2155.0F && high[1] <= 2258.0F)
                 continue;
@@ -2015,7 +2015,7 @@ struct TownBackdrop {
     std::array<float, 4> ShapeNearBox{};
     std::array<float, 3> ShapeTint{1.0F, 1.0F, 1.0F};
     // (ShapeKeep boxes from this one on: only the scene's plain meshes - far off its fences and overlays, on another
-    // program's draw, showed their cut-out parts as grey sheets)
+    // program's draw, would show their cut-out parts as grey sheets)
     size_t ShapeKeepPlainFrom = SIZE_MAX;
 };
 
@@ -2061,10 +2061,9 @@ const std::vector<TownBackdrop> &TownBackdrops() {
         // Hyrule Field past the drawbridge (scene 81 at noon, arrived from here: entrance 0x01FD), the
         // field seen from where Link arrives there: the child on the bridge (1, 39.7, 740), 338 short of
         // its end (here z 3322: the field's z + 2244; its chains painted out of the picture - this
-        // bridge has its own), the adult past it (-6, 57.5, 1225). Its hills are thousands away: the
-        // wall 1500 on.
+        // bridge has its own), the adult past it (-6, 57.5, 1225). Its hills are thousands away.
         const float south = 0.0F;
-        // 4000 on, not 1500: a flat picture seen from beside where it was taken looks bent; further off,
+        // The wall 4000 on: a flat picture seen from beside where it was taken looks bent; further off,
         // the same picture moves less as the head does
         list.push_back({27, kChildFloor, kFloorCount, "field_child", {1.0F, 39.7F, 2984.0F}, south,
                         -kPictureSide, kPictureSide, -kPictureDown, kPictureUp, 4000.0F, noon});
@@ -2073,7 +2072,7 @@ const std::vector<TownBackdrop> &TownBackdrops() {
         // its ground - in front from z 3150, beside this scene's moat and walls (x -880..1100) from the wall's face on)
         // (sides: past this scene's own walls, x -880..1100, from the wall's face; between its walls from just in front
         // of them, out from its own moat water's draw, x0 to x1 - its moat has no floor or water past that, and the sky
-        // showed through)
+        // would show through)
         const auto nearGate = [&](float tint0, float tint1, float tint2, float x0, float x1) {
             list.back().ShapeKeep = {{-6000.0F, 6000.0F, 3150.0F, 6500.0F},
                                      {-6000.0F, -880.0F, 2900.0F, 3150.0F},
@@ -2503,7 +2502,7 @@ uint64_t AddTownBackdrops(const Oot3dPicaVulkanDrawPlan &plan, int scene, std::v
             }
             vertices[first].Position[1] -= drop, vertices[first + 1U].Position[1] -= drop;   // (the two lower corners)
             // (a piece any corner of which was put behind the scene's meshes: all four as far off as the furthest - one
-            // flat across the meshes' edge stood half in front of them, a row of grey teeth along the ground)
+            // flat across the meshes' edge would stand half in front of them, a row of grey teeth along the ground)
             if (shape != nullptr && !backdrop.ShapeKeep.empty()) {
                 float furthest = 0.0F, distance[4];
                 bool moved = false;
@@ -2595,8 +2594,8 @@ uint64_t AddTownBackdrops(const Oot3dPicaVulkanDrawPlan &plan, int scene, std::v
                 spanTop = spanBottom = -1.0F;
                 a = b;
             }
-            // (its bottom edge hung down as a bank: the picture's nearest ground is a little ahead of where it was
-            // taken, and past the ruined town's moat the sky showed under it, between the water and that ground)
+            // (its bottom edge hangs down as a bank: the picture's nearest ground is a little ahead of where it was
+            // taken, and past the ruined town's moat the sky would show under it, between the water and that ground)
             if (!cut && v1 >= 0.999F) quad(u0, u1, 1.0F, 1.0F, tu0, tu1, kShapeBank);
         };
         if (builtAt == builtBackdrops.end()) {
@@ -3501,8 +3500,8 @@ struct TownLink {
     size_t KeepPlainFrom = SIZE_MAX; // its Keep boxes from this one on take only plain meshes (solid: no alpha test, no blend)
 };
 
-// Tests: TRIAEVUM_VR_TOWN_DRAFT=<file> - a draft of new town pieces, for review before they are made
-// for good: a line each, in the Market's frame (the Entrance's too; the Temple's front is that less
+// Tests: TRIAEVUM_VR_TOWN_DRAFT=<file> - a layout of town pieces read from a file in place of the
+// built-in one: a line each, in the Market's frame (the Entrance's too; the Temple's front is that less
 // 520.1, 0, -130.5), for the day's scenes - the night's and the ruined town's take the same:
 //   house <scene> <x0> <x1> <z0> <z1> <turn> <x> <z>   a scene's own building (its box) copied whole,
 //                                                       turned (quarters, as TownLink) and centred there
@@ -3514,7 +3513,7 @@ struct TownLink {
 // road's single facades replaced by them, the town wall behind, the Temple area's long building shown
 // from the Market and carried to the pot shop. Every street is closed by houses, and the market is seen
 // from the Temple.
-// TRIAEVUM_VR_TOWN_DRAFT=<file> reads another layout instead (for review); TRIAEVUM_VR_TOWN_FILLED=0 none.
+// TRIAEVUM_VR_TOWN_DRAFT=<file> reads another layout instead; TRIAEVUM_VR_TOWN_FILLED=0 none.
 const char *const kTownFilled = R"TOWN(
 # Draft town pieces v3 (TRIAEVUM_VR_TOWN_DRAFT). Market frame. Real buildings only, set so each street gap shows a house.
 #   L = the Entrance's west house: scene 27 box -600 -180 1820 2260, front faces +x (420 x 440)
@@ -6413,7 +6412,7 @@ void VrTownCourtyardActors(Oot3dNativeGame::NativeA32Process &process) {
         actors = {}, scenePlayer = 0U;   // Another scene: its actors went with the last one
         return;
     }
-    // Tests: TRIAEVUM_VR_COURTYARD_STONES=0 - no Gossip Stones (the courtyard GPU A/B on the Quest: the stones' object in
+    // Tests: TRIAEVUM_VR_COURTYARD_STONES=0 - no Gossip Stones (to compare GPU time: the stones' object in
     // the bank extension's slot against none)
     if (static const bool noStones = [] {
             const char *value = std::getenv("TRIAEVUM_VR_COURTYARD_STONES");

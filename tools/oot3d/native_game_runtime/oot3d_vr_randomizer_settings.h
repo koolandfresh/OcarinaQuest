@@ -48,7 +48,7 @@ constexpr const char* SwitchChoices[] = {"Off", "On"};
 constexpr const char* StoneChoices[] = {"No Hints", "Hints; Need Mask of Truth", "Hints; Need Stone of Agony", "Hints; Need Nothing"};
 constexpr const char* RauruChoices[] = {"No", "Yes", "Yes (Forced)"};
 constexpr const char* ScarecrowChoices[] = {"Vanilla", "Fast", "Free"};
-// The reference also changes the chests' pictures, which needs new ones.
+// The reference also changes the chests' pictures; the game has none for that.
 constexpr const char* ChestChoices[] = {"Off", "Classic"};
 constexpr const char* SpreadChoices[] = {"Balanced", "Strong", "Tournament", "Useless", "Very Strong"};
 constexpr const char* OtherHintNames[] = {"Temple of Time Altar", "Dampé's Diary (Hookshot)", "Ganondorf (Light Arrows)", "Warp Songs and Owls",

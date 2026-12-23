@@ -225,8 +225,8 @@ target_link_libraries(triaevum_title_shader_preparation_tests PRIVATE
     oot3d_native_game_runtime oot3d_ui_menu oot3d_native_control_config)
 oot3d_target_defaults(triaevum_title_shader_preparation_tests FOLDER Tests)
 
-# Regression cases for the D4 revert. The reverted D4
-# selection and a fixed-step session without its forcing must both fail.
+# Negative test builds. The D4 mutant's selection and a
+# fixed-step session without its forcing must both fail.
 # Not registered with CTest (they exit 1 by design).
 foreach(mutant D4 FIXED_STEP)
     string(TOLOWER "${mutant}" mutant_lower)

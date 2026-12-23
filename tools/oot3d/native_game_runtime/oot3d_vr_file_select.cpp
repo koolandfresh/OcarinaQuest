@@ -439,7 +439,7 @@ int CopyTarget(const GameRead& r, int row) {
     return -1;
 }
 
-// What the game is doing, as the panel shows it. FileSelect_Update's states (traced on the PC):
+// What the game is doing, as the panel shows it. FileSelect_Update's states:
 //  1, 2       the slots read (again after a copy or an erase), the board coming in
 //  3          the file list: a used slot chosen 4 -> 7 -> 8, an empty one 5 (the name entry), B 11 (the title)
 //  8          the action page (7 coming in): Start 10 (the game begins), Copy 12 -> 13 -> 14, Erase 34.. -> 37, B 3
@@ -455,7 +455,7 @@ Screen ScreenFor(const GameRead& r, Screen last) {
     const bool ours = last != Screen::None;
     // The version choice: from the cards' coming in (phase 3) until they have left (6)
     if (r.Choosing) return r.VersionPhase >= 3U && r.VersionPhase <= 8U ? Screen::Version : Screen::None;
-    // The name entry: its keyboard pages ours; its "Is this name OK?" only while our script answers it; the save
+    // The name entry: its keyboard pages the panel's; its "Is this name OK?" only while the panel's script answers it; the save
     if (r.Naming) {
         if (r.NameState == 4U && (r.NamePage == 2U || r.NamePage == 3U)) return Screen::Name;
         if (r.NameState == 4U && r.NamePage == 4U) return ours && Scripted() ? Screen::Cover : Screen::None;
@@ -1066,7 +1066,7 @@ std::string RestartPlace(int scene, bool child) {
 
 // A file's card: its number and name, the spiritual stones and medallions, hearts, the save's date; under them
 // Link's age and where the file restarts. `id` 0: not pointed at.
-// ---- the play time: our own count per file (normal files 0..2, Master Quest's 3..5), in seconds -------------------
+// ---- the play time: counted here, per file (normal files 0..2, Master Quest's 3..5), in seconds -------------------
 // Kept in ocarinaquest_playtime.txt beside the saves (one "file seconds" line each counted file), never in the game's
 // save. Only play counts: from a file's Start until the game is back at the title or the file select, not while the
 // pause panel is open. A copy carries the count to its target, an erase or a new file clears it.
@@ -2677,7 +2677,7 @@ void UpdateVrFileSelect(oot3d::recomp::a32::MemoryBus& memory, bool vrActive, bo
     if (!Fast::Vr::CurtainClosed()) gFileFade = FileFade::None;
     if (panelOn && Fast::Vr::SmoothTransitions()) {
         // Phase 6 moves the selected card upwards. Wait until its trailing edge has cleared
-        // the screen, or the animation ends if we missed its final frames.
+        // the screen, or the animation ends should its final frames be missed.
         if (leavingVersion && gFileFade == FileFade::None &&
             (cardsGone || gSide.Y[g.Game.VersionCard != 0U ? 1 : 0] + 0.5F * kCardH * kSideScale <= 0.0F)) {
             gFileFade = FileFade::ToBoard;

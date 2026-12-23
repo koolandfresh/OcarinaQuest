@@ -28,7 +28,7 @@ import java.net.UnknownHostException;
  * android_host.cpp): the latest release of OcarinaQuest on GitHub.
  *
  * start() asks GitHub's releases/latest once as the activity starts, on a thread of its own: no
- * network, a slow answer (5 s), a refusal (a private repository answers 404) or a rate limit leave
+ * network, a slow answer (5 s), a refusal (404) or a rate limit leave
  * the line "unavailable", and nothing can be installed. When the release is newer than this build's
  * versionName, install() downloads its APK into the app's files folder (updates/) and hands it to
  * the system's installer in a PackageInstaller session; the system asks to confirm. The release is

@@ -1,4 +1,4 @@
-// Standalone lowering experiment. The original build remains register-only.
+// Standalone lowering. The original build stays register-only.
 // OPTIONB_MEMORY enables the isolated typed bus callback ABI.
 // w0..w14 are guest registers, w15 the next guest PC, w16..17 scratch.
 // The result is an emulator test fragment, not an ABI-callable function.
@@ -99,7 +99,7 @@ extern "C" API uint32_t translate(const uint32_t *input, uint32_t count,
 #endif
         } else if ((w&0x0c000000u)==0) {
             // Integer data processing. Reject extended encodings, carry shifts,
-            // PC writes, and logical flag updates until C/V semantics are proven.
+            // PC writes, and logical flag updates: their C/V semantics are not covered here.
             const uint32_t op=(w>>21)&15;
             const bool flags=w&(1u<<20), immed=w&(1u<<25);
             const bool unary=op==13 || op==15, test=op>=8 && op<=11;

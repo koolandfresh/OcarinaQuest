@@ -127,7 +127,7 @@
 #include <utility>
 #include <vector>
 
-namespace Oot3d::Renderer { struct AzaharPbrMaterial; }
+namespace Oot3d::Renderer { struct AzaharPbrMaterial; struct AzaharTextureReplacement; }
 
 namespace Fast {
 
@@ -471,6 +471,17 @@ class GfxRenderingAPIVulkan final : public GfxRenderingAPI,
         NativePicaMaterialBundle Active;
         NativePicaMaterialBundle Pending;
         uint64_t FailedGeneration = 0;
+        uint64_t LastUsedFrame = 0;
+    };
+    // A texture-pack picture larger than one frame's upload budget, on its way
+    // to the GPU a part each frame (its base level's rows, then its lower
+    // levels). The native texture is drawn until the whole image is there.
+    struct NativePicaReplacementUpload {
+        TextureRecord Image;
+        // Kept while its rows are still being read.
+        std::shared_ptr<const ::Oot3d::Renderer::AzaharTextureReplacement> Picture;
+        uint32_t Level = 0;   // the level being uploaded
+        uint32_t Row = 0;     // its rows already there
         uint64_t LastUsedFrame = 0;
     };
 
@@ -1905,6 +1916,8 @@ class GfxRenderingAPIVulkan final : public GfxRenderingAPI,
     std::atomic<bool> mNativePipelineCacheStoring{false};
     uint64_t mNativePicaVulkanShaderPairCreations = 0;
     std::map<NativePicaTextureKey, TextureRecord> mNativePicaTextures;
+    // By the key their record takes in mNativePicaTextures once whole.
+    std::map<NativePicaTextureKey, NativePicaReplacementUpload> mNativePicaReplacementUploads;
     std::map<uint64_t, NativePicaMaterialEntry> mNativePicaMaterials;
     // The declared sampled source of a raw copy, resolved at the copy's order
     // boundary by the scene compositor: either the renderer-composed scene at

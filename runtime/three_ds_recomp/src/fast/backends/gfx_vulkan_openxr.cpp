@@ -125,7 +125,7 @@ const char* HeadsetName(Headset headset) {
 // does not depend on the rate. 120 Hz with SpaceWarp draws 60 pictures a second against 12.2 ms each: Lake Hylia
 // takes 11.0 ms (mean) and 12.0 (p95) at an eye resolution of 0.80, so 0.80 with dynamic resolution below it is
 // the most that holds there. The Market and Kakariko take 16 to 18 ms at 0.70 (bound by their draw count) and
-// hold 120 Hz at no size. The Quest 2 is not measured: the smallest size the menu offers, 0.75.
+// hold 120 Hz at no size. The Quest 2 takes the smallest size the menu offers, 0.75.
 float RecommendedResolutionScale() {
     const Headset headset = DetectedHeadset();
     if (headset == Headset::Pc) return 0.0F;
@@ -383,6 +383,14 @@ constexpr const char* kSmoothnessSettingsText =
     "vr_grass = 0\n";
 #else
     "vr_grass = 1\n";
+#endif
+
+#if defined(_WIN32)
+constexpr const char* kHdTexturesSettingsText =
+    "# Your own texture pack: put an Azahar or Citra texture pack for the game in a folder named Textures\n"
+    "# beside the game's program (the pack's own folder, or its whole archive unpacked), and the game is\n"
+    "# drawn with the pack's textures. The folder is read as the game starts. 0: the game's own textures.\n"
+    "hd_textures = 1\n";
 #endif
 
 constexpr const char* kLightingSettingsText =
@@ -656,6 +664,12 @@ bool ApplySetting(Settings& config, const std::string& key, const std::string& v
     else if (key == "vr_lighting") config.EnhancedLighting = on;
     else if (key == "vr_shadows") config.Shadows = on;
 #endif
+#if defined(__ANDROID__)
+    // Never on the Quest: a texture pack's pictures are many times the memory it has for textures.
+    else if (key == "hd_textures") config.HdTextures = false;
+#else
+    else if (key == "hd_textures") config.HdTextures = on;
+#endif
     else if (key == "foveation") config.Foveation = static_cast<int>(integer(0, 3));
     else if (key == "vr_msaa") {
         const int samples = static_cast<int>(integer(0, 4));
@@ -694,7 +708,7 @@ bool ApplySetting(Settings& config, const std::string& key, const std::string& v
     else if (key == "cinema_width") config.CinemaWidth = number(0.5F, 30.0F);
     else if (key == "left_handed") config.LeftHanded = on;
     else if (key == "haptics") config.Haptics = number(0.0F, 1.0F);
-    // The cinema's 3D is off whatever vr.cfg says: its menu rows are removed and the file is left as it is.
+    // The cinema's 3D is off whatever vr.cfg says: it has no menu rows, and the file is left as it is.
     else if (key == "cinema_3d") config.CinemaDepth = 0.0F;
     else if (key == "title_3d") config.TitleStereo = false;
     else if (key == "first_person_cutscenes") config.FirstPersonCutscenes = on;
@@ -742,7 +756,7 @@ bool ApplySetting(Settings& config, const std::string& key, const std::string& v
         if (std::sscanf(value.c_str(), "%f , %f , %f", &offset[0], &offset[1], &offset[2]) == 3)
             for (int axis = 0; axis < 3; ++axis) config.LowerScreenOffset[axis] = std::clamp(offset[axis], -1.0F, 1.0F);
     } else if (key == "lower_screen_rotation") config.LowerScreenRotation = static_cast<int>(integer(0, 3));
-    else if (key == "hud" || key == "area_name_panel") {}   // Removed: a file from an earlier build may still list them
+    else if (key == "hud" || key == "area_name_panel") {}   // Removed: an older file may still list them
     else if (key == "aim_reticle") config.AimReticle = on;
     else if (key == "aim_smoothing") config.AimSmoothing = number(0.0F, 75.0F);
     // Its earlier name, counted the other way round (100: none)
@@ -759,7 +773,7 @@ bool ApplySetting(Settings& config, const std::string& key, const std::string& v
     }
     else if (key == "vr_vertex_lighting") config.VertexLighting = value == "1";
     else if (key == "stalfos_poise") config.StalfosPoise = value == "1";
-    else if (key == "slow_motion") {}   // Removed: a file from an earlier build may still list it
+    else if (key == "slow_motion") {}   // Removed: an older file may still list it
 #if defined(_WIN32)
     else if (key == "pause_button") config.PauseWithSticks = value != "menu";
 #endif
@@ -797,7 +811,7 @@ bool ApplySetting(Settings& config, const std::string& key, const std::string& v
     else if (key == "player_height") config.PlayerHeight = number(1.0F, 2.4F);
     else if (key == "climb_view_back") {}   // Retired: an older file's line is read and ignored
     else if (key == "lock_on_orbit") {
-        // Existing saves used a switch. Only an explicit request should select Tight.
+        // Older files hold an on/off value here. Only an explicit value selects Tight.
         std::string mode = value;
         for (char& c : mode) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
         config.LockOnOrbit = mode == "2" || mode == "tight" ? 2
@@ -854,6 +868,9 @@ void ReadSettings() {
                 << kStalfosPoiseText << kContactHapticsText << kTrialShieldRecoilText
                 << kGrabCueText << kReverseReelText << kBloodText
                 << CanvasSettingsText() << kLowerScreenSettingsText << kRidingStaminaText << kWristMapSettingsText << kWristLiftSettingsText << kHandSteadinessSettingsText << kSoundSettingsText << kAreaNameSettingsText << kHudSettingsText << kLateHeadSettingsText << kSmoothnessSettingsText << FrameCapSettingsText() << kMenuSettingsText << kHeadSettingsText << kCinemaSettingsText << kTitleSettingsText << kDaySpeedSettingsText << kWorldScaleSettingsText << kClimbViewSettingsText << kHandsSettingsText << kHudShownSettingsText << kWheelSettingsText << kWheelHoldSettingsText << kCombatSettingsText << kClimbSettingsText << kRoomScaleSettingsText << kLockOnSettingsText << kHudLayerSettingsText << kLightingSettingsText << kFoveationSettingsText << kAdaptiveRateSettingsText << kQuestSettingsText;
+#if defined(_WIN32)
+            out << kHdTexturesSettingsText;
+#endif
             Log("wrote the default settings to %s", path.c_str());
         }
         // The new file read back, so that its sections count as listed below (not added a second time)
@@ -884,7 +901,7 @@ void ReadSettings() {
     in.close();
     s.Saved = s.Config;   // the file's values (the environment overrides below are this run's only)
     s.AtStart = s.Config;
-    // Each section is known by one of its keys: a file from an earlier build lacks it
+    // Each section is known by one of its keys: an older file lacks it
     const auto listed = [&seen](const char* key) { return std::find(seen.begin(), seen.end(), key) != seen.end(); };
     const bool lowerScreenListed = listed("lower_screen"), canvasListed = listed("stereo"),
                hudListed = listed("hud_panel"), lateListed = listed("late_head"),
@@ -906,7 +923,13 @@ void ReadSettings() {
                throwListed = listed("throw_gain"), dynamicListed = listed("dynamic_resolution"),
                wristMapListed = listed("wrist_map"), wristLiftListed = listed("wrist_left_lift"), steadinessListed = listed("hand_smoothing"),
                soundListed = listed("sound_music"), areaNameListed = listed("area_name_size");
-    if (!lowerScreenListed || !canvasListed || !hudListed || !lateListed || !smoothnessListed || !capListed || !menuListed || !headListed ||
+#if defined(_WIN32)
+    const bool hdTexturesListed = listed("hd_textures");
+#else
+    const bool hdTexturesListed = true;   // The PC's alone: no line in a standalone headset's file
+#endif
+    if (!hdTexturesListed ||
+        !lowerScreenListed || !canvasListed || !hudListed || !lateListed || !smoothnessListed || !capListed || !menuListed || !headListed ||
         !cinemaListed || !handsListed || !hudShownListed || !combatListed || !vertexLightingListed ||
         !listed("market_culling") || !listed("motion_reuse") || !listed("riding_stamina") ||
         !stalfosPoiseListed || !contactHapticsListed || !listed("grab_cue") || !listed("fishing_reverse_reel") ||
@@ -914,7 +937,7 @@ void ReadSettings() {
         !trialShieldRecoilListed || !climbListed || !roomListed ||
         !lockOnListed || !hudLayerListed || !lightingListed || !foveationListed || !adaptiveListed ||
         !questListed || !titleListed || !climbViewListed || !worldScaleListed || !daySpeedListed ||
-        !wheelListed || !wheelHoldListed || !throwListed || !dynamicListed || !wristMapListed || !wristLiftListed || !steadinessListed || !soundListed || !areaNameListed) {   // a file from an earlier build: add the new sections
+        !wheelListed || !wheelHoldListed || !throwListed || !dynamicListed || !wristMapListed || !wristLiftListed || !steadinessListed || !soundListed || !areaNameListed) {   // an older file: add the sections it lacks
         std::ofstream out(path, std::ios::app);
         if (out && !canvasListed) out << CanvasSettingsText();
         if (out && !lowerScreenListed) out << kLowerScreenSettingsText;
@@ -959,6 +982,9 @@ void ReadSettings() {
         if (out && !steadinessListed) out << kHandSteadinessSettingsText;
         if (out && !soundListed) out << kSoundSettingsText;
         if (out && !areaNameListed) out << kAreaNameSettingsText;
+#if defined(_WIN32)
+        if (out && !hdTexturesListed) out << kHdTexturesSettingsText;
+#endif
     }
     if (const char* foveation = std::getenv("TRIAEVUM_VR_FOVEATION"))
         s.Config.Foveation = std::clamp(static_cast<int>(std::strtol(foveation, nullptr, 10)), 0, 3);
@@ -3070,7 +3096,7 @@ bool SetSetting(const std::string& key, const std::string& value) {
     else if (key == "vr_vertex_lighting") s.VertexLighting.store(s.Config.VertexLighting);
     else if (key == "vr_lighting") s.EnhancedLighting.store(s.Config.EnhancedLighting);
     if (key == "vr_lighting" || key == "vr_shadows" || key == "vr_grass" || key == "vr_ambient_occlusion" ||
-        key == "vr_reflections" || key == "vr_msaa" || key == "vr_aa")
+        key == "vr_reflections" || key == "vr_msaa" || key == "vr_aa" || key == "hd_textures")
         Extension::GraphicsSettingsRuntime::Instance().NotifyRenderOverrideChanged();
     if (key == "cpu_level" || key == "gpu_level") s.PerfLevelsChanged.store(true);
     Log("setting %s = %s", key.c_str(), value.c_str());
@@ -3178,6 +3204,17 @@ void SetEnhancedLightingOn(bool on) {
     WriteConfigSwitch("vr_lighting", on);
     Extension::GraphicsSettingsRuntime::Instance().NotifyRenderOverrideChanged();
 }
+
+namespace {
+std::atomic<bool> gTexturePackFound{false};
+}
+
+// Called as the game starts, before the graphics settings exist; they read this flag when the first picture
+// is drawn. The graphics settings are not notified here: they must not be created before their file's
+// loader is installed.
+void SetTexturePackFound(bool found) { gTexturePackFound.store(found); }
+
+bool TexturePackFound() { return gTexturePackFound.load(std::memory_order_relaxed); }
 
 void SetHeadBounds(float maxOffsetMetres, float liftMetres) {
     gHeadMaxOffset.store(std::isfinite(maxOffsetMetres) && maxOffsetMetres >= 0.0F
@@ -6251,8 +6288,8 @@ void HeadsetThread() {
             if (located) s.StageFloorY.store(floor.pose.position.y);
             // The eye's height above that floor, every headset frame: a head cannot move a tenth of a
             // metre in one, so a jump of it is the headset changing its mind about its floor or its
-            // space (on the Quest a session started seated may report 1.69 m and then 1.3 m a few seconds
-            // after the Meta button's recentre, the hands and the world a third too large until then).
+            // space (on the Quest a session started seated may report a standing height and, a few seconds
+            // after the Meta button's recentre, the seated one: the hands and the world too large until then).
             // The world scale's fitted height follows the jump then and there, instead of keeping the
             // wrong one until the next recentre.
             if (located) {
@@ -7732,8 +7769,8 @@ void HeadsetThread() {
                         QuatMul(facing, roll, turned);
                         const XrQuaternionf digits{turned[0], turned[1], turned[2], turned[3]};
                         const float unit = side / 64.0F;
-                        // Match the pre-font-change 32px digit cell (42% of the
-                        // sight width) plus 10%. Both atlases use 25.8px of ink.
+                        // A digit cell is 42% of the sight's width, plus 10%.
+                        // Both atlases use 25.8px of ink.
                         const float height = side * 0.42F * 1.10F;
                         const float step = height * Fast::Vr::AmmoAtlas::Advance / Fast::Vr::AmmoAtlas::Cell;
                         for (size_t i = 0; i < number.size(); ++i) {
@@ -7986,7 +8023,7 @@ void HeadsetThread() {
                 // headset's rate is not stepped down nor SpaceWarp paused. A step changes the headset's refresh
                 // (a visible blip of its own), and after an area's first seconds - its load, first draws and
                 // name card - the asked rate is kept again. TRIAEVUM_VR_SPACEWARP_STEPS=1: the steps down to
-                // 90, 80 and 72 Hz as before.
+                // 90, 80 and 72 Hz instead.
                 } else if (!warpStepsDown && warpShortSeconds >= 4U && warpUsable) {
                     if (warpShortSeconds == 4U)
                         Log("Application SpaceWarp: %.0f Hz held (%u pictures in the last second, %u wanted; the GPU "
@@ -8370,8 +8407,8 @@ bool PictureDue(uint64_t value) {
     // three and bypass the settling time above. Let that reduction use the same timer as the GPU
     // estimate. Keep the absolute limit, and honour other rates and submission modes immediately.
     static const bool stableCap = [] {
-        // On Quest 3 at 120/60, jitter around 8.33 ms used to bypass the settling
-        // interval. Keep TRIAEVUM_VR_STABLE_LATCH=0 available for latency comparisons.
+        // On a Quest 3 at 120/60, jitter around 8.33 ms would otherwise bypass the settling
+        // interval. TRIAEVUM_VR_STABLE_LATCH=0 turns the cap off for latency comparisons.
         const char* value = std::getenv("TRIAEVUM_VR_STABLE_LATCH");
         const bool enabled = value ? std::string_view(value) == "1"
                                    : Fast::Vr::DetectedHeadset() == Fast::Vr::Headset::Quest3;
@@ -8646,6 +8683,8 @@ bool gPicturePartsNoted = false;
 VkRect2D gPictureParts[2]{};
 bool gPictureFieldsNoted = false;
 Fast::Vr::Fov gPictureFields[2]{};
+// The window mirror: this frame's scan-out noted the eyes' parts (MirrorPresent takes it) - render thread
+bool gMirrorPartsNoted = false;
 
 // What a picture written this frame is told with (the held image's, or a direct slot's): its timeline
 // value, the pose it was drawn with, the eyes' parts (dynamic resolution), the cinema's picture.
@@ -9081,6 +9120,7 @@ void NotePictureParts(const VkRect2D parts[2], const Fast::Vr::Fov* fields) {
     Fast::Vr::gPicturePartWidth.store(parts[0].extent.width, std::memory_order_relaxed);
     Fast::Vr::gPicturePartHeight.store(parts[0].extent.height, std::memory_order_relaxed);
     gPicturePartsNoted = true;
+    gMirrorPartsNoted = true;
     gPictureFieldsNoted = fields != nullptr;
     if (fields != nullptr) gPictureFields[0] = fields[0], gPictureFields[1] = fields[1];
     Fast::Vr::gPictureIsEyes.store(true);
@@ -9117,7 +9157,7 @@ bool DirectEnabled() {
     // recorded, and there are 15 (5 held images x 3 headset images). Drawn straight in, 1.17 GB, with the
     // GPU's and the render thread's time on a picture and the stale frames much the same. Recording each copy
     // again instead (TRIAEVUM_VR_COPY_CACHE=0) frees the 90 MB, but the driver takes and gives it back every
-    // copy: 1.06 GB, 40 pictures a second. The copies now go through a staging image (CopyStageEnabled): 3 of
+    // copy: 1.06 GB, 40 pictures a second. The copies go through a staging image (CopyStageEnabled): 3 of
     // those scratches, not 15.
     static const bool enabled = [] {
         const char* value = std::getenv("TRIAEVUM_VR_DIRECT");
@@ -9265,6 +9305,10 @@ bool DirectAdopt(VkFormat format, VkExtent2D extent, uint32_t* count, VkImage* i
 }
 
 uint32_t DirectGeneration() { return X().DirectGeneration.load(); }
+
+// A headset's slots are swapchains of the sRGB format (EnsureDirect makes no others); the fake headset's are
+// plain images of the canvas's own format (MakeFakeDirect)
+bool DirectImagesSrgb() { return X().Bound.load(); }
 
 VkImageLayout DirectRestLayout() { return VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL; }
 
@@ -9976,6 +10020,10 @@ VkExtent2D MirrorExtent() { return Mirror().Extent; }
 bool MirrorPresent(VkImage canvas, VkExtent2D region, VkQueue graphicsQueue, VkQueue presentQueue,
                    VkImageLayout canvasLayout) {
     auto& m = Mirror();
+    // Whether this frame's scan-out noted the eyes' parts of the canvas (both eyes drawn in one pass), and
+    // whether the picture is the eyes' at all, not the cinema screen's
+    const bool parts = std::exchange(gMirrorPartsNoted, false);
+    const bool eyes = !Fast::Vr::RenderCinema();
     if (m.Swapchain == VK_NULL_HANDLE || canvas == VK_NULL_HANDLE || region.width == 0 || region.height == 0) return true;
     const bool trace = m.Presents < 3U;
     const uint32_t slot = m.Next % kMirrorSlots;
@@ -10013,19 +10061,77 @@ bool MirrorPresent(VkImage canvas, VkExtent2D region, VkQueue graphicsQueue, VkQ
     const VkClearColorValue black{{0.0F, 0.0F, 0.0F, 1.0F}};
     const VkImageSubresourceRange range{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
     vkCmdClearColorImage(command, target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &range);
-    // The eye fitted inside the window, centred
-    const double scale = std::min(static_cast<double>(m.Extent.width) / region.width,
-                                  static_cast<double>(m.Extent.height) / region.height);
-    const int32_t width = std::max(1, static_cast<int32_t>(region.width * scale));
-    const int32_t height = std::max(1, static_cast<int32_t>(region.height * scale));
-    const int32_t left = (static_cast<int32_t>(m.Extent.width) - width) / 2;
-    const int32_t top = (static_cast<int32_t>(m.Extent.height) - height) / 2;
     VkImageBlit blit{};
     blit.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    blit.srcOffsets[1] = {static_cast<int32_t>(region.width), static_cast<int32_t>(region.height), 1};
-    blit.dstOffsets[0] = {left, top, 0};
-    blit.dstOffsets[1] = {left + width, top + height, 1};
+    if (eyes) {
+        // The eyes' picture fills the window: the part of the left eye's view that has the window's shape,
+        // round the point straight ahead (a 16:9 window takes the eye's whole width and the rows round that
+        // point). The left eye's picture: the part this frame's scan-out noted, else its whole side.
+        const VkRect2D part = parts ? gPictureParts[0] : VkRect2D{{0, 0}, region};
+        double x0 = static_cast<double>(std::clamp<int64_t>(part.offset.x, 0, int64_t{region.width} - 1));
+        double y0 = static_cast<double>(std::clamp<int64_t>(part.offset.y, 0, int64_t{region.height} - 1));
+        double x1 = std::clamp(x0 + part.extent.width, x0 + 1.0, static_cast<double>(region.width));
+        double y1 = std::clamp(y0 + part.extent.height, y0 + 1.0, static_cast<double>(region.height));
+        // Straight ahead, from the picture's left and top edges, by the tangents of its field of view. A
+        // picture not cut to the eye's own view is drawn over both eyes' views: the eye's share of it is
+        // taken, so the window shows the same view whichever way the eyes are drawn.
+        double ahead[2] = {0.5, 0.5};
+        const Fast::Vr::AppliedView view = Fast::Vr::PresentedView();
+        const bool cut = parts && gPictureFieldsNoted;
+        if (cut || view.HasFrustum) {
+            const Fast::Vr::Fov& field = cut ? gPictureFields[0] : view.Frustum;
+            double tanLeft = std::tan(field.Left), tanRight = std::tan(field.Right);
+            double tanUp = std::tan(field.Up), tanDown = std::tan(field.Down);
+            Fast::Vr::Fov eyeFields[2];
+            float share[4];
+            if (!cut && Fast::Vr::EyeFields(eyeFields) && Fast::Vr::EyeShare(view.Frustum, eyeFields[0], share)) {
+                const double across = x1 - x0, down = y1 - y0;
+                const double tanAcross = tanRight - tanLeft, tanDownward = tanUp - tanDown;
+                x1 = x0 + share[1] * across, x0 += share[0] * across;
+                y1 = y0 + share[3] * down, y0 += share[2] * down;
+                tanRight = tanLeft + share[1] * tanAcross, tanLeft += share[0] * tanAcross;
+                tanDown = tanUp - share[3] * tanDownward, tanUp -= share[2] * tanDownward;
+            }
+            if (tanRight > tanLeft && tanUp > tanDown) {
+                ahead[0] = std::clamp(-tanLeft / (tanRight - tanLeft), 0.0, 1.0);
+                ahead[1] = std::clamp(tanUp / (tanUp - tanDown), 0.0, 1.0);
+            }
+        }
+        const double partWidth = std::max(1.0, x1 - x0), partHeight = std::max(1.0, y1 - y0);
+        const double shape = static_cast<double>(m.Extent.width) / m.Extent.height;
+        double width = partWidth, height = partWidth / shape;
+        if (height > partHeight) height = partHeight, width = partHeight * shape;
+        const double left = std::clamp(x0 + ahead[0] * partWidth - width * 0.5, x0, x0 + partWidth - width);
+        const double top = std::clamp(y0 + ahead[1] * partHeight - height * 0.5, y0, y0 + partHeight - height);
+        blit.srcOffsets[0] = {static_cast<int32_t>(std::lround(left)), static_cast<int32_t>(std::lround(top)), 0};
+        blit.srcOffsets[1] = {static_cast<int32_t>(std::lround(left + width)), static_cast<int32_t>(std::lround(top + height)), 1};
+        blit.srcOffsets[1].x = std::clamp(blit.srcOffsets[1].x, blit.srcOffsets[0].x + 1, static_cast<int32_t>(region.width));
+        blit.srcOffsets[1].y = std::clamp(blit.srcOffsets[1].y, blit.srcOffsets[0].y + 1, static_cast<int32_t>(region.height));
+        blit.dstOffsets[1] = {static_cast<int32_t>(m.Extent.width), static_cast<int32_t>(m.Extent.height), 1};
+        // Said for the first few sizes
+        static uint32_t told = 0U, lastWidth = 0U, lastWindow = 0U;
+        const auto saidWidth = static_cast<uint32_t>(std::lround(partWidth));
+        if (told < 8U && (lastWidth != saidWidth || lastWindow != m.Extent.width)) {
+            ++told, lastWidth = saidWidth, lastWindow = m.Extent.width;
+            Log("window mirror: the %u x %u window filled with %d x %d at %d, %d of the left eye's %.0f x %.0f view at %.0f, %.0f "
+                "(straight ahead at %.3f, %.3f of it; %s)",
+                m.Extent.width, m.Extent.height, blit.srcOffsets[1].x - blit.srcOffsets[0].x,
+                blit.srcOffsets[1].y - blit.srcOffsets[0].y, blit.srcOffsets[0].x, blit.srcOffsets[0].y, partWidth, partHeight,
+                x0, y0, ahead[0], ahead[1], parts ? "both eyes drawn in one pass" : "an eye a pass");
+        }
+    } else {
+        // Any other picture (the cinema screen's): the whole region fitted inside the window, centred
+        const double scale = std::min(static_cast<double>(m.Extent.width) / region.width,
+                                      static_cast<double>(m.Extent.height) / region.height);
+        const int32_t width = std::max(1, static_cast<int32_t>(region.width * scale));
+        const int32_t height = std::max(1, static_cast<int32_t>(region.height * scale));
+        const int32_t left = (static_cast<int32_t>(m.Extent.width) - width) / 2;
+        const int32_t top = (static_cast<int32_t>(m.Extent.height) - height) / 2;
+        blit.srcOffsets[1] = {static_cast<int32_t>(region.width), static_cast<int32_t>(region.height), 1};
+        blit.dstOffsets[0] = {left, top, 0};
+        blit.dstOffsets[1] = {left + width, top + height, 1};
+    }
     ImageBarrier(command, target, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                  VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
                  VK_PIPELINE_STAGE_TRANSFER_BIT);

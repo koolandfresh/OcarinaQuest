@@ -42,13 +42,13 @@ public:
     static constexpr uint32_t StartTimer = 0x00371e6cU;
     // What an item which is left behind becomes for what Link has
     static constexpr uint32_t PickDrop = 0x0035e414U;
-    // Whether Link can buy Bombchus, and the answer for what is sold out, which serves our deals
+    // Whether Link can buy Bombchus, and the answer for what is sold out, which serves the randomizer's deals
     static constexpr uint32_t BuysChus = 0x00112e88U, BuysDeal = 0x001311c8U;
     // Where a thing on a shelf asks whether it has become another one
     static constexpr uint32_t ShelfChange = 0x003478d0U;
     // Where the game has gone through the text it was given
     static constexpr uint32_t MessageRead = 0x002cd58cU;
-    // Guest memory of our own: a page for a message's text, and one for an actor which
+    // The randomizer's own guest memory: a page for a message's text, and one for an actor which
     // is nowhere, for what no one else gives
     static constexpr uint32_t Page = 0x06480000U, PageSize = 0x1000U, Giver = Page + PageSize, RegionSize = 2 * PageSize;
 
@@ -593,7 +593,7 @@ private:
             break;
         case Angler: Pool(bus, actor); break;
         case ScrubActor: {
-            // His goods and his price are kept in a list of the game's. One of our own takes its place.
+            // His goods and his price are kept in a list of the game's. One of the randomizer's takes its place.
             const auto* check = Scrub(bus, params);
             uint32_t goods;
             if (IndexOf(check) < 0 || !bus.Read32(actor + 0x208, &goods) || goods < 0x5223e0U || goods >= 0x522490U) break;
@@ -730,7 +730,7 @@ private:
     static constexpr uint16_t DealRow = 0x13, ChuRow = 0x14, SoldRow = 0x26, SoldObject = 0x148;
     static constexpr int BombchuShop = 2;
     static constexpr uint16_t PlainQuestion = 9, SpareQuestion = 12;     // Steps of the keeper
-    // Messages of the mask shop, read as our own words in every other one
+    // Messages of the mask shop, read as the randomizer's words in every other one
     static constexpr uint16_t ShelfText = 0x70b0, ShelfQuestion = 0x70bc;
     std::array<uint16_t, Logic::ShopPlaces> goods{};
     std::array<int16_t, Logic::ShopPlaces> prices{};
@@ -828,7 +828,7 @@ private:
         const uint32_t words[] = {chus ? pack == 5 ? 0x6aU : pack == 10 ? 0x03U : 0x6bU : BlueRupee, chus ? BuysChus : BuysDeal, 0U, 0x00114c04U, 0U, 0U, 0U};
         for (unsigned k = 0; k < std::size(words); ++k) (void)bus.Write32(at + 0x14 + 4 * k, words[k]);
     }
-    // The keeper puts his goods out from a list of the game's, which reads as ours meanwhile.
+    // The keeper puts his goods out from a list of the game's, which reads as the randomizer's meanwhile.
     template<class Bus>
     void Stock(Bus& bus, uint32_t actor, uint16_t type) {
         uint32_t action = 0;
@@ -1610,7 +1610,7 @@ public:
     bool Hurry(Bus& bus, uint32_t back) {
         return (back != 0x00104bc4U && back != 0x00112444U && back != 0x00134d80U) || !Playing(bus) || !Keeps();
     }
-    // Loading a game, its makers took Zelda's letter back from a Link who had not yet
+    // On loading, the game takes Zelda's letter back from a Link who has not yet
     // learnt her song, and an item which would have spoiled meanwhile.
     template<class Bus>
     void LoadUndo(Bus& bus, uint32_t pc) {
@@ -2074,7 +2074,7 @@ public:
         for (unsigned i = 0; rules[O::SilverRupees] && i < std::size(O::SilverPuzzles); ++i)
             if (const unsigned all = Logic::SilversIn(master ? Logic::MqMap : Logic::NormalMap, i), has = all ? Silvers(bus, i) : 0U; has)
                 add(O::SilverPuzzles[i], std::to_string(has) + " / " + std::to_string(all));
-        // Maps and compasses, once their owner has them
+        // Maps and compasses, once Link has them
         for (unsigned dungeon = 0; rules.Chosen(O::GuideHints) && dungeon < 14; ++dungeon) {
             const unsigned area = Hints::AreaOfDungeon(dungeon);
             uint8_t has = 0;

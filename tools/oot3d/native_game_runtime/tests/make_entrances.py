@@ -1,6 +1,6 @@
 """Write OoT Randomizer 9.1's entrance table into oot3d_vr_randomizer_ways.h.
 
-    python make_entrances.py path/to/ootr-parity-audit [output]
+    python make_entrances.py path/to/ootr-reference [output]
 
 The folder needs EntranceShuffle.py and reference-9.1/data from the v9.1 tag. A
 way's number is its place in the table and is stored with saved games, so the

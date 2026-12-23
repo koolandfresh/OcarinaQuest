@@ -292,9 +292,9 @@ private:
       bool &topScreenStartRoutingEligible,
       Oot3dNativeGame::NativeA32InputFrame &inputFrame);
   void RunGuestRefresh();
-  // The DSP frames the guest clock reached, mixed and played (each refresh, and under our menus' hold)
+  // The DSP frames the guest clock reached, mixed and played (each refresh, and under the host menus' hold)
   void MixGuestAudioFrames();
-  // Our menus over a held game: the game's sound for `seconds` of time, its frames held
+  // The host's menus over a held game: the game's sound for `seconds` of time, its frames held
   void RunHeldGameSound(double seconds);
   // With the button labels on: the native letters the draws just drained
   // show (staff notes, Items labels, A ring), kept for their frame.

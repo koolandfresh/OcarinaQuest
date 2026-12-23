@@ -34,8 +34,8 @@ def pack_snapshot(cache, archive, want, warm_dir=None):
         assert int.from_bytes(head[40:48],'little')==path.stat().st_size-56
         assert identity is None or head[:40]==identity
         identity=head[:40]
-        # The new pack is a strict extension of 101. Bootstrap from its compatible
-        # Vulkan cache for the first pass, then prefer the new measured snapshot.
+        # The pack strictly extends the one it was made from. Bootstrap from that
+        # one's compatible Vulkan cache for the first pass, then prefer the measured snapshot.
         if warm_dir is None:
             continue
         warm=warm_dir/want/path.name

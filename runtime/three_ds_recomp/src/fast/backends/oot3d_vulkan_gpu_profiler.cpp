@@ -244,7 +244,7 @@ void Oot3dVulkanGpuProfiler::ReadTimeline(uint32_t slot) {
                              ? static_cast<double>(ticks[index + 1U] - ticks[index]) * milliseconds
                              : -1.0,
                          labels[index + 1U].OwnsPrevious ? labels[index + 1U].Label : labels[index].Label);
-            // Also to the log: a headset's game has no stderr anyone reads
+            // Also to the log: a headset's game has no readable stderr
             SPDLOG_WARN("[gpu-seq] {:8.3f}  {}",
                         ticks[index + 1U] >= ticks[index]
                             ? static_cast<double>(ticks[index + 1U] - ticks[index]) * milliseconds

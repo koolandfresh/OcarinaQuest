@@ -359,25 +359,12 @@ GfxRenderingAPIVulkan::ResolveNativePicaTexture(
                 key.Height, key.Format);
         }
 
-        const auto createTexture =
-            [&](const NativePicaTextureKey& textureKey,
-                std::span<const uint8_t> pixels,
-                uint32_t width, uint32_t height,
-                uint32_t mipLevels,
-                VkFormat format, uint64_t replacementHash,
-                bool replacement, bool* insertedResult = nullptr,
-                uint64_t replacementPixelHash = 0U,
-                std::span<const uint8_t> lowerLevels = {}) {
-                auto [inserted, wasInserted] =
-                    mNativePicaTextures.emplace(
-                        textureKey, TextureRecord{});
-                if (insertedResult != nullptr) {
-                    *insertedResult = wasInserted;
-                }
-                if (!wasInserted) {
-                    return &inserted->second;
-                }
-                auto& record = inserted->second;
+        // A new record's sampling and its texture-pack identity, before its
+        // image is made or taken over.
+        const auto prepareRecord =
+            [&](TextureRecord& record, uint32_t mipLevels,
+                uint64_t replacementHash, bool replacement,
+                uint64_t replacementPixelHash) {
                 record.SamplerState.MinFilter = !shadow2d
                     ? NativePicaMinFilter(texture.MinLinear,
                                           texture.MipLinear, mipLevels)
@@ -408,9 +395,132 @@ GfxRenderingAPIVulkan::ResolveNativePicaTexture(
                 record.CustomReplacementPixelHash = replacementPixelHash;
                 record.CustomReplacementApplied = replacement;
                 record.CustomReplacementReady = replacement;
+            };
+
+        const auto createTexture =
+            [&](const NativePicaTextureKey& textureKey,
+                std::span<const uint8_t> pixels,
+                uint32_t width, uint32_t height,
+                uint32_t mipLevels,
+                VkFormat format, uint64_t replacementHash,
+                bool replacement, bool* insertedResult = nullptr,
+                uint64_t replacementPixelHash = 0U,
+                std::span<const uint8_t> lowerLevels = {}) {
+                auto [inserted, wasInserted] =
+                    mNativePicaTextures.emplace(
+                        textureKey, TextureRecord{});
+                if (insertedResult != nullptr) {
+                    *insertedResult = wasInserted;
+                }
+                if (!wasInserted) {
+                    return &inserted->second;
+                }
+                auto& record = inserted->second;
+                prepareRecord(record, mipLevels, replacementHash, replacement,
+                              replacementPixelHash);
                 CreateNativePicaTextureImage(
                     record, pixels, width, height, mipLevels, format,
                     /*storageView=*/false, lowerLevels);
+                return &record;
+            };
+
+        // A ready texture-pack picture onto the GPU under `replacementKey`;
+        // null while it is not (wholly) there, when the native texture is
+        // drawn and the picture asked for again in a later frame. A picture
+        // within one frame's upload budget goes whole, the first of a frame
+        // at once and the others while they fit. A larger one (a 4096 x 4096
+        // picture with its levels is 85 MiB) goes a part each frame, as much
+        // as the frame's budget still has: its base level's rows from the
+        // top, then its lower levels. Should the device have no room for such
+        // a picture, `replacementFailed` is set: the native texture stays
+        // and the picture is not asked for again for this record.
+        bool replacementFailed = false;
+        const auto promoteReplacement =
+            [&](const NativePicaTextureKey& replacementKey,
+                const std::shared_ptr<const ::Oot3d::Renderer::AzaharTextureReplacement>& owner,
+                uint64_t nativeHash) -> TextureRecord* {
+                const auto& picture = *owner;
+                const uint32_t levels = picture.MipsRgba8 != nullptr ? picture.MipLevels : 1U;
+                const std::span<const uint8_t> lowerLevels = picture.MipsRgba8 != nullptr
+                    ? std::span<const uint8_t>(*picture.MipsRgba8) : std::span<const uint8_t>{};
+                const uint64_t replacementBytes = picture.Rgba8->size() + lowerLevels.size();
+                if (replacementBytes <= kCustomTextureUploadBudgetBytes) {
+                    const bool budgetAvailable =
+                        mCustomTextureUploadBytesThisFrame == 0U ||
+                        (mCustomTextureUploadBytesThisFrame < kCustomTextureUploadBudgetBytes &&
+                         replacementBytes <= kCustomTextureUploadBudgetBytes - mCustomTextureUploadBytesThisFrame);
+                    if (!budgetAvailable) return nullptr;
+                    bool inserted = false;
+                    TextureRecord* promoted = createTexture(
+                        replacementKey, *picture.Rgba8, picture.Width, picture.Height, levels,
+                        VK_FORMAT_R8G8B8A8_UNORM, nativeHash, true, &inserted, picture.PixelContentHash,
+                        lowerLevels);
+                    if (inserted) mCustomTextureUploadBytesThisFrame += replacementBytes;
+                    return promoted;
+                }
+                if (const auto whole = mNativePicaTextures.find(replacementKey); whole != mNativePicaTextures.end())
+                    return &whole->second;
+                const auto expectedBytes = NativePicaDecodedMipChainSize(picture.Width, picture.Height, levels);
+                if (!expectedBytes.has_value() || *expectedBytes != replacementBytes ||
+                    picture.Rgba8->size() != static_cast<size_t>(picture.Width) * picture.Height * 4U)
+                    throw std::runtime_error("texture-pack picture upload size is invalid");
+                auto [found, created] = mNativePicaReplacementUploads.try_emplace(replacementKey);
+                auto& upload = found->second;
+                try {
+                    if (created || upload.Picture != owner) {
+                        // New, or the picture was decoded again since: from its top.
+                        if (!created) RetireNativePicaTexture(upload.Image);
+                        upload = {};
+                        upload.Picture = owner;
+                        CreateNativePicaTextureStorage(upload.Image, picture.Width, picture.Height, levels,
+                                                       VK_FORMAT_R8G8B8A8_UNORM, /*storageView=*/false);
+                    }
+                    upload.LastUsedFrame = mFrameCounter;
+                    size_t levelOffset = 0U;   // of upload.Level within the lower levels
+                    for (uint32_t level = 1U; level < upload.Level; ++level)
+                        levelOffset += static_cast<size_t>(std::max(1U, picture.Width >> level)) *
+                                       std::max(1U, picture.Height >> level) * 4U;
+                    while (upload.Level < levels) {
+                        const uint32_t levelWidth = std::max(1U, picture.Width >> upload.Level);
+                        const uint32_t levelHeight = std::max(1U, picture.Height >> upload.Level);
+                        const uint64_t rowBytes = static_cast<uint64_t>(levelWidth) * 4U;
+                        const uint64_t remaining = kCustomTextureUploadBudgetBytes -
+                            std::min(kCustomTextureUploadBudgetBytes, mCustomTextureUploadBytesThisFrame);
+                        const auto rows = static_cast<uint32_t>(
+                            std::min<uint64_t>(levelHeight - upload.Row, remaining / rowBytes));
+                        if (rows == 0U) return nullptr;
+                        const auto levelPixels = upload.Level == 0U
+                            ? std::span<const uint8_t>(*picture.Rgba8)
+                            : lowerLevels.subspan(levelOffset, static_cast<size_t>(rowBytes * levelHeight));
+                        const auto pixels = levelPixels.subspan(
+                            static_cast<size_t>(upload.Row * rowBytes), static_cast<size_t>(rows * rowBytes));
+                        UploadNativePicaTextureRows(upload.Image, pixels, levelWidth, levelHeight, upload.Level,
+                                                    levels, VK_FORMAT_R8G8B8A8_UNORM, upload.Row, rows);
+                        mCustomTextureUploadBytesThisFrame += pixels.size();
+                        upload.Row += rows;
+                        if (upload.Row != levelHeight) continue;
+                        if (upload.Level != 0U) levelOffset += static_cast<size_t>(rowBytes * levelHeight);
+                        ++upload.Level;
+                        upload.Row = 0U;
+                    }
+                } catch (const std::exception& exception) {
+                    SPDLOG_WARN("Texture pack: {} ({} x {}) could not be put on the GPU and is left out: {}",
+                                picture.SourcePath.filename().string(), picture.Width, picture.Height,
+                                exception.what());
+                    RetireNativePicaTexture(upload.Image);
+                    mNativePicaReplacementUploads.erase(found);
+                    replacementFailed = true;
+                    return nullptr;
+                }
+                // Whole: its record takes the image over.
+                auto [inserted, wasInserted] = mNativePicaTextures.emplace(replacementKey, TextureRecord{});
+                auto& record = inserted->second;
+                record = std::move(upload.Image);
+                mNativePicaReplacementUploads.erase(found);
+                prepareRecord(record, levels, nativeHash, true, picture.PixelContentHash);
+                record.UploadedMipLevels = levels;
+                record.Uploaded = true;
+                RecreateSampler(record);
                 return &record;
             };
 
@@ -485,10 +595,12 @@ GfxRenderingAPIVulkan::ResolveNativePicaTexture(
                 record.CustomReplacementHash != 0U &&
                 (record.CustomReplacementPending ||
                  record.CustomReplacementReady)) {
+                // The pack keeps a decoded picture only for a while after it
+                // was last asked for: one let go since is decoded again.
                 const auto resolved =
                     ::Oot3d::Renderer::AzaharTexturePackRuntime::
                         Instance()
-                            .PollQueued(
+                            .PollOrQueue(
                                 record.CustomReplacementHash);
                 if (resolved.State ==
                         ::Oot3d::Renderer::
@@ -498,35 +610,14 @@ GfxRenderingAPIVulkan::ResolveNativePicaTexture(
                     record.CustomReplacementPending = false;
                     record.CustomReplacementReady = true;
                     replacementKey.ReplacementGeneration = resolved.Replacement->Generation;
-                    const auto& picture = *resolved.Replacement;
-                    const uint64_t replacementBytes = picture.Rgba8->size() +
-                        (picture.MipsRgba8 != nullptr ? picture.MipsRgba8->size() : 0U);
-                    const bool budgetAvailable =
-                        mCustomTextureUploadBytesThisFrame == 0U ||
-                        (mCustomTextureUploadBytesThisFrame <
-                             kCustomTextureUploadBudgetBytes &&
-                         replacementBytes <=
-                             kCustomTextureUploadBudgetBytes -
-                                 mCustomTextureUploadBytesThisFrame);
-                    if (!budgetAvailable) {
-                        return ensureTextureUploaded(found->first, record);
+                    if (TextureRecord* promoted = promoteReplacement(
+                            replacementKey, resolved.Replacement, resolved.NativeHash))
+                        return promoted;
+                    if (replacementFailed) {
+                        record.CustomReplacementPending = false;
+                        record.CustomReplacementReady = false;
                     }
-                    bool inserted = false;
-                    TextureRecord* promoted = createTexture(
-                        replacementKey,
-                        *picture.Rgba8,
-                        picture.Width,
-                        picture.Height,
-                        picture.MipsRgba8 != nullptr ? picture.MipLevels : 1U,
-                        VK_FORMAT_R8G8B8A8_UNORM,
-                        resolved.NativeHash, true, &inserted, picture.PixelContentHash,
-                        picture.MipsRgba8 != nullptr ? std::span<const uint8_t>(*picture.MipsRgba8)
-                                                     : std::span<const uint8_t>{});
-                    if (inserted) {
-                        mCustomTextureUploadBytesThisFrame +=
-                            replacementBytes;
-                    }
-                    return promoted;
+                    return ensureTextureUploaded(found->first, record);
                 }
                 if (resolved.State !=
                     ::Oot3d::Renderer::
@@ -681,35 +772,11 @@ GfxRenderingAPIVulkan::ResolveNativePicaTexture(
                 replacementResult.Replacement != nullptr &&
                 replacementResult.Replacement->Rgba8 != nullptr) {
                 replacementKey.ReplacementGeneration = replacementResult.Replacement->Generation;
-                const auto& picture = *replacementResult.Replacement;
-                const uint64_t replacementBytes = picture.Rgba8->size() +
-                    (picture.MipsRgba8 != nullptr ? picture.MipsRgba8->size() : 0U);
-                const bool budgetAvailable =
-                    mCustomTextureUploadBytesThisFrame == 0U ||
-                    (mCustomTextureUploadBytesThisFrame <
-                         kCustomTextureUploadBudgetBytes &&
-                     replacementBytes <=
-                         kCustomTextureUploadBudgetBytes -
-                             mCustomTextureUploadBytesThisFrame);
-                if (budgetAvailable) {
-                    bool inserted = false;
-                    TextureRecord* promoted = createTexture(
-                        replacementKey,
-                        *picture.Rgba8,
-                        picture.Width,
-                        picture.Height,
-                        picture.MipsRgba8 != nullptr ? picture.MipLevels : 1U,
-                        VK_FORMAT_R8G8B8A8_UNORM,
-                        replacementResult.NativeHash, true,
-                        &inserted, picture.PixelContentHash,
-                        picture.MipsRgba8 != nullptr ? std::span<const uint8_t>(*picture.MipsRgba8)
-                                                     : std::span<const uint8_t>{});
-                    if (inserted) {
-                        mCustomTextureUploadBytesThisFrame +=
-                            replacementBytes;
-                    }
+                if (TextureRecord* promoted = promoteReplacement(
+                        replacementKey, replacementResult.Replacement, replacementResult.NativeHash))
                     return promoted;
-                }
+                if (replacementFailed)
+                    replacementResult.State = ::Oot3d::Renderer::AzaharTextureResolveState::Failed;
             }
         }
         TextureRecord* record = createTexture(
@@ -980,6 +1047,14 @@ void GfxRenderingAPIVulkan::RetireNativePicaTexturesOfOtherGenerations(uint64_t 
         RetireNativePicaTexture(texture->second);
         texture = mNativePicaTextures.erase(texture);
     }
+    for (auto upload = mNativePicaReplacementUploads.begin(); upload != mNativePicaReplacementUploads.end();) {
+        if (upload->first.ReplacementGeneration == generation) {
+            ++upload;
+            continue;
+        }
+        RetireNativePicaTexture(upload->second.Image);
+        upload = mNativePicaReplacementUploads.erase(upload);
+    }
     mNativePicaTexturesGeneration = generation;
 }
 
@@ -1054,19 +1129,38 @@ void GfxRenderingAPIVulkan::ReleaseIdleNativePicaTextures() {
         RetireNativePicaTexture(lut->second.Texture);
         lut = mNativePicaLightingLuts.erase(lut);
     }
+    // A texture-pack picture part-way to the GPU whose texture no draw has
+    // sampled for a while: given up, and begun again if it is drawn again.
+    constexpr uint64_t kReplacementUploadIdleFrames = 120U;
+    for (auto upload = mNativePicaReplacementUploads.begin(); upload != mNativePicaReplacementUploads.end();) {
+        if (mFrameCounter <= upload->second.LastUsedFrame + kReplacementUploadIdleFrames) {
+            ++upload;
+            continue;
+        }
+        RetireNativePicaTexture(upload->second.Image);
+        upload = mNativePicaReplacementUploads.erase(upload);
+    }
     // TRIAEVUM_VRAM_TRACE=1: the heap and its known owners at every sweep.
     static const bool trace = std::getenv("TRIAEVUM_VRAM_TRACE") != nullptr;
     if (trace) {
         const auto& memory = residency.DeviceLocal;
+        // The texture pack's side: its decoded pictures held in memory, those
+        // let go so far, those being decoded and those part-way to the GPU.
+        const auto pack = ::Oot3d::Renderer::AzaharTexturePackRuntime::Instance().Snapshot();
         std::fprintf(stderr,
                      "TRIAEVUM_VRAM frame=%u usage_mib=%llu budget_mib=%llu pressure=%d textures=%llu "
-                     "texture_mib=%llu luts=%zu materials=%zu render_targets=%zu grass_mib=%llu\n",
+                     "texture_mib=%llu luts=%zu materials=%zu render_targets=%zu grass_mib=%llu "
+                     "pack_indexed=%zu pack_decoded=%zu pack_decoded_mib=%llu pack_released=%zu pack_pending=%zu "
+                     "pack_uploading=%zu\n",
                      mFrameCounter, memory ? static_cast<unsigned long long>(memory->Usage >> 20U) : 0ULL,
                      memory ? static_cast<unsigned long long>(memory->Budget >> 20U) : 0ULL, pressure ? 1 : 0,
                      static_cast<unsigned long long>(cachedRecords),
                      static_cast<unsigned long long>(cachedBytes >> 20U), mNativePicaLightingLuts.size(),
                      mNativePicaMaterials.size(), mNativePicaRenderTargets.size(),
-                     static_cast<unsigned long long>(Extension::GrassGpuMemoryInUse().DeviceLocal >> 20U));
+                     static_cast<unsigned long long>(Extension::GrassGpuMemoryInUse().DeviceLocal >> 20U),
+                     pack.IndexedTextures, pack.LoadedTextures,
+                     static_cast<unsigned long long>(pack.DecodedBytes >> 20U), pack.ReleasedTextures,
+                     pack.PendingLoads, mNativePicaReplacementUploads.size());
     }
     // At most one report per idle window, so a scene change is one line (the
     // game log keeps warnings and above).

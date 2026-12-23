@@ -359,7 +359,7 @@ class InstallerActivity : Activity() {
     }
 
     /**
-     * Download, the user's choice: offline says so; a mobile or metered network
+     * Download, the player's choice: offline says so; a mobile or metered network
      * asks first, with the size; any other network starts at once. Never limited to Wi-Fi.
      */
     private fun requestHdDownload() {

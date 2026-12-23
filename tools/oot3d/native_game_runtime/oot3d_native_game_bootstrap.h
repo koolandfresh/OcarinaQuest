@@ -22,8 +22,8 @@ struct Oot3dNativeGameLaunch {
     Oot3dNativeGame::DataRouting Routing;
     std::filesystem::path A32ProcessManifestPath;
     std::filesystem::path TopScreenTextureOverridePackPath;
-    // A user's HD redraw of the single-screen HUD's sheet, imported by Forge
-    // from the user's UI texture pack: a PNG on the sheet's 2:1 layout, used
+    // A player's HD redraw of the single-screen HUD's sheet, imported by Forge
+    // from the player's UI texture pack: a PNG on the sheet's 2:1 layout, used
     // in place of the sheet the runtime composes.
     std::filesystem::path TopScreenUiAtlasHdPath;
     std::filesystem::path TopScreenConfigPath;

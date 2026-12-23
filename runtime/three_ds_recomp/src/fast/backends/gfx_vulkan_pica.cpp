@@ -128,6 +128,10 @@ void GfxRenderingAPIVulkan::DestroyNativePicaShaderResources() {
         DestroyTexture(texture);
     }
     mNativePicaTextures.clear();
+    for (auto& [key, upload] : mNativePicaReplacementUploads) {
+        DestroyTexture(upload.Image);
+    }
+    mNativePicaReplacementUploads.clear();
     for (auto& [hash, material] : mNativePicaMaterials) {
         for (auto& image : material.Active.Images) DestroyTexture(image);
         for (auto& image : material.Pending.Images) DestroyTexture(image);

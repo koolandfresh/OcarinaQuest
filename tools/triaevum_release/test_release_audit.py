@@ -307,7 +307,7 @@ class PublicReleaseAuditTests(unittest.TestCase):
                 return audit_release(root).errors
 
         # No SingleScreen file ships: neither the UI atlas, the Link animation
-        # archive nor the HD font has a role any more.
+        # archive nor the HD font has a role.
         for relative in ("resources/topscreen/singlescreen-3.0/custom_ui01.ctxb",
                          "resources/topscreen/singlescreen-3.0/zelda_link_ext.zar",
                          "resources/topscreen/singlescreen-3.1/ltn16.qbf"):

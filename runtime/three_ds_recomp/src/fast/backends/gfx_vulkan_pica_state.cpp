@@ -640,6 +640,10 @@ bool GfxRenderingAPIVulkan::RestorePicaTextureCache(
             DestroyTexture(texture);
         }
         mNativePicaTextures.clear();
+        for (auto& [key, upload] : mNativePicaReplacementUploads) {
+            DestroyTexture(upload.Image);
+        }
+        mNativePicaReplacementUploads.clear();
         // The snapshot's records keep their own texture-pack generation; the
         // next frame retires those of another generation.
         mNativePicaTexturesGeneration.reset();

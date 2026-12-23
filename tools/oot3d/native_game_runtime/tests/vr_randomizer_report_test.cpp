@@ -96,7 +96,7 @@ int main() {
     });
     for (auto& thread : threads) thread.join();
 
-    // The four recorded playtests. Entrance, shuffled room and way back.
+    // Four recorded cases. Entrance, shuffled room and way back.
     struct Example { bool mq; uint32_t seed; uint16_t start, door, room, back; };
     constexpr Example examples[] = {
         {false, 123456, 0x3cc, 0x043, 0x2f9, 0x3cc}, {true, 123455, 0x42f, 0x2f9, 0x04f, 0x42f},

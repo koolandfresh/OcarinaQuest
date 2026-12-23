@@ -1177,8 +1177,8 @@ bool SwordReboundNow(float offset[3], float turn[4]);
 void SwordStruck(const char* what, const float* normal, const float* point, int material);
 void SwordHitFelt(bool hard);
 
-// A process override takes precedence over the active file. As in the
-// prototypes, only the exact value 1 enables a supplied override.
+// A process override takes precedence over the active file. Only
+// the exact value 1 enables a supplied override.
 int CombatOverride(const char* name) {
     const char* value = std::getenv(name);
     return value ? (value[0] == '1' && value[1] == 0 ? 1 : 0) : -1;
@@ -1937,7 +1937,7 @@ bool SwordContactHard(uint32_t actor) {
 // guard) reaches is where the blade begins. Indexed 0 the Master Sword, 1 the Kokiri Sword, 2 the Giant's Knife or
 // Biggoron Sword, 3 the Giant's Knife broken. Nothing of the measures is kept in the source.
 // Environment switch (read once):
-//   TRIAEVUM_VR_SWORD_HILT=1    the hit shapes from the hand on, as before (the hilt and guard hit too): comparisons
+//   TRIAEVUM_VR_SWORD_HILT=1    the hit shapes from the hand on (the hilt and guard hit too): comparisons
 struct SwordBladeSpan {
     float Start = 0.0F;   // where the blade leaves the guard
     float Tip = 0.0F;     // the blade mesh's tip
@@ -2361,7 +2361,7 @@ void FillShieldPair(Fast::Vr::DrawnHands* frame);
 void ShieldLateHandsFilter(const Fast::Vr::AppliedView& view, float motion[2][12], bool valid[2]);
 void FakeSwordHandTest(int hand, Fast::Vr::HandSample* sample);
 // TRIAEVUM_VR_SHIELD_LATE=0 (tests): no per-picture hold - the sword held at the shield is drawn at the frame's place,
-// not re-posed late, as before it
+// not re-posed late
 bool ShieldLateOn() {
     static const bool on = [] {
         const char* v = std::getenv("TRIAEVUM_VR_SHIELD_LATE");
@@ -3268,7 +3268,7 @@ bool ShieldIntercepted(oot3d::recomp::a32::MemoryBus& memory, uint32_t player) {
     return through;
 }
 
-// Experimental Trials-only follow-through. The normal block and reaction are the game's.
+// The Trials' own follow-through after a block. The normal block and reaction are the game's.
 // The collision pass runs before player update, then EnTest selects its recoil later that frame.
 // Check the result at the next player update, before the enemy moves and tests the room again.
 struct TrialBlock {
@@ -3472,7 +3472,7 @@ float HeldDrop(uint32_t id) {
 struct HeldShape {
     float Bottom = 0.0F, Top = 0.0F, Across = 0.0F;
 };
-// Held at the game's own size, not shrunk: a big rock and a cucco. Each is held as it was before the hand-held size:
+// Held at the game's own size, not shrunk: a big rock and a cucco. Each is held with
 // its middle its reach (units, at its own size) beyond the palm on the line from the eyes, its origin its drop below.
 bool TestSizeShrinks(uint32_t id, uint16_t params);
 bool GameSizeHeld(uint32_t id, uint16_t params, float* reach = nullptr, float* drop = nullptr) {
@@ -3613,7 +3613,7 @@ bool TestSizeKindOf(uint32_t id, uint16_t params, VrTestSizeKind* kind) {
 
 } // namespace
 
-// The sizes chosen in play on the Developer page: a kind not set in the file has these.
+// The defaults: a kind not set in the file has these.
 float VrTestSizeDefault(VrTestSizeKind kind) {
     switch (kind) {
     case VrTestSizeKind::SmallRock: return 0.70F;
@@ -3838,7 +3838,7 @@ bool HeldPointAtHand(oot3d::recomp::a32::MemoryBus& memory, uint32_t actor, uint
 // further out the same level way as far as it needs. So with the hands at the chest she is before the eyes; raised
 // over the head, or out to a side, she goes there, out of the way of the view. Placed as she is drawn, after the game
 // has put her over Link's head; everything else of the carry is the game's.
-// The defaults below; the Testing page (development only) can set each while it exists.
+// The defaults below; the Testing page can set each.
 constexpr float kRutoSeat = 0.0F;       // Model units up from her origin, held at the hands: her origin, near her lowest point
 constexpr float kRutoAhead = 0.15F;     // Metres further out than the hands
 constexpr float kRutoClear = 0.30F;     // Metres from the line down from the eyes, at least
@@ -4958,7 +4958,7 @@ void ApplyVrCombatHook(uint32_t pc, oot3d::recomp::a32::GuestState& state, oot3d
     }
     // No roll behind the child's Hylian Shield: where A's roll is chosen while he moves (kRollChoiceReturn,
     // kRollChoiceReturnB), the Z-target test's answer (r0) is given as "targeting", so that the roll - and the other
-    // use the game makes of A there, standing - is passed over. Opening chests (tested), doors, talking, lifting and
+    // use the game makes of A there, standing - is passed over. Opening chests, doors, talking, lifting and
     // climbing are A's choices made before this one, and are kept.
     if (pc == kRollChoiceReturn || pc == kRollChoiceReturnB) {
         if (gCombat.BigShield && state.r[4] != 0U) {
@@ -6350,7 +6350,7 @@ bool VrTakeSwordClink(VrSwordClink* clink) {
 // the drawn sword is the controller's shifted straight out along the face's facing, just far enough that none of it
 // (hand to tip) inside the outline is behind the face: it lies on the face, slides over it with the hand, and follows
 // the shield as it moves. The face is the game's collider quad of the frame before (gShieldQuad).
-//   TRIAEVUM_VR_SWORD_SHIELD_HOLD=0      the old rule (tests: the meeting is still followed and traced, not applied)
+//   TRIAEVUM_VR_SWORD_SHIELD_HOLD=0      no hold (tests: the meeting is still followed and traced, not applied)
 //   TRIAEVUM_VR_SWORD_SHIELD_HOLD=<cm>   how far off the face the sword is kept (default 1)
 // With the shield's own shape (ShieldHoldSolve) the meeting is one of two kinds, by where the sword was the frame
 // before it met the shield: all of it on one side (the face's or the back's) - it is kept on that side, shifted out
@@ -6372,7 +6372,7 @@ ShieldHold gShieldHold;
 struct ShieldHoldRules {
     bool Apply = true;
     float MarginCm = 1.0F;
-    bool Solid = true;   // TRIAEVUM_VR_SHIELD_SOLID=0 (tests): the earlier rule - its front only, no meeting over its rim
+    bool Solid = true;   // TRIAEVUM_VR_SHIELD_SOLID=0 (tests): its front only, no meeting over its rim
 };
 const ShieldHoldRules& ShieldHoldRulesNow() {
     static const ShieldHoldRules rules = [] {
@@ -6388,14 +6388,14 @@ const ShieldHoldRules& ShieldHoldRulesNow() {
 }
 // The shield's own shape, for the sword. The game's guard quad (gShieldQuad: 60 x 60 units, 8.5 in front of the hand)
 // is far larger than any shield drawn - right for catching an enemy's blow, wrong for a blade laid on it: the sword
-// stopped in thin air beside it. So each shield has a shape of its own, in the off hand bone's model units (its mesh
+// would stop in thin air beside it. So each shield has a shape of its own, in the off hand bone's model units (its mesh
 // is rigid on that bone): its convex outline seen face on, and a quadric through its front surface,
 // z = Q0 + Q1 x + Q2 y + Q3 x^2 + Q4 y^2 + Q5 xy (within about a centimetre of the mesh; the handle behind it left
 // out). Nothing of the shapes is kept here: they are worked out at start-up from the player's own game files
 // (BuildVrShieldShapes: Link's models in the RomFS image), as the scenery, icons and fonts are. Indexed by the game's
 // shield kind (player+0x1A6): 1 the Deku Shield (the child's), 2 the Hylian Shield, 3 the Mirror Shield (the adult's).
 // The child's Hylian Shield has none: his sword is put away while it is up. A shield whose shape could not be made is
-// judged by the guard quad, as before.
+// judged by the guard quad.
 // The shield is solid from its front to its back: the back is a plane through the back of its rim,
 // z = B0 + B1 x + B2 y (the hollow behind the face, where the handle and the fist are, is taken as solid too - a blade
 // laid across the back rests on the rim, and one pushed in from behind stops at the rim's level).
@@ -7059,7 +7059,7 @@ bool ShieldHoldSolve(const ShieldBody& body, const float* grip, const float* tip
         h.Since = now, h.Deepest = 0.0F;
         h.Rim = h.PrevKnown && !h.PrevUniform;
         if (h.Rim && !ShieldHoldRulesNow().Solid) {
-            h.Active = false;   // The earlier rule: left to the crossing test
+            h.Active = false;   // Not solid: left to the crossing test
         } else if (h.Rim) {
             h.RimFrom[0] = h.PrevCross[0], h.RimFrom[1] = h.PrevCross[1];
             Trace("TRIAEVUM_VR the sword met the shield in the other hand (kind %u) over its rim: kept beside the rim\n",
@@ -7535,7 +7535,7 @@ void VrSolveSword(const std::function<bool(const float*, const float*)>& wallHit
         const float bladeUnits = gHeldAction == 3U ? 4000.0F : gHeldAction == 5U ? 5500.0F : 3000.0F;
         for (int i = 0; i < 3; ++i) swordGrip[i] = blade.Base[i] - (blade.Tip[i] - blade.Base[i]) * (350.0F / (bladeUnits - 350.0F));
     }
-    // Judged against the shield's own shape (ShieldBody); with none known, or the old rule, the game's guard quad.
+    // Judged against the shield's own shape (ShieldBody); with none known, or with the hold off, the game's guard quad.
     float shieldAt[3] = {}, shieldNormal[3] = {};
     ShieldBody shieldBody;
     const bool shieldShape = ShieldBodyNow(&shieldBody);
@@ -7556,7 +7556,7 @@ void VrSolveSword(const std::function<bool(const float*, const float*)>& wallHit
             if (shieldOnSide ? ShieldFaceDepth(probe, gShieldHold.Side, ShieldMargin(units), &deepest) > 0.002F * units && deepest >= 0
                              : ShieldLineThrough(probe))
                 return *what = 1, true;
-        } else if (BladeHitsShield(base, tip)) {   // The old rule, or a shield with no shape known
+        } else if (BladeHitsShield(base, tip)) {   // The hold off, or a shield with no shape known
             return *what = 1, true;
         }
         if (BladeHitsBody(base, tip, push != nullptr ? push : ignored)) return *what = 2, true;
@@ -7909,12 +7909,12 @@ static void MakeGrabMarker(Fast::Vr::AimMarker& marker) {
     }
 }
 
-// The aim marker: the bow's or the slingshot's reticle with its ammo, the hookshot's red dot and beam, at the point the
+// The aim marker: the bow's or the slingshot's reticle with its ammo, the hookshot's dot, at the point the
 // game's own line test finds along the aiming hand (its model +Y, as the game's reticle and its shots: the right-hand
 // bone that holds them), as far as the game's reticle looks (the hookshot's 0x4C299C, the longshot's - and the bow's -
 // 0x4C29A0). The game's BgCheck_AnyLineTest (0x3393EC: the collision context play + 0xA98, the line's ends, the point
 // hit, then on the stack the polygon hit, walls, floors, ceilings, one side, the bg id). vr.cfg aim_reticle (the
-// bow's), hook_dot (hook_beam is no longer drawn); TRIAEVUM_VR_AIM_TRACE=1 logs it.
+// bow's), hook_dot (no beam is drawn); TRIAEVUM_VR_AIM_TRACE=1 logs it.
 void ApplyVrAimMarker(Oot3dNativeGame::NativeA32Process& process) {
     Fast::Vr::AimMarker marker;
     const auto done = [&] {
@@ -9758,7 +9758,7 @@ void UpdateCarry(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
         }
         return;
     }
-    if (rutoHeld != 0U) {   // The Quest's log: how her carry ended
+    if (rutoHeld != 0U) {   // Logged: how her carry ended
         uint8_t door = 0U;
         (void)memory.Read8(player + 0x12A4U, &door);
         std::fprintf(stderr, "TRIAEVUM_VR Ruto out of Link's arms (stateFlags1 0x%08X, door type %u%s)\n", flags, door,
@@ -11481,7 +11481,7 @@ void UpdateVrCombat(oot3d::recomp::a32::MemoryBus &memory) {
         if (player == 0U || !memory.Read32(player + 0x1714U, &gFlags2)) gFlags2 = 0U;
         {
             // Princess Ruto carried, the door in front of Link (VrRutoCarried, VrDoorInFront), and each room she is
-            // carried into (the Quest's log: she stays in his arms through doors and room planes)
+            // carried into (logged: she stays in his arms through doors and room planes)
             uint32_t held = 0U, heldId = 0U;
             uint8_t door = 0U, room = 0xFFU;
             const bool ruto = player != 0U && (flags & 0x800U) != 0U && memory.Read32(player + 0x1224U, &held) && held != 0U &&

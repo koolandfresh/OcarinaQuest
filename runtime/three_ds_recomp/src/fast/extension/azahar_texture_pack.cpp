@@ -11,6 +11,7 @@
 #include <array>
 #include <bit>
 #include <cctype>
+#include <chrono>
 #include <cmath>
 #include <condition_variable>
 #include <cstdio>
@@ -509,6 +510,21 @@ std::shared_ptr<const AzaharTextureReplacement> DecodeReplacement(
     return replacement;
 }
 
+// What a decoded picture holds in memory: its base level and its mip chain.
+uint64_t DecodedPictureBytes(const AzaharTextureReplacement& picture) noexcept {
+    return (picture.Rgba8 != nullptr ? picture.Rgba8->size() : 0U) +
+           (picture.MipsRgba8 != nullptr ? picture.MipsRgba8->size() : 0U);
+}
+
+// The decoded pictures kept ready by default. A whole pack decodes to many
+// times this (a 4K pack to over 20 GiB with its mip chains); the renderer
+// holds its own copies on the GPU, so only the pictures of the last scenes
+// need to stay for a quick upload.
+constexpr uint64_t kDefaultDecodedPictureBudgetBytes = 1024ULL * 1024ULL * 1024ULL;
+constexpr std::chrono::milliseconds kDefaultDecodedPictureGrace{2000};
+// How deep beneath the player's folder a pack's own folder is looked for.
+constexpr int kPackRootSearchDepth = 8;
+
 struct DumpJob {
     uint64_t Hash = 0;
     uint32_t Width = 0;
@@ -663,9 +679,59 @@ std::string MakeAzaharTextureFilename(uint16_t width, uint16_t height, uint64_t 
            std::to_string(nativeFormat) + "_mip" + std::to_string(mipLevel) + ".png";
 }
 
+std::filesystem::path FindAzaharTexturePackRoot(const std::filesystem::path& folder) {
+    std::error_code error;
+    if (folder.empty() || !std::filesystem::is_directory(folder, error) || error) return {};
+    // A texture file beneath `directory`: any image a pack.json may name, or
+    // (`namedByHash`) only one whose own name carries its texture's hash.
+    const auto holdsTexture = [](const std::filesystem::path& directory, bool namedByHash) {
+        std::error_code scanError;
+        for (std::filesystem::recursive_directory_iterator
+                 iterator(directory, std::filesystem::directory_options::skip_permission_denied, scanError),
+             end;
+             !scanError && iterator != end; iterator.increment(scanError)) {
+            std::error_code typeError;
+            if (!iterator->is_regular_file(typeError) || typeError) continue;
+            const std::string extension = Lowercase(iterator->path().extension().string());
+            if (extension != ".png" && extension != ".dds" && extension != ".ktx") continue;
+            if (!namedByHash || ParseAzaharTextureFilenameHash(iterator->path()).has_value()) return true;
+        }
+        return false;
+    };
+    // Level by level, each level's folders in name order: the shallowest
+    // pack.json, and of two packs side by side the first by name.
+    std::vector<std::filesystem::path> level{folder};
+    for (int depth = 0; depth <= kPackRootSearchDepth && !level.empty(); ++depth) {
+        std::sort(level.begin(), level.end());
+        std::vector<std::filesystem::path> next;
+        for (const auto& directory : level) {
+            std::error_code fileError;
+            if (std::filesystem::is_regular_file(directory / "pack.json", fileError) && !fileError &&
+                holdsTexture(directory, false))
+                return directory;
+            std::error_code listError;
+            for (std::filesystem::directory_iterator
+                     iterator(directory, std::filesystem::directory_options::skip_permission_denied, listError),
+                 end;
+                 !listError && iterator != end; iterator.increment(listError)) {
+                std::error_code typeError;
+                if (iterator->is_directory(typeError) && !typeError) next.push_back(iterator->path());
+            }
+        }
+        level = std::move(next);
+    }
+    return holdsTexture(folder, true) ? folder : std::filesystem::path{};
+}
+
 class AzaharTexturePackRuntime::Impl {
   public:
-    Impl() { mWorker = std::thread([this] { WorkerMain(); }); }
+    Impl() {
+        // Diagnostic: OOT3D_AZAHAR_DECODED_BUDGET_MIB=<n> keeps at most n MiB
+        // of decoded pictures ready, to exercise their release and reload.
+        if (const char* budget = std::getenv("OOT3D_AZAHAR_DECODED_BUDGET_MIB"); budget != nullptr && *budget != '\0')
+            mDecodedBudget = std::strtoull(budget, nullptr, 10) << 20U;
+        mWorker = std::thread([this] { WorkerMain(); });
+    }
     ~Impl() {
         {
             std::scoped_lock lock(mMutex);
@@ -673,6 +739,7 @@ class AzaharTexturePackRuntime::Impl {
         }
         mWorkAvailable.notify_all();
         mWorker.join();
+        for (auto& decoder : mDecoders) decoder.join();
     }
 
     void Configure(AzaharTexturePackConfiguration configuration) {
@@ -756,6 +823,7 @@ class AzaharTexturePackRuntime::Impl {
         mIndex.clear();
         mMaterialIndex.clear();
         mReplacementCache.clear();
+        RecountDecodedLocked();
         mMaterialCache.clear();
         mFailedLoadHashes.clear();
         mFailedMaterialHashes.clear();
@@ -833,23 +901,40 @@ class AzaharTexturePackRuntime::Impl {
         const auto indexed = mIndex.find(hash);
         if (indexed == mIndex.end()) return {AzaharTextureResolveState::Missing, hash, nullptr, true, mPack.UseNewHash};
         const auto cached = mReplacementCache.find(hash);
-        if ((cached == mReplacementCache.end() || cached->second->Generation != mGeneration) &&
-            !mFailedLoadHashes.contains(hash) && !mPendingLoadGenerations.contains(hash)) {
-            mPendingLoadGenerations.emplace(hash, mGeneration);
-            LoadJob job;
-            job.Hash = hash;
-            job.Generation = mGeneration;
-            job.Texture = indexed->second;
-            mLoadJobs.push_back(std::move(job));
-            ++mPendingLoads;
-            mWorkAvailable.notify_one();
-        }
+        if (cached == mReplacementCache.end() || cached->second->Generation != mGeneration)
+            QueueLoadLocked(hash, indexed->second);
         return PollLocked(hash);
     }
 
     AzaharTextureResolveResult PollQueued(uint64_t hash) const {
         std::scoped_lock lock(mMutex);
         return PollLocked(hash);
+    }
+
+    AzaharTextureResolveResult PollOrQueue(uint64_t hash) {
+        std::scoped_lock lock(mMutex);
+        const auto result = PollLocked(hash);
+        if (result.State != AzaharTextureResolveState::Missing) return result;
+        // Indexed, and neither ready, failed nor on its way: its decoded
+        // picture was let go after it was resolved.
+        const auto indexed = mIndex.find(hash);
+        if (indexed == mIndex.end()) return result;
+        QueueLoadLocked(hash, indexed->second);
+        return PollLocked(hash);
+    }
+
+    void SetDecodedPictureBudget(uint64_t bytes, double graceSeconds) {
+        std::scoped_lock lock(mMutex);
+        mDecodedBudget = bytes;
+        mDecodedGrace = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+            std::chrono::duration<double>(std::max(0.0, graceSeconds)));
+        TrimDecodedLocked(std::chrono::steady_clock::now());
+    }
+
+    void TrimDecodedPictures() {
+        std::scoped_lock lock(mMutex);
+        if (mDecodedBytes <= mDecodedBudget) return;
+        TrimDecodedLocked(std::chrono::steady_clock::now());
     }
 
     AzaharMaterialResolveResult ResolveMaterialOrQueue(uint64_t hash, uint64_t expectedGeneration) {
@@ -876,7 +961,7 @@ class AzaharTexturePackRuntime::Impl {
             mPendingMaterialGenerations.emplace(hash, mGeneration);
             mLoadJobs.push_back(std::move(job));
             ++mPendingLoads;
-            mWorkAvailable.notify_one();
+            mWorkAvailable.notify_all();
         }
         if (cached != mMaterialCache.end())
             return {AzaharTextureResolveState::Ready, cached->second,
@@ -912,6 +997,8 @@ class AzaharTexturePackRuntime::Impl {
         status.IndexedMaterials = mMaterialIndex.size();
         status.LoadedMaterials = mMaterialCache.size();
         status.FailedMaterials = mFailedMaterialHashes.size();
+        status.DecodedBytes = mDecodedBytes;
+        status.ReleasedTextures = mReleasedTextures;
         status.LoadDirectory = mLoadDirectory;
         status.DumpDirectory = mDumpDirectory;
         status.LastError = mLastError;
@@ -938,7 +1025,7 @@ class AzaharTexturePackRuntime::Impl {
         std::scoped_lock lock(mMutex);
         mLoadJobs.push_back(std::move(job));
         ++mPendingLoads;
-        mWorkAvailable.notify_one();
+        mWorkAvailable.notify_all();
         return result;
     }
     void SetMaterialPreview(std::optional<AzaharMaterialParameterPreview> preview) {
@@ -978,16 +1065,78 @@ class AzaharTexturePackRuntime::Impl {
     }
     AzaharTextureResolveResult PollLocked(uint64_t hash) const {
         if (!mConfigured || !LoadsTexturesLocked()) return {};
-        if (const auto cached = mReplacementCache.find(hash); cached != mReplacementCache.end())
+        if (const auto cached = mReplacementCache.find(hash); cached != mReplacementCache.end()) {
+            // Marked as just asked for, so it is the last to be let go (TrimDecodedLocked).
+            mReplacementTouched[hash] = std::chrono::steady_clock::now();
             return {AzaharTextureResolveState::Ready, hash, cached->second, true, mPack.UseNewHash};
+        }
         if (mFailedLoadHashes.contains(hash)) return {AzaharTextureResolveState::Failed, hash, nullptr, true, mPack.UseNewHash};
         if (!mIndexReady || mPendingLoadGenerations.contains(hash)) return {AzaharTextureResolveState::Pending, hash, nullptr, mIndexReady, mPack.UseNewHash};
         return {AzaharTextureResolveState::Missing, hash, nullptr, true, mPack.UseNewHash};
     }
+    // A decode of `texture` for `hash`, unless one is on its way or failed.
+    void QueueLoadLocked(uint64_t hash, const IndexedTexture& texture) {
+        if (mFailedLoadHashes.contains(hash) || mPendingLoadGenerations.contains(hash)) return;
+        mPendingLoadGenerations.emplace(hash, mGeneration);
+        LoadJob job;
+        job.Hash = hash;
+        job.Generation = mGeneration;
+        job.Texture = texture;
+        mLoadJobs.push_back(std::move(job));
+        ++mPendingLoads;
+        StartDecodersLocked();
+        mWorkAvailable.notify_all();
+    }
+    // A scene asks for its pictures together and the largest take a good part
+    // of a second each to decode, so further threads decode beside the pack
+    // worker. Started with the first picture asked for: no pack, no threads.
+    void StartDecodersLocked() {
+        if (mDecodersStarted) return;
+        mDecodersStarted = true;
+        const unsigned cores = std::thread::hardware_concurrency();
+        const unsigned decoders = cores >= 12U ? 3U : cores >= 8U ? 2U : cores >= 4U ? 1U : 0U;
+        for (unsigned index = 0; index < decoders; ++index) mDecoders.emplace_back([this] { DecoderMain(); });
+    }
+    // mReplacementCache changed as a whole: its bytes counted again, the
+    // times of the pictures that left it dropped.
+    void RecountDecodedLocked() {
+        mDecodedBytes = 0U;
+        for (const auto& [hash, picture] : mReplacementCache) mDecodedBytes += DecodedPictureBytes(*picture);
+        std::erase_if(mReplacementTouched, [&](const auto& entry) { return !mReplacementCache.contains(entry.first); });
+    }
+    void StoreReplacementLocked(uint64_t hash, std::shared_ptr<const AzaharTextureReplacement> picture) {
+        if (const auto old = mReplacementCache.find(hash); old != mReplacementCache.end())
+            mDecodedBytes -= std::min(mDecodedBytes, DecodedPictureBytes(*old->second));
+        mDecodedBytes += DecodedPictureBytes(*picture);
+        mReplacementCache.insert_or_assign(hash, std::move(picture));
+        const auto now = std::chrono::steady_clock::now();
+        mReplacementTouched[hash] = now;
+        TrimDecodedLocked(now);
+    }
+    // Over the budget: the pictures asked for longest ago are let go, none
+    // asked for within the grace time (one whose upload waits for a later
+    // frame is asked for every frame, so it stays). The renderer's copies on
+    // the GPU are its own; a picture let go is decoded again when asked for.
+    void TrimDecodedLocked(std::chrono::steady_clock::time_point now) {
+        if (mDecodedBytes <= mDecodedBudget) return;
+        std::vector<std::pair<std::chrono::steady_clock::time_point, uint64_t>> idle;
+        for (const auto& [hash, touched] : mReplacementTouched)
+            if (now - touched >= mDecodedGrace) idle.emplace_back(touched, hash);
+        std::sort(idle.begin(), idle.end());
+        for (const auto& [touched, hash] : idle) {
+            if (mDecodedBytes <= mDecodedBudget) break;
+            const auto cached = mReplacementCache.find(hash);
+            if (cached == mReplacementCache.end()) continue;
+            mDecodedBytes -= std::min(mDecodedBytes, DecodedPictureBytes(*cached->second));
+            mReplacementCache.erase(cached);
+            mReplacementTouched.erase(hash);
+            ++mReleasedTextures;
+        }
+    }
     void RequestRebuildLocked() {
         ++mRebuildSerial;
         mRebuildRequested = true;
-        mWorkAvailable.notify_one();
+        mWorkAvailable.notify_all();
     }
     void Rebuild(const AzaharTexturePackConfiguration& configuration, uint64_t serial,
                  const std::filesystem::path& loadDirectory, const std::filesystem::path& dumpDirectory) {
@@ -1056,6 +1205,7 @@ class AzaharTexturePackRuntime::Impl {
                 mPendingLoadGenerations.clear();
                 mPendingMaterialGenerations.clear();
                 std::erase_if(mReplacementCache, [&](const auto& entry) { return !mIndex.contains(entry.first); });
+                RecountDecodedLocked();
                 std::erase_if(mMaterialCache, [&](const auto& entry) { return !mMaterialIndex.contains(entry.first); });
                 uint64_t firstError = std::numeric_limits<uint64_t>::max();
                 for (const auto& [hash, material] : mMaterialIndex) {
@@ -1088,7 +1238,7 @@ class AzaharTexturePackRuntime::Impl {
         job.Rgba8.assign(request.NativeRgba8.begin(), request.NativeRgba8.end());
         mDumpJobs.push_back(std::move(job));
         ++mPendingDumps;
-        mWorkAvailable.notify_one();
+        mWorkAvailable.notify_all();
     }
     void SetError(std::string error) {
         std::scoped_lock lock(mMutex);
@@ -1142,9 +1292,9 @@ class AzaharTexturePackRuntime::Impl {
         if (found != pending.end() && found->second == job.Generation) {
             if (job.Generation == mGeneration && LoadsTexturesLocked()) {
                 if (material && material->ColorReplacement && job.Material->BaseColorTexture.empty())
-                    mReplacementCache.insert_or_assign(job.Hash, material->ColorReplacement);
+                    StoreReplacementLocked(job.Hash, material->ColorReplacement);
                 if (material) mMaterialCache.insert_or_assign(job.Hash, std::move(material));
-                if (replacement) mReplacementCache.insert_or_assign(job.Hash, std::move(replacement));
+                if (replacement) StoreReplacementLocked(job.Hash, std::move(replacement));
                 if (!failure.empty()) {
                     failed.insert(job.Hash);
                     mLastError = std::move(failure);
@@ -1178,7 +1328,10 @@ class AzaharTexturePackRuntime::Impl {
                 } else if (!mLoadJobs.empty()) {
                     load = std::move(mLoadJobs.front());
                     mLoadJobs.pop_front();
-                    if (!load.EditorImage && load.Generation != mGeneration) {
+                    // Another generation's picture, or one nobody will draw:
+                    // a scene's pictures still queued as the game closes are
+                    // not decoded first (seconds, with a large pack).
+                    if (!load.EditorImage && (load.Generation != mGeneration || mStopping)) {
                         --mPendingLoads;
                         mIdle.notify_all();
                         continue;
@@ -1209,10 +1362,32 @@ class AzaharTexturePackRuntime::Impl {
             mIdle.notify_all();
         }
     }
+    // A decoder takes decodes only; the index and the dumps stay the pack
+    // worker's, which also decodes and finishes what is queued at shutdown.
+    void DecoderMain() {
+        for (;;) {
+            LoadJob load;
+            {
+                std::unique_lock lock(mMutex);
+                mWorkAvailable.wait(lock, [&] { return mStopping || !mLoadJobs.empty(); });
+                if (mStopping) return;
+                load = std::move(mLoadJobs.front());
+                mLoadJobs.pop_front();
+                if (!load.EditorImage && load.Generation != mGeneration) {
+                    --mPendingLoads;
+                    mIdle.notify_all();
+                    continue;
+                }
+            }
+            Load(load);
+        }
+    }
 
     mutable std::mutex mMutex;
     std::condition_variable mWorkAvailable, mIdle;
     std::thread mWorker;
+    std::vector<std::thread> mDecoders;
+    bool mDecodersStarted = false;
     bool mStopping = false, mConfigured = false, mIndexReady = false;
     bool mRebuildRequested = false, mBuilding = false;
     uint64_t mGeneration = 1U, mRebuildSerial = 0U;
@@ -1228,6 +1403,13 @@ class AzaharTexturePackRuntime::Impl {
     std::unordered_map<uint64_t, IndexedTexture> mIndex;
     std::unordered_map<uint64_t, IndexedAzaharPbrMaterial> mMaterialIndex;
     std::unordered_map<uint64_t, std::shared_ptr<const AzaharTextureReplacement>> mReplacementCache;
+    // When each of mReplacementCache's pictures was last asked for, and what
+    // they hold together against the budget (TrimDecodedLocked).
+    mutable std::unordered_map<uint64_t, std::chrono::steady_clock::time_point> mReplacementTouched;
+    uint64_t mDecodedBytes = 0U;
+    uint64_t mDecodedBudget = kDefaultDecodedPictureBudgetBytes;
+    std::chrono::steady_clock::duration mDecodedGrace = kDefaultDecodedPictureGrace;
+    size_t mReleasedTextures = 0U;
     std::unordered_map<uint64_t, std::shared_ptr<const AzaharPbrMaterial>> mMaterialCache;
     std::unordered_map<uint64_t, uint64_t> mPendingLoadGenerations, mPendingMaterialGenerations;
     std::unordered_set<uint64_t> mFailedLoadHashes, mFailedMaterialHashes, mDumpedHashes;
@@ -1282,6 +1464,18 @@ AzaharTextureResolveResult
 AzaharTexturePackRuntime::PollQueued(
     uint64_t nativeHash) const {
     return mImpl->PollQueued(nativeHash);
+}
+
+AzaharTextureResolveResult AzaharTexturePackRuntime::PollOrQueue(uint64_t nativeHash) {
+    return mImpl->PollOrQueue(nativeHash);
+}
+
+void AzaharTexturePackRuntime::SetDecodedPictureBudget(uint64_t bytes, double graceSeconds) {
+    mImpl->SetDecodedPictureBudget(bytes, graceSeconds);
+}
+
+void AzaharTexturePackRuntime::TrimDecodedPictures() {
+    mImpl->TrimDecodedPictures();
 }
 
 AzaharMaterialResolveResult AzaharTexturePackRuntime::ResolveMaterialOrQueue(

@@ -13,7 +13,7 @@
 
 namespace Fast::Vr {
 
-// Trial restricted to static Market replacements. Unknown settings retain the full draw.
+// Applies only to the static Market replacements. Unknown settings retain the full draw.
 inline int MarketClusterMode() {
     static const int mode = [] {
         const char* setting = std::getenv("TRIAEVUM_VR_MARKET_CLUSTERS");

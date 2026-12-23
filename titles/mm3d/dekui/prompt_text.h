@@ -12,8 +12,8 @@
 // - german, italian: written for TriAevum (not taken from dekui-pal), using the terms of the
 //   game's own German and Italian text (Inventar, Karte/Mappa, Zeitplan/programma,
 //   Fall/evento, Wecker/Sveglia, Melodie, Zoom +/-, Abbrechen/Annulla).
-//   Italian "Items" is "Oggetti": the game's "Strumenti" was visibly
-//   compressed in the 36-pixel arrow slot. The numeral "I" keeps the native font glyph.
+//   Italian "Items" is "Oggetti": the game's "Strumenti" does not fit
+//   the 36-pixel arrow slot uncompressed. The numeral "I" keeps the native font glyph.
 // An empty cell falls back to English. Length budgets (glyphs) of the consumers that draw them:
 // notebook A label <= 16, notebook map/alarm <= 9, notebook schedule/events <= 18,
 // notebook back <= 8, menu help label <= 16, ocarina/pair prompt label <= 16.

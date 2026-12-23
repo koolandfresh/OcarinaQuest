@@ -1304,8 +1304,8 @@ double Percentile(std::vector<double> v, double q) {
 }
 
 // ---------------------------------------------------------------------------
-// M8 metrics of an image at the guide extent (see
-// document "M8"): the faceting index (log-luminance step across the edges
+// Metrics of an image at the guide extent:
+// the faceting index (log-luminance step across the edges
 // between facets of one smooth-shaded surface over the step inside a facet)
 // and the Oklab chroma of the image against a reference.
 

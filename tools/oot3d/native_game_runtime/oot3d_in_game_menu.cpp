@@ -428,7 +428,7 @@ constexpr VrPresetSet kVrPresetsQuest2{{
     {"Balanced", 75, 90U, 90U, 0, 2, 2, 0, 0},
     {"Quality", 80, 90U, 90U, 0, 3, 3, 0, 0},
 }};
-// The PC: as before, without SpaceWarp
+// The PC: without SpaceWarp
 constexpr VrPresetSet kVrPresetsPc{{
     {"Performance", 90, 72U, 0U, 0, 2, 2, 0, 0},
     {"Balanced", 100, 90U, 0U, 0, 2, 2, 0, 0},
@@ -807,8 +807,8 @@ void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
     number(std::move(label), key, std::move(help), 0, 100, 5, 1.0F, "%.0f%%", std::move(get));
   };
   if (mOwners.Audio) {
-    // The runtime's own two, per file too: the owner's while the file shown is the one in effect, else that file's
-    // set (oot3d_vr_file_settings.h)
+    // The runtime's own two, per file too: the audio settings' own while the file shown is the one in effect,
+    // else that file's set (oot3d_vr_file_settings.h)
     const auto shown = [this] {
       std::pair<int, bool> out{mOwners.Audio->Settings().MasterVolume, mOwners.Audio->Settings().Muted};
       (void)Oot3dA32Window::VrShownAudio(&out.first, &out.second);
@@ -936,6 +936,21 @@ void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
   pcEffect("Grass", "vr_grass",
            "Add moving grass across all files. Can reduce frame rate in open fields.",
            &Fast::Vr::Settings::Grass);
+  pcEffect("HD textures", "hd_textures",
+           "Use your own texture pack across all files. The game reads it from the Textures folder next to "
+           "OcarinaQuest-VR.exe when it starts. Large packs use more memory.",
+           &Fast::Vr::Settings::HdTextures);
+  {
+    // Offered only with a pack in the folder: without one the row reads Off whatever vr.cfg holds, and the
+    // page's reset leaves the choice alone (it has no default of its own here)
+    auto &row = tab->Rows.back();
+    row.Read = [] { return Fast::Vr::TexturePackFound() && Fast::Vr::SavedSettings().HdTextures ? 1 : 0; };
+    row.Available = [] { return Fast::Vr::TexturePackFound(); };
+    row.UnavailableReason = "No texture pack found. Put one in a folder named Textures next to "
+                            "OcarinaQuest-VR.exe, then restart the game.";
+    row.HasDefault = false;
+    row.DefaultText.clear();
+  }
 #endif
   choice("Edge smoothing", "vr_aa",
          "Reduce jagged outlines. FXAA can make fine details look softer.",

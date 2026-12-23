@@ -170,7 +170,7 @@ class InstallService : Service() {
 
     /**
      * Main thread: downloads the HD interface pack into the app's data folder. Only ever started
-     * by the user's tap; the next installation applies it. False when a job is
+     * by the player's tap; the next installation applies it. False when a job is
      * already running.
      */
     fun downloadHdPack(): Boolean =

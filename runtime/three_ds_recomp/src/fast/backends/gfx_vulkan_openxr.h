@@ -84,7 +84,8 @@ bool TakePendingSignal(VkSemaphore* signal, uint64_t* value);
 void DebugDump();
 
 // The window mirror of the eye canvas (VR canvas mode): a swapchain on the window's surface that
-// shows the canvas's left eye, letterboxed, after each frame.
+// shows the canvas's left eye after each frame: the part of its view with the window's shape, round the point
+// straight ahead, filling the window (the cinema screen's picture whole, fitted inside it).
 bool MirrorCreate(VkPhysicalDevice physicalDevice, VkDevice device, VkSurfaceKHR surface,
                   VkSurfaceFormatKHR format, VkPresentModeKHR presentMode, VkExtent2D extent,
                   uint32_t imageCount, uint32_t queueFamily, VkSurfaceTransformFlagBitsKHR transform);
@@ -120,6 +121,10 @@ void DirectDrop();
 bool DirectAdopt(VkFormat format, VkExtent2D extent, uint32_t* count, VkImage* images, uint32_t capacity);
 // Changes whenever slots were made or destroyed: the renderer makes its swapchain's resources anew.
 [[nodiscard]] uint32_t DirectGeneration();
+// Whether the slot images are in the sRGB form of the canvas's format: true for a headset's images (drawn
+// through a view in the canvas's format), false for the fake headset's, which have the canvas's format
+// itself. The window mirror picks its own format by this.
+[[nodiscard]] bool DirectImagesSrgb();
 // A frame begins: the adopted image (its index) this frame's canvas is; -1: none could be had (the
 // renderer goes back to its own canvas and the copies).
 int DirectBegin();

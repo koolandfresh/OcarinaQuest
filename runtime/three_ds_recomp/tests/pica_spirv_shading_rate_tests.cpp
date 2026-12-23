@@ -1,6 +1,5 @@
 // The eyes' fragment program taken per pixel under foveation (fast/renderer3ds/pica_spirv_shading_rate.h):
-// the shape of what the change makes of a compiled module. (That the result is valid SPIR-V, and what it
-// looks like disassembled, was checked with spirv-val and spirv-dis on this module and its unoptimised form.)
+// the shape of what the change makes of a compiled module.
 #include "fast/renderer3ds/pica_spirv_shading_rate.h"
 
 #include <iostream>

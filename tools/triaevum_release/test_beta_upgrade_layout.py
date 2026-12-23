@@ -1,4 +1,4 @@
-"""R-A G6-F2: an OcarinaQuest 0.8.0-beta.1.2 installation updated in place.
+"""An OcarinaQuest 0.8.0-beta.1.2 installation updated in place.
 
 beta.1.2 installed the game as the root TriAevum.exe with
 data/TriAevum.launch.json. From beta.2 the installed executable takes the

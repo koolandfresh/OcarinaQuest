@@ -1,4 +1,4 @@
-// Even pacing's judgement (fast/vr/vr_even_pacing.h) against patterns seen on the Quest: a GPU time
+// Even pacing's judgement (fast/vr/vr_even_pacing.h) against a Quest's patterns: a GPU time
 // that hovers on a rate's limit, one-second hitches, stalls, a lighter and a heavier place.
 #include "fast/vr/vr_even_pacing.h"
 

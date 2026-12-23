@@ -1,6 +1,6 @@
 """Compile OoT Randomizer 9.1's world rules into oot3d_vr_randomizer_logic.h.
 
-    python make_world_logic.py path/to/ootr-parity-audit [output]
+    python make_world_logic.py path/to/ootr-reference [output]
 
 The folder needs LocationList.py, reference-9.1/ItemList.py and
 reference-9.1/data from the v9.1 tag. Settings stay adjustable in the table, so
@@ -42,7 +42,7 @@ SWITCHES = {
     "shuffle_empty_pots", "shuffle_expensive_merchants", "shuffle_hideout_entrances",
     "shuffle_individual_ocarina_notes", "shuffle_overworld_entrances", "shuffle_silver_rupees",
     "skip_child_zelda", "warp_songs", "logic_no_night_tokens_without_suns_song",
-    # Ours: every small key is where the game has it, so LOCKS applies.
+    # This port's own setting: every small key is where the game has it, so LOCKS applies.
     "keys_in_place",
 }
 DUNGEONS = ("Deku Tree", "Dodongos Cavern", "Jabu Jabus Belly", "Bottom of the Well", "Ice Cavern",

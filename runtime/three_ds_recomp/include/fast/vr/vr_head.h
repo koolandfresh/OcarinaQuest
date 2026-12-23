@@ -132,7 +132,7 @@ struct Settings {
     float FovScale = 1.0F;        // the drawn field of view relative to the headset's (0.5 .. 1.0)
     bool Positional = true;       // head translation moves the eye
     bool LateHead = true;         // the eyes take where the head is just before they are drawn
-    // The game's own camera follows the head (the old way: the frame is drawn with a predicted
+    // The game's own camera follows the head (the frame is drawn with a predicted
     // head pose and the renderer corrects by the difference). Off (the default, as Majora's Mask
     // VR and Twilight Princess VR do it): the game's camera has no head in it at all, and the head
     // is applied to every draw just before the eyes are drawn, exact for every picture whatever
@@ -163,6 +163,14 @@ struct Settings {
     bool MarketCulling = false;     // Static daytime Market geometry, fixed at startup
     bool MotionReuse = false;       // SpaceWarp dynamic uniform layout, fixed at startup
     bool VertexLighting = false;   // VR balance of existing native vertex lights
+    // The player's own texture pack (PC only: an Azahar or Citra pack in a folder named Textures beside the
+    // game's program, found at start): the game drawn with the pack's textures, or with its own (vr.cfg
+    // hd_textures). Without a pack there it changes nothing.
+#if defined(__ANDROID__)
+    bool HdTextures = false;
+#else
+    bool HdTextures = true;
+#endif
 #if defined(__ANDROID__)
     // A standalone headset (Quest): the graphics settings' per-pixel lighting and shadow maps
     // cost several times the game's own lighting for each eye, so they are off unless asked for
@@ -251,7 +259,7 @@ struct Settings {
     // camera's look-at point (Link, mostly) on the screen, the rest behind it or in front. 1: the
     // most that is comfortable on the screen (the far distance 1.5 % of its width apart for the
     // two eyes, 5.4 cm on the 3.6 m screen); 0: flat. 0 .. 1.15 (more would make the eyes
-    // diverge). Currently off: 0 whatever vr.cfg says.
+    // diverge). Off: 0 whatever vr.cfg says.
     float CinemaDepth = 0.0F;
     // The title, its intro and the file select in that 3D too (false, the default: flat on the
     // screen, one picture with its menus in it; cutscenes keep CinemaDepth)
@@ -285,13 +293,13 @@ struct Settings {
     // bow would hit
     bool AimReticle = true;
     // Aiming the bow, the slingshot and the Hookshot: how far small hand movements are steadied, 0 (the hand as it
-    // is) .. 75 per cent (vr.cfg aim_smoothing). The default was chosen in play on a PC headset.
+    // is) .. 75 per cent (vr.cfg aim_smoothing).
     float AimSmoothing = 60.0F;
     // The hookshot's aim: a red dot where it would hit, and a thin red beam from the hand to it
     bool HookDot = true;
     // The sword drawn and put away by a button too (Y). Off, the default: only from over the shoulder
     bool SwordButton = false;
-    bool HookBeam = false;   // No longer drawn: the dot only
+    bool HookBeam = false;   // Off: only the dot is drawn
     // The size of Link's hands and of what they hold (sword, shield, bow, items) against the game's
     // own: 0.5 .. 1.5
     float HandScale = 0.75F;
@@ -356,7 +364,7 @@ struct Settings {
     // four times as long) .. 2 (twice as fast); 1 as the game (the clock's own steps scaled, its
     // jumps - the Sun's Song, sleeping, a scene's arrival - left alone)
     float DaySpeed = 1.0F;
-    // Follow a Z-targeted enemy. 0 = Off, 1 = Gentle (the old on setting), 2 = Tight.
+    // Follow a Z-targeted enemy. 0 = Off, 1 = Gentle (what an older file's on means), 2 = Tight.
     int LockOnOrbit = 0;
     // Room-scale (first person): walking in the room walks Link, through the game's collision
     // (walls and drops stop him; what he cannot take stays a lean, at most 35 cm)
@@ -582,7 +590,7 @@ inline constexpr uint8_t kRenderHudMirrored = 8U;
 inline constexpr uint8_t kRenderHorseStamina = 16U;   // Native carrots on this HUD image
 void SetRenderMenu(uint8_t bits);
 // The smooth transitions (the curtain, the menu panel's fade and its place by its picture, play kept in first person
-// to its end, the game over's panel): on unless TRIAEVUM_VR_TRANSITIONS=0, which gives the old hard switches back for
+// to its end, the game over's panel): on unless TRIAEVUM_VR_TRANSITIONS=0: hard switches, for
 // comparison
 [[nodiscard]] bool SmoothTransitions();
 // Tests (TRIAEVUM_VR_DUMP with TRIAEVUM_VR_DUMP_EVERY): the numbered picture dumps start again at this time of
@@ -637,6 +645,10 @@ void NoteSceneChange();
 void NotePacingScene(int scene);
 [[nodiscard]] bool EnhancedLightingOn();
 void SetEnhancedLightingOn(bool on);
+// The player's own texture pack: whether the game found one in its Textures folder as it started. The eyes'
+// pictures take the pack only then (vr.cfg hd_textures), and the menu's row is offered only then.
+void SetTexturePackFound(bool found);
+[[nodiscard]] bool TexturePackFound();
 // The settings window's VR tab: one vr.cfg setting changed while playing, as its file line
 // (key, value), clamped as the file's; the line is rewritten in vr.cfg. False: no such key. The
 // settings read only at start (resolution_scale, foveation, view, headset_rate, stereo) apply at
@@ -664,7 +676,7 @@ enum class Headset : uint8_t { Pc, Quest3, Quest3S, Quest2, QuestPro, OtherQuest
 // resolution chosen to hold its target rate (a key vr.cfg does not list takes these; a file is never rewritten)
 [[nodiscard]] Settings DefaultSettings();
 // The eye resolution (resolution_scale) recommended for this headset at its target rate, with dynamic resolution
-// on below it; 0 on the PC (no measurement)
+// on below it; 0 on the PC (none recommended)
 [[nodiscard]] float RecommendedResolutionScale();
 [[nodiscard]] bool SettingAppliesAtStart(const std::string& key);
 // How many of those were changed since this run began and so wait for a restart (the pause panel's "Restart to

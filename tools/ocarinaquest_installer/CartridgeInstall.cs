@@ -178,7 +178,7 @@ static partial class PcInstall
                 Directory.Move(stage,root);
                 return Path.Combine(root,exe);
             }
-            // Read the receipt for comparison only. All write paths come from our own package.
+            // Read the receipt for comparison only. All write paths come from the installer's own package.
             const string legacy = @"game\ocarinaquest_cpu.dll";
             string? retire = null;
             if(update){

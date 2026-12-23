@@ -1,6 +1,6 @@
 """Compare the world solver with the reference's own code on random worlds.
 
-    python check_world_logic.py path/to/ootr-parity-audit world-test [worlds] [seed]
+    python check_world_logic.py path/to/ootr-reference world-test [worlds] [seed]
 
 The reference parses its rule files and searches them itself. Settings, tricks,
 starting items, what each place holds and some exits are drawn at random for
@@ -98,7 +98,7 @@ class World:
                 self.leave(r, region, row["savewarp"].split(" -> ")[1], "True")
             for name, rule in row.get("locations", {}).items():
                 kind = g["location_table"][name][0]
-                # What is not there on the 3DS is in no list of ours.
+                # What is not there on the 3DS is in none of this port's lists.
                 if kind in g["UNUSED"] or (kind in g["THINGS"] and name not in g["registry"]):
                     continue
                 place = r.Location.Location(name, location_type=kind, parent=region)
@@ -165,7 +165,7 @@ def compare(job):
         chance = 0 if plain else dice.choice((.1, .4, .8))
         settings, entry = {}, ["%d" % mq]
         for name, i in g["settings"].items():
-            if name == "keys_in_place":  # ours; the reference has only its own counts
+            if name == "keys_in_place":  # this port's own; the reference has only its own counts
                 entry.append("s %d 0" % i)
             elif name in g["NATIVE"]:
                 choices = g["values"].get(name)

@@ -1943,7 +1943,7 @@ void ShareVisualPaletteMotions(
 // sword, the shield) are therefore blended on their own, element by element, which keeps a still hand exactly where
 // both frames have it and moves a moving one between its two poses (the late re-pose then takes it on to the
 // controller's pose as the picture is drawn). TRIAEVUM_VR_STEADY_HANDS=0: the actor's common motion for them as
-// for the rest of him (the former sampling, for comparison).
+// for the rest of him (for comparison).
 bool SteadyVrHands() {
     static const bool on = [] {
         const char* value = std::getenv("TRIAEVUM_VR_STEADY_HANDS");

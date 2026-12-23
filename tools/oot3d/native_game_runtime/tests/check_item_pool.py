@@ -1,6 +1,6 @@
 """Compare the shuffled item pool with the reference's own, for random settings.
 
-    python check_item_pool.py path/to/ootr-parity-audit fill-test [cases] [seed]
+    python check_item_pool.py path/to/ootr-reference fill-test [cases] [seed]
 
 Junk and what a bottle holds are drawn at random on both sides, so only their
 numbers are compared.
@@ -149,7 +149,7 @@ bottles = set(ItemPool.normal_bottles)
 def counted(names, trade):
     out = collections.Counter()
     for n in names:
-        # Where the reference leaves an empty pot empty, ours brings junk.
+        # Where the reference leaves an empty pot empty, this fill brings junk.
         out["junk" if n in junk or n == "Nothing" else "bottle" if n in bottles else "trade" if trade and n in ItemPool.trade_items else n] += 1
     return out
 

@@ -133,7 +133,7 @@ void AudioPlayer::Play(const uint8_t* buf, size_t len) {
         buf = reinterpret_cast<const uint8_t*>(mGainScratch.data());
     }
     // Tests: TRIAEVUM_AUDIO_TEST_LEVEL=1 prints the output's loudness, RMS in dBFS, each second of it, and
-    // how far apart its two channels are - the VR menu's Sound page checked by ear-less runs
+    // how far apart its two channels are - for automated checks of the VR menu's Sound page
     static const bool level = std::getenv("TRIAEVUM_AUDIO_TEST_LEVEL") != nullptr;
     if (level && buf != nullptr && mAudioSettings.ChannelSetting != AudioChannelsSetting::audioRaw51) {
         static double sum = 0.0, difference = 0.0;

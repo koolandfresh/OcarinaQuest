@@ -228,7 +228,7 @@ public final class SetupActivity extends Activity {
                 }finally{Standalone.release();}
                 runOnUiThread(()->{
                     Intent i=new Intent(this,TriAevumVrActivity.class);
-                    // Not a choice: a build that carries its shader recordings always prepares them before play.
+                    // A build that carries its shader recordings always prepares them before play.
                     i.putExtra("warm",Standalone.SIZE>0);
                     i.setAction(Intent.ACTION_MAIN);i.addCategory("com.oculus.intent.category.VR");
                     startActivity(i);finish();

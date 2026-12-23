@@ -796,7 +796,7 @@ fn updating_from_an_extracted_folder_and_a_legacy_root_profile() {
     assert_eq!(recover_and_validate(&site), Tuple::New);
 }
 
-/// R-A G6-F2: an OcarinaQuest 0.8.0-beta.1.2 installation (root
+/// An OcarinaQuest 0.8.0-beta.1.2 installation (root
 /// TriAevum.exe, TriAevum.launch.json) updated in place to 0.8.0-beta.2 runs
 /// the product executable, keeps saves and settings byte for byte, and keeps
 /// no stale legacy game executable.

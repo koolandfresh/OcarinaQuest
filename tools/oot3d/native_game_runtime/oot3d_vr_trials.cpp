@@ -63,8 +63,8 @@ constexpr uint16_t kColumn = 0x92U, kGrottoHole = 0x9BU, kItemDrop = 0x15U;
 // back in (0x33DE98, the game's)
 constexpr uint32_t kSaveNextTransition = kSaveContext + 0x15ABU;
 constexpr uint8_t kTransitionWhite = 3U;
-// Bg_Heavy_Block type 1 shatters on impact. Use the same temporary Field
-// switch (0x37) as the former rock. The emblem on the native lift face points west.
+// Bg_Heavy_Block type 1 shatters on impact. It uses the temporary Field
+// switch 0x37. The emblem on the native lift face points west.
 constexpr uint16_t kColumnParams = 0x3701U;
 constexpr int kColumnObject = 0x9A;
 constexpr int16_t kColumnYaw = -0x4000;
@@ -528,7 +528,7 @@ void UpdateField(Oot3dNativeGame::NativeA32Process &process, uint32_t play, uint
 
 // ---- The crypt: Dampé's grave's landing room, its waves ---------------------------------------------
 
-// Expanded PC Trials are also enabled in the Quest test build. Set TRIAEVUM_VR_TRIALS_GROUND=0 for five waves.
+// The expanded Trials are on for every headset. TRIAEVUM_VR_TRIALS_GROUND=0 keeps the five waves.
 bool GroundTrials() {
     static const bool enabled = [] {
         const char *v = std::getenv("TRIAEVUM_VR_TRIALS_GROUND");
@@ -687,7 +687,7 @@ const std::vector<GroundWave> &GroundWaves() {
             case 0x1B0: return std::vector<GroundWave>{{"Stalchild probe", {one(0x1B0, 0, 0x184)}, 1}};
             }
             if (isOne("TRIAEVUM_VR_TRIALS_TEST_FINALE")) return std::vector<GroundWave>{list.back()};
-            // Approach tests before admitting either of these to the normal progression.
+            // Approach tests of the two: neither is in a wave.
             if (isOne("TRIAEVUM_VR_TRIALS_TEST_APPROACH"))
                 return std::vector<GroundWave>{{"Club Moblin probe", {one(0x4B, 0x8000, 0x30)}, 1},
                                                {"Gerudo fighter probe", {one(0x197, 0x0A00, 0x169)}, 1}};
@@ -1174,7 +1174,7 @@ bool UpdateTrap(Oot3dNativeGame::NativeA32Process &process, uint32_t play, uint3
     return true;
 }
 
-// Only the new Trials room reaches this code. Player zero is a pointer, not
+// Only the expanded Trials' room reaches this code. Player zero is a pointer, not
 // the sequence itself. Leave fanfares and unrelated scene music alone.
 bool TrialsMusic(Oot3dNativeGame::NativeA32Process &process, uint32_t play, bool fighting) {
     constexpr uint32_t cave = 0x01000586U, boss = 0x010005A5U;

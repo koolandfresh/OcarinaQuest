@@ -1,5 +1,5 @@
 // Windows EUR fallback. Only block boundaries are embedded. The guest words
-// come from the user's verified cartridge and are never executed as host code.
+// come from the player's verified cartridge and are never executed as host code.
 #define NOMINMAX
 #define TRIAEVUM_TITLE_AOT_EXPORT __declspec(dllexport)
 #include "../../quest-standalone/control/runtime.h"

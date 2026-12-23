@@ -162,7 +162,7 @@ void Check() {
     int code = 0;
     std::string body;
     if (!HttpGet(path.c_str(), &code, &body) || code != 200) {
-        // No network, a timeout, 404 (the repository private, or no release yet), 403 (rate limit): no answer
+        // No network, a timeout, 404 (no release), 403 (rate limit): no answer
         std::fprintf(stderr, "TRIAEVUM_VR update check: no answer (HTTP %d)\n", code);
         Set({VrUpdateState::Unavailable});
         return;

@@ -113,8 +113,8 @@ private:
 // the game's usual frame length in refreshes (2 at 30 Hz), between the previous frame and the latest:
 // alpha = (p - D - r_previous) / (r_latest - r_previous). Pictures a fixed number of refreshes apart
 // then sample a fixed game time apart (0.5 of a frame each at 60 pictures a second), whatever the
-// phase between the picture clock and the game's update. The newest frame is shown as soon as
-// before (alpha below 0.5 at its first picture, 0 only when the phase is 0).
+// phase between the picture clock and the game's update. The newest frame is shown without added
+// delay (alpha below 0.5 at its first picture, 0 only when the phase is 0).
 class VrSampleClock {
 public:
   // A new game frame was selected for presentation in the host frame that had run `refresh`

@@ -4,7 +4,7 @@ using System.Text.Json.Nodes;
 
 namespace OcarinaQuest;
 
-// Install beside a user's prepared game. No game files, plugins or settings are distributed.
+// Install beside a player's prepared game. No game files, plugins or settings are distributed.
 static partial class PcInstall
 {
     const string Payload="OcarinaQuest.PcRuntime";

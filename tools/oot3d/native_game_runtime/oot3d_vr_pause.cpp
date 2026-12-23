@@ -263,7 +263,7 @@ Snapshot ReadSnapshot(oot3d::recomp::a32::MemoryBus& memory) {
     for (uint32_t song = 0; song < 12U; ++song)
         for (uint32_t at = 0; at < 160U; ++at)
             (void)memory.Read8(kSongPlayback + song * 160U + at, &s.SongPlayback[song][at / 8U][at % 8U]);
-    uint16_t mapIndex = 0xFFFFU;   // The save's +0x1592: the game's own index for its keys, as far as seen
+    uint16_t mapIndex = 0xFFFFU;   // The save's +0x1592: the game's own index for its keys
     (void)memory.Read16(kSave + 0x1592U, &mapIndex);
     std::fprintf(stderr, "TRIAEVUM_VR pause panel: scene %d (%s), %s, hearts %d/%d, rupees %d, quest %08X, upgrades %08X, "
                  "keys index %d (the save's %d): %d keys, items %02X, magic %u of level %u\n", s.Scene, s.Scene >= 0 ? "play" : "none",

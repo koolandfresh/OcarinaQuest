@@ -247,7 +247,7 @@ public:
         for (unsigned i = 0; i < list.size(); ++i) if (list[i].File == file) return int(i);
         return -1;
     }
-    // A name which would write over a file, also one of a name that only looks different to us
+    // A name which would write over a file, also one of a name that only looks different to a reader
     bool Taken(std::string_view name) const {
         std::error_code ec;
         return !folder.empty() && std::filesystem::exists(PathOf(name), ec);

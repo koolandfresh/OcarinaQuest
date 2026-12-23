@@ -122,7 +122,7 @@ inline bool data(Output& out,uint32_t w,uint32_t pc,bool last) {
 #include "media.inc"
 
 inline bool candidate(uint32_t w) {
-    // Preserve the byte-identical fast paths of every earlier milestone.
+    // Keep the fast paths of the simpler forms byte-identical.
     if((w&0x0e000010)==0x06000010)return true;
     if(w&0x0c000000)return false;
     if((w&0x0fff0ff0)==0x016f0f10 || (w&0x0f8000f0)==0x00800090 ||

@@ -92,7 +92,7 @@ Mm3dSingleScreen::Mm3dSingleScreen(std::function<std::int64_t()> globalTimeUs)
     mCore->host.layout_draw = [this](Mm3dDekui::Memory& memory, uint32_t layout, uint32_t root, uint32_t pass) {
         return mButtonOverlay->Capture(memory, layout, root, pass);
     };
-    // Sole owner of the inline-chord look choice:
+    // The only place the inline-chord look is chosen:
     // TRIAEVUM_MM3D_INLINE_CHORDS=abbreviated (default) | chord.
     if (const char* style = std::getenv("TRIAEVUM_MM3D_INLINE_CHORDS"))
         if (const auto parsed = Mm3dButtonOverlay::ParseInlineChordStyle(style))

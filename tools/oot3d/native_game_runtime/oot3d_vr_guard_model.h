@@ -1,8 +1,8 @@
 #pragma once
 
-// Runtime version of the possessed-knight prototype's build_knight.py.
-// Fit the player's soldier to the loaded En_Ik skeleton. Never ship a CMB
-// or write to the RomFS. Both input layouts are specific to the EUR title.
+// Builds the possessed knight's model at run time: the player's soldier is
+// fitted to the loaded En_Ik skeleton in memory. No CMB is stored and the
+// RomFS is not written. Both input layouts are specific to the EUR title.
 #include <algorithm>
 #include <array>
 #include <cmath>

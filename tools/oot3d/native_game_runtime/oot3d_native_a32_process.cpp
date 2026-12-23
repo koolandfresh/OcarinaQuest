@@ -385,7 +385,7 @@ bool DecodeEnum(const nlohmann::json& encoded, Enum maximum, Enum& output) {
 } // namespace
 
 // An observable exit without an exception (thrown exits are costly: the C++ unwinder walks every
-// generated frame and scans every loaded library for each). With a module that honours exit requests (F07 option 2) and runs now, the block
+// generated frame and scans every loaded library for each). With a module that honours exit requests and runs now, the block
 // returns like a block limit at pc and the loop goes on there, as after a thrown exit; false: throw.
 // TRIAEVUM_THROWING_EXITS=1 keeps the exceptions (comparisons).
 bool RequestCompiledModuleObservableExit(uint32_t pc, oot3d::recomp::a32::GuestState& state) noexcept {

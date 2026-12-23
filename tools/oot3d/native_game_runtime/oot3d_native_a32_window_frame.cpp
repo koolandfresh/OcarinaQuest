@@ -49,7 +49,7 @@ namespace {
 // - VrGameAudioFade: the game's sound faded out as a hold begins (the panel, a quit) and in as it ends, not cut
 std::optional<std::chrono::steady_clock::time_point> vrQuitFade;
 bool vrVisualHold = false;
-// - the game over's page (vrGameOver): our panel shows its question; the player's own input is withheld from the game
+// - the game over's page (vrGameOver): the VR panel shows its question; the player's own input is withheld from the game
 //   and an answer chosen on the panel is given as the game's own - its cursor put on it, then A
 struct VrGameOverDrive {
   bool Page = false;            // The game's game-over page is up (its question, or its way to one)
@@ -119,12 +119,12 @@ void FadeInVrGameAudio(int32_t rate) {
   vrAudioFade.FadeInFrames = rate > 0 ? static_cast<uint32_t>(VrGameAudioFade::kFade * rate) : 0U;
 }
 
-// Our menus over a held game (the pause panel, the in-game menu, the VR settings window): the game's frames stop,
+// The host's menus over a held game (the pause panel, the in-game menu, the VR settings window): the game's frames stop,
 // its sound does not. The game's main thread (the guest's primary thread: its frames, its actors, its requests for
 // sounds) is parked, while the guest clock keeps going and the DSP's frames are still mixed, so the game's sound
 // threads go on playing what they play - the music's sequences, the ambience, the tails of sounds already started.
-// Nothing the game would start in a frame is started. TRIAEVUM_PAUSE_SOUND=0: the old way (no game sound while
-// held, faded out as the hold begins). TRIAEVUM_PAUSE_SOUND_TRACE=1: a line a second while it runs, and the open
+// Nothing the game would start in a frame is started. TRIAEVUM_PAUSE_SOUND=0: no game sound while
+// held, faded out as the hold begins. TRIAEVUM_PAUSE_SOUND_TRACE=1: a line a second while it runs, and the open
 // and close.
 bool HeldGameSoundEnabled() {
   static const bool enabled = [] {
@@ -140,7 +140,7 @@ bool HeldGameSoundTrace() {
   }();
   return enabled;
 }
-bool vrHeldGameSound = false;   // This host frame: the game held under our menu, its sound running
+bool vrHeldGameSound = false;   // This host frame: the game held under a host menu, its sound running
 
 // The host's own sounds over the game's (the pause panel's sounds, its song demo, the volume's preview tone) while
 // the game's sound runs on under a menu: mixed into the game's samples on their way to the output, so they neither
@@ -280,14 +280,14 @@ Oot3dNativeGame::NativeGuestClockDeadlineResolution AdvanceGuestClockTo(
 // frame has not finished it. Its mesh uploads (0x348BE4: effects' trails and sparks, arrows, enemies' parts) sleep
 // 100 us between their GL steps and go on filling whichever buffer is bound when they wake. The host calls into
 // the game between its frames (the VR hands' line tests, the sword's sparks, an arrow put on the string, the
-// trials' spawns), and several of those calls upload a mesh themselves. Made while the game's thread slept inside
-// an upload, such a call left its own - smaller - buffer bound; the game's glBufferSubData (0x2D14C4) checks no
-// bounds, so the rest of the first mesh went over the end of that buffer and over the graphics heap's block
-// headers. The heap's free list was lost, its next allocation returned nothing, and the game faulted on the
-// missing buffer record (pc 0x002C156C, lr 0x00348EA8) or wherever it met the damage first.
+// trials' spawns), and several of those calls upload a mesh themselves. Made while the game's thread sleeps inside
+// an upload, such a call leaves its own - smaller - buffer bound; the game's glBufferSubData (0x2D14C4) checks no
+// bounds, so the rest of the first mesh goes over the end of that buffer and over the graphics heap's block
+// headers. The heap's free list is lost, its next allocation returns nothing, and the game faults on the
+// missing buffer record (pc 0x002C156C, lr 0x00348EA8) or wherever it meets the damage first.
 // So a guest run is carried on through such short sleeps, on the guest clock, until the game's thread waits for
 // something else: up to `deadlineTick` - the sleeps the next refresh's clock advance would have run anyway, only
-// run before the host's calls instead of after them. TRIAEVUM_GUEST_SLEEP_SETTLE=0: as before (tests).
+// run before the host's calls instead of after them. TRIAEVUM_GUEST_SLEEP_SETTLE=0: not carried on (tests).
 struct GuestSleepSettle {
   uint32_t Sleeps = 0;
   uint64_t Ticks = 0;
@@ -662,7 +662,7 @@ bool NativeA32WindowSession::RunFrame() {
                          (Fast::Vr::Requested() &&
                           preparationScreen.CurrentPhase() == Oot3dNativeGame::NativePreparationScreen::Phase::Shaders) ||
                          (freezeFrame != 0U && frameCount >= freezeFrame);
-  // Held by one of our menus alone: the game's sound runs on (RunHeldGameSound) - not while the headset is away,
+  // Held by one of the host's menus alone: the game's sound runs on (RunHeldGameSound) - not while the headset is away,
   // a quit fades out, the shader screen is up or a test freeze holds it
   {
     const bool menuHold = inGameMenu.HoldsGame() || vrSettingsHold || VrPauseHoldsGame();
@@ -800,7 +800,7 @@ bool NativeA32WindowSession::RunFrame() {
   if constexpr (Randomizer::Enabled) {
     Randomizer::Wallet.Update(process.Memory());
     Randomizer::Hands.Update(process);
-    // The page for our own message texts, before the process's thread runs
+    // The page for the host's own message texts, before the process's thread runs
     static bool mapped = false;
     if (!mapped) {
       std::string error;
@@ -1291,11 +1291,11 @@ bool NativeA32WindowSession::RunFrame() {
                      Fast::Vr::LatestHand(Fast::Vr::kRightHand, &clock) ? clock.Time : -1.0, text.c_str());
       }
     }
-    // The game over's page (EUR code.bin, traced in play): the play state's game-over state (+0x318C) is 3..6 while it runs (1, 2
+    // The game over's page (EUR code.bin): the play state's game-over state (+0x318C) is 3..6 while it runs (1, 2
     // Link dying); its page runs on the lower screen's controller ([0x5C588C]), whose step (+0x8) goes 1-3 as "GAME OVER"
     // comes up, 4 asks save?, 5-9 its answer's work (the save), 10 asks continue?, 11 on its answer's way out; its cursor
     // (+0x10, s32) 0 on the first answer - yes - and A takes the answer under it. The 3DS draws it on the lower screen,
-    // which VR never shows: our panel asks instead (ShowVrGameOverPanel), the answer given as the game's own
+    // which VR never shows: the VR panel asks instead (ShowVrGameOverPanel), the answer given as the game's own
     {
       auto &memory = process.Memory();
       auto &drive = vrGameOver;
@@ -1473,7 +1473,7 @@ bool NativeA32WindowSession::RunFrame() {
       // open, worked with the right controller's pointer (aim, pull the trigger, drag, let go); the
       // wrist only has the HUD and the Ocarina's button. Its assignment is written here.
       // Off: the 3DS's own Items page is the one item selection, worked with the pause screens'
-      // pointer; TRIAEVUM_VR_ITEM_GRID=1 brings this grid back for comparison
+      // pointer; TRIAEVUM_VR_ITEM_GRID=1 turns this grid on, for comparison
       static const bool itemGrid = std::getenv("TRIAEVUM_VR_ITEM_GRID") != nullptr;
       const bool pauseGrid = itemGrid && vrPausePage == kVrPauseItems && VrFirstPersonStick(vrStick);
       SetVrWristGridOpen(pauseGrid);
@@ -1555,7 +1555,7 @@ bool NativeA32WindowSession::RunFrame() {
     if (std::exchange(stowAfterArrow, false)) VrRequestEmptyHands();
     if (stowForStory) {
       ClearVrWheelSelection();
-      // Removing our nocked arrow already invokes Actor_Kill this frame. Put away the bow next frame.
+      // Removing the nocked arrow already invokes Actor_Kill this frame. Put away the bow next frame.
       stowAfterArrow = VrRemoveArrowBeforeStow();
       if (!stowAfterArrow) VrRequestEmptyHands();
       std::fprintf(stderr, "TRIAEVUM_VR cutscene %s: cancel item actions and stow equipment\n", story ? "start" : "end");
@@ -2423,7 +2423,7 @@ bool NativeA32WindowSession::RunFrame() {
       return value != nullptr && *value != '\0' && *value != '0';
     }();
     // The game's sound out as a hold begins (before the panel's own sounds of the frame are queued) and in as it ends.
-    // With the game's sound running on under our menus (HeldGameSoundEnabled) only a quit's fade takes it out: the
+    // With the game's sound running on under the host's menus (HeldGameSoundEnabled) only a quit's fade takes it out: the
     // panel's hold and a save's frames under it keep it (a save's frames with their effects muted: UpdateVrSound)
     if (Fast::Vr::Active() && Fast::Vr::SmoothTransitions() && panelAudio) {
       static bool soundHeld = false;
@@ -2653,7 +2653,7 @@ bool NativeA32WindowSession::RunFrame() {
   // (its menu presses, waits and captures keep working over the held game).
   if (guestHeld && devWarp != nullptr && devLab) UpdateDevLab(frameCount);
 #endif
-  // Held under our menu: the game's sound for this host frame's time, its frames still held
+  // Held under a host menu: the game's sound for this host frame's time, its frames still held
   if (vrHeldGameSound) RunHeldGameSound(wallElapsedSeconds);
   const uint32_t guestRefreshIterations =
       std::max<uint32_t>(1U, guestRefreshesDue);
@@ -3993,7 +3993,7 @@ bool NativeA32WindowSession::UpdateGuestServicesForRefresh(
 }
 
 // The DSP's frames the guest clock reached: each mixed, the game's sound threads run between them (they answer
-// each frame's interrupt), and the sound played. Once a guest refresh, and while our menus hold the game's frames
+// each frame's interrupt), and the sound played. Once a guest refresh, and while the host's menus hold the game's frames
 // (RunHeldGameSound)
 void NativeA32WindowSession::MixGuestAudioFrames() {
   auto &hostServices = *hostServicesStorage;
@@ -4048,7 +4048,7 @@ void NativeA32WindowSession::MixGuestAudioFrames() {
                           audioSamples.end());
   }
   // VR: a save's frames run under the panel (vrVisualHold) are not heard (with the game's sound running on under
-  // our menus they are: their effects muted by UpdateVrSound, the music and ambience as ever); otherwise faded in
+  // the host's menus they are: their effects muted by UpdateVrSound, the music and ambience as ever); otherwise faded in
   // after a hold
   if (Fast::Vr::Active() && audioPlayer != nullptr && !audioSamples.empty())
     FadeVrFileMusic(audioSamples, audioPlayer->GetSampleRate());
@@ -4056,7 +4056,7 @@ void NativeA32WindowSession::MixGuestAudioFrames() {
     if (vrVisualHold && !HeldGameSoundEnabled()) audioSamples.clear();
     else if (audioPlayer != nullptr && audioPlayer->IsInitialized()) NoteVrGameAudio(audioSamples, audioPlayer->GetSampleRate());
   }
-  // The host's sounds over the game's while our menus are up (the panel's, the preview tone)
+  // The host's sounds over the game's while its menus are up (the panel's, the preview tone)
   if (!launch.DisableAudio) MixVrHostVoices(audioSamples);
   // Directional sound's output thread plays the game's sound while it owns the player (this refresh's frames,
   // as the game thread leaves them, handed to it here)
@@ -4077,7 +4077,7 @@ void NativeA32WindowSession::MixGuestAudioFrames() {
   }
 }
 
-// Our menus over a held game (vrHeldGameSound): the guest clock advanced by the host frame's time in the game's
+// The host's menus over a held game (vrHeldGameSound): the guest clock advanced by the host frame's time in the game's
 // refreshes, the game's primary thread parked meanwhile - its frame does not run (no VBlank is given, no input is
 // sampled; a wake it already had waits for it) - and the DSP's frames of that time mixed and played. The other
 // guest threads run as ever: the sound threads go on with what is playing. When the hold ends the game's next
@@ -4958,7 +4958,7 @@ void NativeA32WindowSession::PresentVisualFrame(
         bool selectedNewVisualFrame = false;
         // VR: where between the previous and the latest game frame this picture samples, on the game's refresh
         // timeline (VrSampleClock), instead of the scheduler's 30 Hz sample phase, which is not tied to when a
-        // game frame arrives: with it the in-between pictures were not evenly spaced in game time
+        // game frame arrives: with it the in-between pictures are not evenly spaced in game time
         const bool vrSamples = Fast::Vr::Active() && VrSampleClockEnabled() &&
                                visualSampleCadence.FixedSampleMultiplier() == 0U;
         const auto vrSampleAlpha = [&](float schedulerAlpha) {
@@ -5134,7 +5134,7 @@ void NativeA32WindowSession::PresentVisualFrame(
             }
             if (VrCanonicalPassLazy(sample)) {
               // VR: nothing reads the game's own framebuffer in play (no dependency flush in whole
-              // sessions), yet this pass cost the render thread as much as an eyes' picture, thirty
+              // sessions), yet this pass costs the render thread as much as an eyes' picture, thirty
               // times a second (on the Quest about 4.6 ms a frame against the eyes' 4.5 ms). Left out
               // until its image is wanted: CatchUpCanonicalFrames.
               vrCanonicalStale = true;
@@ -6434,7 +6434,7 @@ void NativeA32WindowSession::CatchUpCanonicalFrames() {
   vrCanonicalStale = false;
   // Behind the curtain, closed or closing, the cinema's first flat picture wanting the game's own (play ended to the
   // title or a menu): the frames left out are play's last, black under its fade: not made - their scene's flat pipelines
-  // were the seconds-long stall there, and nothing of them is seen
+  // would be a stall of seconds there, and nothing of them is seen
   if (Fast::Vr::Active() && Fast::Vr::SmoothTransitions() && Fast::Vr::CurtainClosed() && Fast::Vr::RenderCinema()) {
     for (const auto *frame : {&previousVisualFrame, &latestVisualFrame})
       if (frame->has_value() && (*frame)->Sequence > vrCanonicalThrough) vrCanonicalThrough = (*frame)->Sequence;

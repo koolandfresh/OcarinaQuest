@@ -39,7 +39,7 @@ Bus Open(std::vector<uint8_t> file, uint32_t language) {
     bus.Words = {{Babble::Archive, File}, {Babble::Entries, File + 16}, {Babble::Language, language}};
     return bus;
 }
-// A file of our own: plain ones, questions, ones which close by themselves and one which leads on
+// A made-up file: plain ones, questions, ones which close by themselves and one which leads on
 std::vector<uint8_t> Own() {
     std::vector<uint8_t> f(16 + 96 * 60);
     const auto word = [&](size_t at, uint32_t v) { std::memcpy(&f[at], &v, 4); };

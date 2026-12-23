@@ -909,4 +909,178 @@ TEST(AzaharTexturePackImport, RecognizesTitleFolderNames) {
     EXPECT_FALSE(ParseAzaharTitleFolderName("000400000003350G").has_value());
 }
 
+// A player's folder holds a pack however much of its archive was copied: the
+// pack's own folder is the one its pack.json lies in.
+TEST_F(Oot3dAzaharTexturePackTest, FindsThePackRootInAPlayersFolder) {
+    using Oot3d::Renderer::FindAzaharTexturePackRoot;
+    const auto touch = [](const std::filesystem::path& file) {
+        std::filesystem::create_directories(file.parent_path());
+        std::ofstream(file, std::ios::binary) << "x";
+    };
+    const std::string texture = "tex1_128x128_083287DDE382AE8F_13_mip0.png";
+
+    EXPECT_TRUE(FindAzaharTexturePackRoot({}).empty());
+    EXPECT_TRUE(FindAzaharTexturePackRoot(Root / "absent").empty());
+    const auto empty = Root / "empty";
+    std::filesystem::create_directories(empty / "CHARACTERS");
+    EXPECT_TRUE(FindAzaharTexturePackRoot(empty).empty());
+
+    // The pack's own folder copied as it is.
+    const auto flat = Root / "flat";
+    touch(flat / "pack.json");
+    touch(flat / "ENVIRONMENT" / texture);
+    EXPECT_EQ(FindAzaharTexturePackRoot(flat), flat);
+
+    // The whole archive unpacked into the folder, other files beside it.
+    const auto archive = Root / "archive";
+    const auto inner = archive / "Some Pack (4K)" / "user" / "load" / "textures" / "0004000000033500";
+    touch(inner / "pack.json");
+    touch(inner / "UI" / "GERMAN" / texture);
+    touch(archive / "Some Pack (4K)" / "extras" / "pictures" / "noise.png");
+    touch(archive / "extras" / "readme.txt");
+    EXPECT_EQ(FindAzaharTexturePackRoot(archive), inner);
+
+    // No pack.json: the folder itself, read with the legacy defaults, as long
+    // as a texture named by its hash lies beneath it.
+    const auto bare = Root / "bare";
+    touch(bare / "0004000000033600" / "LINK" / texture);
+    EXPECT_EQ(FindAzaharTexturePackRoot(bare), bare);
+    const auto unrelated = Root / "unrelated";
+    touch(unrelated / "photos" / "holiday.png");
+    EXPECT_TRUE(FindAzaharTexturePackRoot(unrelated).empty());
+
+    // A pack.json without a picture beneath it is not a pack.
+    const auto hollow = Root / "hollow";
+    touch(hollow / "pack.json");
+    EXPECT_TRUE(FindAzaharTexturePackRoot(hollow).empty());
+
+    // Two packs side by side: the first by name.
+    const auto two = Root / "two";
+    touch(two / "B 4K" / "pack.json");
+    touch(two / "B 4K" / texture);
+    touch(two / "A 1080p" / "pack.json");
+    touch(two / "A 1080p" / texture);
+    EXPECT_EQ(FindAzaharTexturePackRoot(two), two / "A 1080p");
+}
+
+// The decoded pictures are kept within a budget: the renderer has its own
+// copies on the GPU, and a picture let go is decoded again when asked for.
+TEST_F(Oot3dAzaharTexturePackTest, KeepsDecodedPicturesWithinTheirBudget) {
+    using Oot3d::Renderer::AzaharTextureResolveState;
+    const auto pack = Root / "budget_pack";
+    std::filesystem::create_directories(pack);
+    std::ofstream(pack / "pack.json") << R"({"options":{"use_new_hash":true,"flip_png_files":true}})";
+
+    struct Texture {
+        std::array<uint8_t, 256> Native{};
+        std::vector<uint8_t> Rgba;
+        uint64_t Hash = 0;
+    };
+    std::array<Texture, 3> textures;
+    for (size_t index = 0; index < textures.size(); ++index) {
+        auto& texture = textures[index];
+        for (size_t byte = 0; byte < texture.Native.size(); ++byte)
+            texture.Native[byte] = static_cast<uint8_t>((byte * (11U + index * 6U) + index) & 0xFFU);
+        texture.Rgba.assign(8U * 8U * 4U, static_cast<uint8_t>(40U + index * 60U));
+        texture.Hash = Oot3d::Renderer::AzaharCityHash64(texture.Native);
+        Oot3d::Renderer::WriteAzaharTexturePng(
+            pack / Oot3d::Renderer::MakeAzaharTextureFilename(8U, 8U, texture.Hash, 0U, 0U), 8U, 8U, texture.Rgba);
+    }
+    const auto request = [&](size_t index) {
+        return Oot3d::Renderer::AzaharTextureRequest{8U, 8U, 0U, 0U, textures[index].Native, textures[index].Rgba};
+    };
+    // An 8 x 8 picture and its levels (4 x 4, 2 x 2, 1 x 1).
+    constexpr uint64_t pictureBytes = (64U + 16U + 4U + 1U) * 4U;
+
+    Oot3d::Renderer::AzaharTexturePackRuntime runtime;
+    runtime.Configure({.LoadCustomTextures = true, .UserDirectory = Root, .LoadDirectory = pack});
+    runtime.WaitForPendingLoads();
+    ASSERT_EQ(runtime.Snapshot().IndexedTextures, textures.size());
+
+    // Within the grace time nothing is let go, whatever the budget: a picture
+    // waiting for its upload is asked for again and again.
+    runtime.SetDecodedPictureBudget(0U, 3600.0);
+    for (size_t index = 0; index < textures.size(); ++index) ASSERT_NE(runtime.ResolveAndMaybeDump(request(index)), nullptr);
+    EXPECT_EQ(runtime.Snapshot().LoadedTextures, textures.size());
+    EXPECT_EQ(runtime.Snapshot().DecodedBytes, pictureBytes * textures.size());
+    EXPECT_EQ(runtime.Snapshot().ReleasedTextures, 0U);
+    runtime.TrimDecodedPictures();
+    EXPECT_EQ(runtime.Snapshot().LoadedTextures, textures.size());
+
+    // Room for two, no grace: the one asked for longest ago goes.
+    (void)runtime.PollQueued(textures[0].Hash);   // the first is the freshest now
+    runtime.SetDecodedPictureBudget(pictureBytes * 2U, 0.0);
+    EXPECT_EQ(runtime.Snapshot().LoadedTextures, 2U);
+    EXPECT_EQ(runtime.Snapshot().DecodedBytes, pictureBytes * 2U);
+    EXPECT_EQ(runtime.Snapshot().ReleasedTextures, 1U);
+    EXPECT_EQ(runtime.PollQueued(textures[0].Hash).State, AzaharTextureResolveState::Ready);
+    EXPECT_EQ(runtime.PollQueued(textures[2].Hash).State, AzaharTextureResolveState::Ready);
+    EXPECT_EQ(runtime.PollQueued(textures[1].Hash).State, AzaharTextureResolveState::Missing);
+
+    // The one let go comes back when the renderer asks for it again, and the
+    // budget still holds.
+    EXPECT_EQ(runtime.PollOrQueue(textures[1].Hash).State, AzaharTextureResolveState::Pending);
+    runtime.WaitForPendingLoads();
+    const auto back = runtime.PollOrQueue(textures[1].Hash);
+    ASSERT_EQ(back.State, AzaharTextureResolveState::Ready);
+    ASSERT_NE(back.Replacement, nullptr);
+    EXPECT_EQ(*back.Replacement->Rgba8, textures[1].Rgba);
+    EXPECT_EQ(runtime.Snapshot().LoadedTextures, 2U);
+    EXPECT_LE(runtime.Snapshot().DecodedBytes, pictureBytes * 2U);
+    EXPECT_EQ(runtime.Snapshot().ReleasedTextures, 2U);
+    EXPECT_EQ(runtime.Snapshot().FailedLoads, 0U);
+
+    // A hash the pack does not hold stays missing: nothing to queue.
+    EXPECT_EQ(runtime.PollOrQueue(0x1234U).State, AzaharTextureResolveState::Missing);
+    EXPECT_EQ(runtime.Snapshot().PendingLoads, 0U);
+
+    // A picture held by its user outlives the pack's letting go of it.
+    const auto held = runtime.PollQueued(textures[1].Hash).Replacement;
+    ASSERT_NE(held, nullptr);
+    runtime.SetDecodedPictureBudget(0U, 0.0);
+    EXPECT_EQ(runtime.Snapshot().LoadedTextures, 0U);
+    EXPECT_EQ(runtime.Snapshot().DecodedBytes, 0U);
+    EXPECT_EQ(*held->Rgba8, textures[1].Rgba);
+}
+
+// Many pictures asked for at once are decoded on several threads and all
+// arrive, each its own.
+TEST_F(Oot3dAzaharTexturePackTest, DecodesManyPicturesAskedForTogether) {
+    using Oot3d::Renderer::AzaharTextureResolveState;
+    const auto pack = Root / "many_pack";
+    std::filesystem::create_directories(pack);
+    std::ofstream(pack / "pack.json") << R"({"options":{"use_new_hash":true,"flip_png_files":true}})";
+    constexpr size_t count = 48U;
+    std::vector<std::array<uint8_t, 256>> natives(count);
+    std::vector<std::vector<uint8_t>> pictures(count);
+    std::vector<uint64_t> hashes(count);
+    for (size_t index = 0; index < count; ++index) {
+        for (size_t byte = 0; byte < natives[index].size(); ++byte)
+            natives[index][byte] = static_cast<uint8_t>((byte * 7U + index * 13U) & 0xFFU);
+        pictures[index].assign(64U * 64U * 4U, static_cast<uint8_t>(index * 5U));
+        hashes[index] = Oot3d::Renderer::AzaharCityHash64(natives[index]);
+        Oot3d::Renderer::WriteAzaharTexturePng(
+            pack / Oot3d::Renderer::MakeAzaharTextureFilename(8U, 8U, hashes[index], 0U, 0U), 64U, 64U,
+            pictures[index]);
+    }
+    std::vector<uint8_t> nativeRgba(8U * 8U * 4U, 0U);
+
+    Oot3d::Renderer::AzaharTexturePackRuntime runtime;
+    runtime.Configure({.LoadCustomTextures = true, .UserDirectory = Root, .LoadDirectory = pack});
+    runtime.WaitForPendingLoads();
+    for (size_t index = 0; index < count; ++index) {
+        const auto queued = runtime.ResolveOrQueue({8U, 8U, 0U, 0U, natives[index], nativeRgba});
+        EXPECT_NE(queued.State, AzaharTextureResolveState::Missing) << index;
+    }
+    runtime.WaitForPendingLoads();
+    for (size_t index = 0; index < count; ++index) {
+        const auto ready = runtime.PollQueued(hashes[index]);
+        ASSERT_EQ(ready.State, AzaharTextureResolveState::Ready) << index;
+        EXPECT_EQ(ready.Replacement->Width, 64U);
+        EXPECT_EQ(*ready.Replacement->Rgba8, pictures[index]) << index;
+    }
+    EXPECT_EQ(runtime.Snapshot().FailedLoads, 0U);
+    EXPECT_EQ(runtime.Snapshot().PendingLoads, 0U);
+}
+
 } // namespace

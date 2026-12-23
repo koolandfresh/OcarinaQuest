@@ -110,7 +110,7 @@ std::atomic<uint32_t> gFirstPersonPlay{0U};   // The play state first person was
 // The town - the Market Entrance (scenes 27-29), the back alley (30, 31), the Market (32-34) and the
 // Temple of Time's front (35-37) - is built by the 3DS for its fixed cameras: models of what those
 // cameras see and no more. In VR it is first person like everywhere else, built up for it by
-// oot3d_vr_town.cpp (vr.cfg first_person_town). There is no third-person option: the old key
+// oot3d_vr_town.cpp (vr.cfg first_person_town). There is no third-person option: the key
 // vr.cfg fixed_camera_view is read and ignored.
 constexpr uint32_t kPlaySceneNumber = 0x104U;   // The play state's scene, as the issue log reads it
 // The view the game's camera last submitted (eye, at, up in the world; VrSubmittedView)
@@ -781,8 +781,8 @@ void FaceBillboard(uint32_t view, oot3d::recomp::a32::MemoryBus &memory) {
 
 // The sun's glow and the moon (its three layers): effect sprites at the game view's eye plus their
 // offset (play+0x3194 and its opposite, about 3000 units), turned by the current view's billboard
-// as they are set (0x2C517C passes view+0x174). Facing the head's plane they turned and warped as
-// the head did; facing the eye from their own direction, with the world's up, they hold still in
+// as they are set (0x2C517C passes view+0x174). Facing the head's plane they would turn and warp as
+// the head does; facing the eye from their own direction, with the world's up, they hold still in
 // the sky. Entries: sun 0x2CEBD0, moon 0x2CE904 (r1 the eye, r2 the offset, s0 the alpha). Only
 // the one in front of the head is set: they are opposite each other, so the other is out of sight.
 constexpr uint32_t kDrawSunSprite = 0x002CEBD0U;
@@ -1179,7 +1179,7 @@ std::vector<uint32_t> VrBlockEntryHooks() {
     hooks.push_back(kGreatFairyLimb);
     hooks.push_back(kVrParticleSpawn);
     hooks.push_back(kNayrusLoveAlphaSet);        // Nayru's Love's strobe as it runs out made a slow pulse
-    // The sword rework's probes: whether hooks fire in the collision pass - counted only, oot3d_vr_combat.h
+    // Probes: whether the sword's hooks fire in the collision pass - counted only, oot3d_vr_combat.h
     if (std::getenv("TRIAEVUM_VR_SWORD_HOOK_PROBE") != nullptr)
         hooks.insert(hooks.end(), {kSwordProbeAttackLoop, kSwordProbeQuadVsSpheres, kSwordProbeQuadVsCylinder,
                                    kSwordProbeQuadVsTris, kSwordProbeQuadVsQuad});
@@ -3311,7 +3311,7 @@ bool VrModelFactoryBusy(oot3d::recomp::a32::MemoryBus &memory) {
 // time, once every object before it has loaded; 19 entries at most (the bank's size). Then
 // Actor_Spawn: En_Tite 0x1B with params -2 (the blue one, which hops on water; object 0x16),
 // En_Okuta 0x0E (object 0x07). Each time the field is entered as an adult, two seconds in. Places
-// read off the field's own geometry from above. Also Red
+// lie on the field's own geometry. Also Red
 // Tektites in the canyon before the Gerudo Valley exit and Mad Scrubs among the trees by the trials
 // cave.
 // TRIAEVUM_VR_FIELD_ENEMIES=0: none.
@@ -4071,7 +4071,7 @@ namespace {
 // offset, +0x10 position, +0x1C/+0x1D tilt in degrees, +0x1E frame). Each drawn bolt has its own model,
 // PlayState+0x33B4 + 4 x index: its position goes to model+0x3C and its tilted, scaled 3x4 to model+0x54, then
 // 0x371EAC queues the model and passes the current view's billboard (view+0x174, the view at 0x5BE5B8+0xFC) to
-// its vtable[2]. In VR that billboard holds the head's axes (FaceBillboard), so a bolt rolled and tilted with the
+// its vtable[2]. In VR that billboard holds the head's axes (FaceBillboard), so a bolt would roll and tilt with the
 // head. At the block before that call, 0x4603CC (r5 the bolt's index, r0 PlayState+0x3190 + 4 x index), the
 // billboard is replaced by one that faces the eyes from the bolt's position with the world's up, as the sun and
 // moon are (FaceSkySprite); at 0x460470, the loop's next step, the view's own billboard is put back.
@@ -4508,7 +4508,7 @@ bool UpdateVrCinema(oot3d::recomp::a32::MemoryBus &memory) {
                      "0x%X, cutscene state %u -> %s\n",
                      game, kind, running, gameMode, cutsceneIndex, cutscene, want ? "cinema" : "play");
     const auto now = std::chrono::steady_clock::now();
-    // ---- The smooth transitions (Fast::Vr::SmoothTransitions; TRIAEVUM_VR_TRANSITIONS=0 the old hard switches) ----
+    // ---- The smooth transitions (Fast::Vr::SmoothTransitions; TRIAEVUM_VR_TRANSITIONS=0 hard switches) ----
     // Play ending: the play state running in first person, then the save's game mode leaves 0 - Quit to the title, the
     // game over's "no", the bed's Boss Challenge, a replayed fight left. The game fades its picture out and then ends the
     // state; meanwhile this stays play (no cinema: the eyes and the hands, the camera hook's first person), the curtain

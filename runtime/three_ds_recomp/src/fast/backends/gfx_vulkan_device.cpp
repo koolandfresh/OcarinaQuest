@@ -1507,11 +1507,13 @@ void GfxRenderingAPIVulkan::CreateSwapchainResources() {
             mirrorImages = std::min(mirrorImages, support.Capabilities.maxImageCount);
         auto mirrorFormat = surfaceFormat;
 #if defined(_WIN32)
-        if (mVrDirect) {
+        if (mVrDirect && VrVulkan::DirectImagesSrgb()) {
             // The XR image is sRGB even though the render view is UNORM.
             // Blitting reads the image format, decoding the source to linear.
             // Encode it again for the desktop. An ordinary UNORM canvas
-            // already copies encoded bytes and must keep its UNORM target.
+            // already copies encoded bytes and must keep its UNORM target,
+            // and so must the fake headset's images, which are UNORM too:
+            // a blit into an sRGB target would encode them a second time.
             for (const auto& candidate : support.Formats) {
                 if (candidate.colorSpace != VK_COLOR_SPACE_SRGB_NONLINEAR_KHR ||
                     (candidate.format != VK_FORMAT_B8G8R8A8_SRGB && candidate.format != VK_FORMAT_R8G8B8A8_SRGB))

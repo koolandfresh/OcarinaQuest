@@ -330,7 +330,7 @@ void NativeA32WindowSession::Setup() {
                                                                  manifest->RomFsImageSize, Oot3dA32Window::kVrPauseOcarinaNote,
                                                                  {{7, 0}, {5, 0}, {6, 0}})) {
       // The game's own envelope constants and its effect bus A reverb (nn::snd FxReverb set up at 0x465AA0 and
-      // appended to AUX A), both read from the user's code.bin (EUR rev 0 layouts; another code.bin fails their
+      // appended to AUX A), both read from the player's code.bin (EUR rev 0 layouts; another code.bin fails their
       // checks and leaves the demo with the approximate envelope and dry)
       std::optional<Oot3dNativeGame::NativeAudioReverbEffect> reverb;
       try {
@@ -407,11 +407,27 @@ void NativeA32WindowSession::Setup() {
     const auto settingsDirectory = settingsPath.empty()
                                        ? std::filesystem::path{}
                                        : std::filesystem::absolute(settingsPath, settingsError).parent_path();
+    auto textureLoadDirectory = launch.Routing.TextureLoadDirectory;
+#if defined(_WIN32)
+    // The player's own texture pack: a folder named Textures beside the game's program, read once here.
+    // The pack's own folder is found in it however much of its archive was copied (a title-ID folder,
+    // the whole archive), so the region a pack names its folder by does not matter. It takes the place
+    // of the launch profile's folder; the VR menu's HD textures row (vr.cfg hd_textures) draws with it
+    // or with the game's own textures.
+    if (Fast::Vr::Requested()) {
+      const auto folder = std::filesystem::u8path(Fast::Vr::DataDirectory()).parent_path() / "Textures";
+      const auto pack = Oot3d::Renderer::FindAzaharTexturePackRoot(folder);
+      if (!pack.empty()) textureLoadDirectory = pack;
+      Fast::Vr::SetTexturePackFound(!pack.empty());
+      std::fprintf(stderr, "TRIAEVUM_VR texture pack: %s%s\n",
+                   pack.empty() ? "none in " : "found in ", (pack.empty() ? folder : pack).string().c_str());
+    }
+#endif
     // Azahar names texture folders by the installed title's program ID:
     // --title-id, else the one the process image's exheader carries.
     Oot3d::Renderer::AzaharTexturePackRuntime::Instance().SetHostDefaults({
         .TitleId = launch.Routing.TitleId ? launch.Routing.TitleId : manifest->ProgramId,
-        .LoadDirectory = launch.Routing.TextureLoadDirectory,
+        .LoadDirectory = textureLoadDirectory,
         .DumpDirectory = launch.Routing.TextureDumpDirectory,
         .SettingsDirectory = settingsError ? std::filesystem::path{} : settingsDirectory,
     });
@@ -1807,7 +1823,7 @@ void NativeA32WindowSession::Setup() {
   auto &nativeUiTextureProvider = nativeUiTextureProviderStorage.emplace(
       picaMemoryView, topScreenTextureOverridePackPointer);
   // The single-screen HUD's sheet of small pictures, composed here from the game's own UI atlases
-  // in the RomFS and the pieces the port draws itself (oot3d_top_screen_ui_sheet.h). A user's HD
+  // in the RomFS and the pieces the port draws itself (oot3d_top_screen_ui_sheet.h). A player's HD
   // redraw of the sheet (--topscreen-ui-atlas-hd, a PNG on the same 2:1 layout) takes its place
   // whole. UI coordinates are normalized, so the sheet's resolution is free.
   if (launch.UiProfile == Oot3dNativeGame::Oot3dUiProfile::TopScreen) {

@@ -122,7 +122,7 @@ void PrintOot3dNativeGameUsage() {
 
 bool ParseOot3dNativeGameArgs(int argc, char** argv, Oot3dNativeGameLaunch& launch) {
     // The window title: the Ocarina of Time 3D project of TriAevum (UTF-8).
-    launch.Host.ApplicationName = "OcarinaQuest";   // The window's title: the public name
+    launch.Host.ApplicationName = "OcarinaQuest";   // The window's title
     launch.Host.ApplicationId = "oot3d_native_game";
     launch.Host.ConfigurationPath = "oot3d_native_game.json";
     launch.Host.BackendId = 2;

@@ -42,14 +42,13 @@ constexpr uint8_t kSelfClosingFrames = 0x5AU;
 // Where the item is held: 1.1 m ahead, a little above eye level, a comfortable distance to read it and its text at.
 // Size rule: one scale for every received item, kGetItemSize times the game's own (0.175), and twice that for the
 // long weapons and tools (kLargeModels below). The game draws all its get-item models at one scale over Link's head;
-// 0.735 is 30% of the earlier 2.45, so a small item (rupee, heart, key, map, heart container) reads as large as the
+// At 0.735 a small item (rupee, heart, key, map, heart container) reads as large as the
 // game's own size would about 1.5 m away. The long weapons and tools at 1.47 read clearly larger than the small items
 // and still stay whole above the text box.
 constexpr float kAheadMetres = 1.1F;
 constexpr float kAboveEyesMetres = 0.10F;
 constexpr float kGetItemSize = 0.735F;
-// Tests: TRIAEVUM_VR_ITEM_GET_SIZE=<times the game's size> - every received item at that one size instead (2.45: the
-// earlier size, for comparisons)
+// Tests: TRIAEVUM_VR_ITEM_GET_SIZE=<times the game's size> - every received item at that one size instead
 float TestItemSize() {
     static const float size = [] {
         const char *value = std::getenv("TRIAEVUM_VR_ITEM_GET_SIZE");
@@ -59,8 +58,7 @@ float TestItemSize() {
 }
 // The get-item text box, placed with the item (Fast::Vr::SetItemGetPanel): its top centre on the HUD panel's 400x240
 // canvas (the game's box spans about x 110..290, y 141..186), and how far below the item's centre its top edge is -
-// below the largest models (at the earlier size, 2.45, the Dungeon Map spanned about 20 degrees either side of its
-// centre; the sizes now are much smaller, so the box is well clear)
+// below the largest models, with room to spare
 constexpr float kTextBoxTop[2] = {200.0F, 141.0F};
 constexpr float kTextBoxBelowItem = 0.30F;   // Vertical offset below the item, in radians.
 // Where a trade item is shown: above the dominant hand's grip, sized in metres against the hand (about a hand's

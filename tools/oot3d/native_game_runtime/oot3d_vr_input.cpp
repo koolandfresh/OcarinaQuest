@@ -522,7 +522,7 @@ bool ApplyVrControllers(Oot3dNativeGame::NativeA32InputFrame &frame,
       const float sx = leftStick[0], sy = leftStick[1];
       leftStick[0] = firstPersonStick[0] * sx + firstPersonStick[1] * sy;
       leftStick[1] = firstPersonStick[2] * sx + firstPersonStick[3] * sy;
-      // The Quest's log: a message Link walks under, and now and then while the stick is pushed under it, the
+      // Logged: a message Link walks under, and now and then while the stick is pushed under it, the
       // stick, the turn from the game camera's heading to the walk's, and what the game is given
       static bool lastFree = false;
       static auto nextLine = std::chrono::steady_clock::time_point{};
@@ -620,8 +620,8 @@ bool ApplyVrControllers(Oot3dNativeGame::NativeA32InputFrame &frame,
   const bool a = (held & Fast::Vr::kControllerA) != 0U, b = (held & Fast::Vr::kControllerB) != 0U;
   const bool xButton = (held & Fast::Vr::kControllerX) != 0U, yButton = (held & Fast::Vr::kControllerY) != 0U;
   // Princess Ruto in Link's arms: A is the game's as ever - a door ahead opens with her carried through, otherwise A
-  // throws or puts her down, as in the game (her being left behind after doors was her carried state, fixed in
-  // oot3d_vr_combat.cpp UpdateCarry, not A).
+  // throws or puts her down, as in the game (she stays in his arms through doors by her carried state:
+  // oot3d_vr_combat.cpp UpdateCarry).
   const bool aToGame = a;
   {
     static bool lastA = false;

@@ -2,7 +2,7 @@
 
 // VR's title lettering: the "3D" after "Ocarina of Time" reads "VR" on the title screen's logo and on the file
 // select's two title strips (normal and Master Quest). Nothing of the game's art is held here: the "V" and "R" are
-// outlines of our own, drawn at start-up into the copy of each texture read from the player's own RomFS, where the
+// outlines made by this code, drawn at start-up into the copy of each texture read from the player's own RomFS, where the
 // "3D" was (same texture size and format; only the pixels round the "3D" change). A texture is repainted only when
 // it is the one this was written against (its bytes' hash); another (a mod's) is left as it is.
 //   /actor/zelda_mag.zar: Model/title_logo_jpeu.cmb and Model/title_logo_us.cmb, texture "title_all" (128x64)
