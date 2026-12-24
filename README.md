@@ -24,7 +24,7 @@
   <img src="screenshots/gear-wheel.webp" width="49%" alt="The gear wheel around Link's hand in the Temple of Time">
 </p>
 
-OcarinaQuest is an unofficial VR adaptation of *Ocarina of Time 3D*. The key word is adaptation - this has been carefully developed to ensure a fantastic VR experience. This means there may be slight changes from the original game to suit VR while ensuring the original gameplay is respected and adhered to.
+OcarinaQuest is an unofficial VR adaptation of *Ocarina of Time 3D*. The key word is adaptation - this has been carefully developed to ensure a fantastic VR experience. This means there are slight changes from the original game to suit VR while ensuring the original gameplay is respected and adhered to.
 
 **You’ll need your own copy of the Nintendo 3DS game.** OcarinaQuest does not include the game or download it for you. This repo contains no code from the game. I've completed the game on my Quest 3 both in normal and Master Quest, with extensive testing on PCVR.
 
