@@ -38,11 +38,13 @@ I heavily recommended using a usb c power bank while playing.
 
 - **120hz full speed** on the Quest 3 and PCVR
 
-- **Fully explorable market/town** The town/market in both eras is now in full first person view, with adjustments made to finish incomplete buildings. The temple of time courtyard/market is now seamless. I've had to move some NPCs to the back alley and drawbridge area to reduce the hit on framerate. On PCVR, the back alley pair are back in their original spots in the Market. The Castle Courtyard stealth area is now also in first person.
+- **Fully explorable market/town** The town/market in both eras is now in full first person view, with adjustments made to finish incomplete buildings. The temple of time courtyard/market is now seamless. I've had to move some NPCs to the back alley and drawbridge area to reduce the hit on framerate. On PCVR, everyone is back in their original spots in the Market. The Castle Courtyard stealth area is now also in first person.
 
 - **3D fences, ladders and vines on PCVR** - the original's flat scenery now has real depth when you walk up to it. You can switch it off in the menu.
 
 - **Adjusted combat for VR** (shield parry, blocking, auto-turn lock-on)
+
+- **Original or expanded content** - each new game asks whether you want the added enemies and the Cave of Trials. You can change your mind in the menu at any time, separately for each save.
 
 - **Enemies in adult era Hyrule Field**, like in the 2026 remake. I've always been irritated by being told the world is full of monsters after 7 years, when you only encounter Poe enemies in the field. Not any more!
 
@@ -58,13 +60,23 @@ I heavily recommended using a usb c power bank while playing.
 
 -  **3D binaural surround sound** 
 
-- **All weapons fully implemented into VR**, such as real bow and slingshot motions
+- **All weapons fully implemented into VR**, such as real bow and slingshot motions. Icons beside the bow show which magic arrow you have picked
 
 - **Motion based climbing** - you can manually climb vines and ladders using the VR controllers (or walk towards it and keep walking to climb with the analog stick)
 
 - **Brand new menus designed for VR** and two item selection wheels (one for gear, one for weapons, per age)
 
 - **VR Gestures**  Draw the sword and bow/slingshot (draw from behind your shoulders), change boots (touch your boots and press both triggers) and use the ocarina (raise the controller to near your mouth and press trigger) without using menus. 
+
+## Original or expanded content
+
+From version 1.3, starting a new game asks which content you want. **Original Content** has no added enemies or areas. **Expanded Content** adds the new enemies and the Cave of Trials to Hyrule Field.
+
+![The Game Content question when starting a new game](screenshots/new-game-content.webp)
+
+You can change both later under **Settings > Gameplay > World**, where you can also make King Zora move aside faster. Each save keeps its own choices, and saves from earlier versions start with both turned on.
+
+![The new World options in the settings menu](screenshots/world-options.webp)
 
 ## HD texture packs on PCVR
 
@@ -92,12 +104,25 @@ The Forest Temple with an HD texture pack:
 
 ## The town on PCVR
 
-Version 1.2 also improves the first-person town on PCVR. From the drawbridge you now see the real Hyrule Field in both eras, with grass if you have **Grass** turned on.
+Version 1.2 also improves the first-person town on PCVR. From the drawbridge you now see the real Hyrule Field in both eras, with grass if you have **Grass** turned on. Version 1.3 puts the blue stall, its crowd and the two dancing men back in the Market square.
 
 | Version 1.1 | Version 1.2 |
 |---|---|
 | ![Hyrule Field from the drawbridge in version 1.1](screenshots/town-hyrule-field-before.webp) | ![Hyrule Field from the drawbridge in version 1.2](screenshots/town-hyrule-field-after.webp) |
 | ![The corner by the Bombchu Bowling Alley in version 1.1](screenshots/town-bowling-alley-before.webp) | ![The corner by the Bombchu Bowling Alley in version 1.2](screenshots/town-bowling-alley-after.webp) |
+
+| Version 1.2 | Version 1.3 |
+|---|---|
+| ![The Market square in version 1.2](screenshots/market-dancers-before.webp) | ![The Market square with the dancing men in version 1.3](screenshots/market-dancers-after.webp) |
+| ![The Market's north side in version 1.2, with a bench](screenshots/market-stall-before.webp) | ![The blue stall back in the Market in version 1.3](screenshots/market-stall-after.webp) |
+
+## The town on Quest 3
+
+From version 1.3, the Quest 3 version has most of the town improvements made for PCVR: finished houses, missing window shutters, and tidier stalls and crates. The blue stall and the pairs of townspeople stay out of the square, to keep the framerate up.
+
+| Version 1.0 | Version 1.3 |
+|---|---|
+| ![The north street on Quest in version 1.0](screenshots/quest-town-north-street-before.webp) | ![The north street on Quest in version 1.3](screenshots/quest-town-north-street-after.webp) |
 
 ## Notes on VR implementation
 
@@ -157,6 +182,7 @@ On the file select screen, open **Options** and choose your **Sword hand**. The 
 | Block | Hold the opposite grip and move the shield into the path of the attack. |
 | Lock on or release | Tap **B**, targeting settings in the menu. |
 | Use the bow | Pull the trigger behind your shield shoulder. Use your sword hand’s trigger to grab the string, draw and release. |
+| Change arrows | With the bowstring drawn, press your sword hand’s grip. The icons beside the bow show your choice. |
 | Select an item | Hold the sword-hand grip, move to an item on the wheel and release. Tap the grip to put it away. |
 | Change gear | Hold **Y**, point your shield hand at the gear you want and release **Y**. |
 | Play the Ocarina | Pull the shield-hand trigger near your mouth. Use either stick’s four directions and **A** for the five notes. |
