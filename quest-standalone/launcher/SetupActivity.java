@@ -100,6 +100,14 @@ public final class SetupActivity extends Activity {
             box.addView(panel,-1,-2);sc.addView(box);
             outer.addView(sc,new FrameLayout.LayoutParams(Math.min(dp(740),getResources().getDisplayMetrics().widthPixels),-1,Gravity.CENTER));
             setContentView(outer);
+            // Before anything is chosen, copied or started
+            String headset=Headset.unsupported(Build.MODEL,Build.DEVICE);
+            if(headset!=null){
+                heading.setText(headset+" is not supported");detail.setText(Headset.reason(headset));
+                progress.setVisibility(View.GONE);
+                action("Close",0,this::finish);
+                return;
+            }
             if(!Standalone.reserve(this)){
                 heading.setText("Game already running");detail.setText("Return to the game or close it before changing files.");
                 progress.setVisibility(View.GONE);

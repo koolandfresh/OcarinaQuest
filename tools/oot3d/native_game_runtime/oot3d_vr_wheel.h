@@ -57,6 +57,8 @@ VrWheelState VrWheel();
 bool VrWheelNaviCall();
 // A wheel is shown (open, or the gear wheel growing or shrinking): the HUD image's wheel picture
 bool VrWheelShown();
+// How long a wheel takes to grow out or shrink back, after vr.cfg wheel_hold (seconds)
+double VrWheelGrowSeconds();
 // A tap of the dominant grip (let go before the item wheel opened): what is in hand put away, once
 bool VrTakeGripTap();
 // The hand emptied (B put its item away)
@@ -78,5 +80,11 @@ bool VrWheelSlotButton(int slot, ThreeDsRecomp::Input::Button *button);
 // atlas, `opacity` the wedges' and the middle's background (vr.cfg wheel_opacity; icons stay solid)
 std::vector<oot3d::ui::UiPrimitive> BuildVrWheelPresentation(const std::optional<oot3d::ui::UiTextureIdentity> &icons,
                                                              float opacity);
+
+// The bow's arrows beside its hand (VrArrowPicker), for the same square of the HUD image, Fast::Vr::kArrowPickerMetres
+// across: their icons in an arc round the hand, the ones on the bow larger in a gold ring, those without magic greyed.
+struct VrArrowPickerState;
+std::vector<oot3d::ui::UiPrimitive> BuildVrArrowPicker(const std::optional<oot3d::ui::UiTextureIdentity> &icons,
+                                                       const VrArrowPickerState &arrows);
 
 } // namespace Oot3dA32Window

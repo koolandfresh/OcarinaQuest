@@ -69,7 +69,7 @@ if __name__ == '__main__':
     if shared:
         # Both candidates must consume the same portable modules, including recovered pairs.
         import shutil
-        manifest=json.loads((lab.parents[1]/'tools/ocarinaquest_installer/PcVrData.json').read_text())
+        manifest=json.loads((lab.parents[1]/'tools/ocarinaquest_installer/QuestVrData.json').read_text())
         key, = (n for n in manifest if n.endswith('/portable.o3ps'))
         with zipfile.ZipFile(shared) as z, z.open(key) as src, source.open('wb') as dest:
             shutil.copyfileobj(src,dest,1024*1024)

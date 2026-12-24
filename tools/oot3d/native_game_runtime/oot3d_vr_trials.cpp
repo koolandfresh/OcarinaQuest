@@ -69,7 +69,7 @@ constexpr uint16_t kColumnParams = 0x3701U;
 constexpr int kColumnObject = 0x9A;
 constexpr int16_t kColumnYaw = -0x4000;
 constexpr uint32_t kTemporarySwitches = 0x222CU, kColumnImpact = 1U << (0x37 - 0x20);
-constexpr uint32_t kColumnAction = 0x1CCU, kColumnFlight = 0x0010F524U;
+constexpr uint32_t kColumnAction = 0x1CCU, kColumnFlight = 0x0010F524U, kColumnIdle = 0x003F532CU;
 // The hole: open (params & 0x300 zero), its destination its rot z + 1 into the game's grotto table
 // (0x4D87DC: index 9 is entrance 0x05B4, the grottos' Wolfos room); its low byte the return row's data, the
 // trials' mark. That entrance is changed to Dampé's grave's (0x044F: spawn 0, its landing room, as from the
@@ -407,7 +407,7 @@ struct FieldState {
     uint32_t Player = 0U;
     int Frames = 0;
     bool Hole = false, Launched = false, Failed = false, CollisionOff = false;
-    uint32_t BlockActor = 0U;
+    uint32_t BlockActor = 0U, HoleActor = 0U;
 } gField;
 
 Place FieldPlace() {
@@ -419,6 +419,36 @@ Place FieldPlace() {
         return out;
     }();
     return place;
+}
+
+// The Cave of Trials turned off (vr.cfg cave_of_trials, each save's own): its column or its hole taken out of the field.
+// False while the column is in Link's hands, flies or breaks: UpdateField goes on with it until that is over.
+bool CloseField(Oot3dNativeGame::NativeA32Process &process, uint32_t play, uint32_t player) {
+    auto &memory = process.Memory();
+    const auto present = [&](uint32_t actor, uint16_t id) {
+        bool found = false;
+        ForActors(memory, play, [&](uint32_t other, uint16_t otherId, uint32_t) { found |= other == actor && otherId == id; });
+        return found;
+    };
+    if (gField.BlockActor != 0U) {
+        uint32_t action = 0U;
+        if (!present(gField.BlockActor, kColumn) || !memory.Read32(gField.BlockActor + kColumnAction, &action) ||
+            action != kColumnIdle || gField.CollisionOff)
+            return false;
+        Kill(process, gField.BlockActor);
+        std::fprintf(stderr, "TRIAEVUM_VR trials: turned off, the column taken away\n");
+    }
+    if (gField.HoleActor != 0U && present(gField.HoleActor, kGrottoHole)) {
+        // Not from under Link: he may be on his way in
+        const Place place = FieldPlace();
+        float x = 0.0F, z = 0.0F;
+        if (ReadXZ(memory, player, &x, &z) && std::hypot(x - place.X, z - place.Z) < 60.0F) return true;
+        Kill(process, gField.HoleActor);
+        std::fprintf(stderr, "TRIAEVUM_VR trials: turned off, the hole taken away\n");
+    }
+    gField = {};
+    gField.Player = player;
+    return true;
 }
 
 void UpdateField(Oot3dNativeGame::NativeA32Process &process, uint32_t play, uint32_t player) {
@@ -435,6 +465,8 @@ void UpdateField(Oot3dNativeGame::NativeA32Process &process, uint32_t play, uint
         std::fprintf(stderr, "TRIAEVUM_VR trials: into the hole - to Dampé's grave's landing room\n");
         return;
     }
+    const bool open = Fast::Vr::CurrentSettings().CaveOfTrials;
+    if (!open && CloseField(process, play, player)) return;
     if (++gField.Frames < 30) return;   // The field's own actors first
     const Place place = FieldPlace();
     if (!gOpened) {
@@ -464,7 +496,7 @@ void UpdateField(Oot3dNativeGame::NativeA32Process &process, uint32_t play, uint
         // disable only this actor's solid hull using the same pair as native
         // moving platforms. Restore it on cancellation. Impact uses a floor
         // ray and the actor destructor removes the slot after the shatter.
-        constexpr uint32_t held = 0x0010CC88U, idle = 0x003F532CU;
+        constexpr uint32_t held = 0x0010CC88U, idle = kColumnIdle;
         if (alive && (action == held || (action == idle && gField.CollisionOff))) {
             uint32_t owner = 0, bgId = 0, registered = 0;
             uint16_t flags = 0;
@@ -500,7 +532,7 @@ void UpdateField(Oot3dNativeGame::NativeA32Process &process, uint32_t play, uint
         gOpened = true;
         std::fprintf(stderr, "TRIAEVUM_VR trials: column shattered, entrance open for this file session\n");
     }
-    if (!gField.Hole) {
+    if (open && !gField.Hole) {
         if (VrModelFactoryBusy(memory)) return;
         // Not under Link: back out of the crypt he comes up out of it - not straight back in
         float x = 0.0F, z = 0.0F;
@@ -521,6 +553,7 @@ void UpdateField(Oot3dNativeGame::NativeA32Process &process, uint32_t play, uint
             (void)memory.Write16(hole + 0xC0U, static_cast<uint16_t>(-532));
         }
         gField.Hole = hole != 0U;
+        gField.HoleActor = hole;
         std::fprintf(stderr, "TRIAEVUM_VR trials: the hole at %.0f %.0f %.0f%s\n", place.X, place.Y, place.Z,
                      hole != 0U ? "" : " - the game made none");
     }

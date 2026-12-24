@@ -544,12 +544,19 @@ bool Grow(Wheel& w, double heldFor, const Fast::Vr::HandSample& hand, const Fast
     return true;
 }
 
+} // namespace
+
+double VrWheelGrowSeconds() {
+    const double hold = HoldSeconds();
+    return std::max(0.05, hold - std::min(kGrowFrom, hold * 0.3));
+}
+
+namespace {
+
 // Let go before it opened: it shrinks back as fast as it grew
 void Shrink(Wheel& w, float dt) {
     if (w.Open || w.Progress <= 0.0F) return;
-    const double hold = HoldSeconds();
-    const double span = std::max(0.05, hold - std::min(kGrowFrom, hold * 0.3));
-    w.Progress -= dt / static_cast<float>(span);
+    w.Progress -= dt / static_cast<float>(VrWheelGrowSeconds());
     if (w.Progress <= 0.0F) CloseWheel(w);
 }
 
@@ -1089,6 +1096,22 @@ void InitVrAmmoGlyphs(const Oot3dNativeGame::Menu::MenuFontTextureProvider& prov
     Fast::Vr::SetAimGlyphs(atlas);
 }
 
+// A picture growing out (0 .. 1) or shrinking back: scaled about the middle, eased
+static void Grown(std::vector<UiPrimitive>* out, float progress) {
+    const float p = std::clamp(progress, 0.0F, 1.0F);
+    const float s = 0.25F + 0.75F * (1.0F - (1.0F - p) * (1.0F - p) * (1.0F - p));
+    const auto scale = [s](float v) { return kCentre + (v - kCentre) * s; };
+    for (auto& primitive : *out) {
+        auto& d = primitive.destination;
+        for (auto& vertex : primitive.triangles) vertex.x = scale(vertex.x), vertex.y = scale(vertex.y);
+        if (primitive.corners.has_value()) {
+            for (auto& corner : *primitive.corners) corner.x = scale(corner.x), corner.y = scale(corner.y);
+        } else {
+            d = {scale(d.x), scale(d.y), d.width * s, d.height * s};
+        }
+    }
+}
+
 std::vector<UiPrimitive> BuildVrWheelPresentation(const std::optional<oot3d::ui::UiTextureIdentity>& icons, float opacity) {
     std::vector<UiPrimitive> out;
     const Wheel* shown = Shown(gItems) ? &gItems : Shown(gGear) ? &gGear : nullptr;
@@ -1167,20 +1190,43 @@ std::vector<UiPrimitive> BuildVrWheelPresentation(const std::optional<oot3d::ui:
         Sector(&out, w.HandX, w.HandY, 3.7F, 4.4F, 0.0F, 360.0F, accent, 8U, 20);
         Sector(&out, w.HandX, w.HandY, 0.0F, 1.5F, 0.0F, 360.0F, accent, 8U, 12);
     }
-    // Growing (held) or shrinking back (let go early): scaled about the middle, eased
-    if (!w.Open) {
-        const float p = std::clamp(w.Progress, 0.0F, 1.0F);
-        const float s = 0.25F + 0.75F * (1.0F - (1.0F - p) * (1.0F - p) * (1.0F - p));
-        const auto scale = [s](float v) { return kCentre + (v - kCentre) * s; };
-        for (auto& primitive : out) {
-            auto& d = primitive.destination;
-            for (auto& vertex : primitive.triangles) vertex.x = scale(vertex.x), vertex.y = scale(vertex.y);
-            if (primitive.corners.has_value()) {
-                for (auto& corner : *primitive.corners) corner.x = scale(corner.x), corner.y = scale(corner.y);
-            } else {
-                d = {scale(d.x), scale(d.y), d.width * s, d.height * s};
-            }
+    // Growing (held) or shrinking back (let go early)
+    if (!w.Open) Grown(&out, w.Progress);
+    return out;
+}
+
+std::vector<UiPrimitive> BuildVrArrowPicker(const std::optional<oot3d::ui::UiTextureIdentity>& icons, const VrArrowPickerState& arrows) {
+    using namespace Oot3dNativeGame;
+    std::vector<UiPrimitive> out;
+    // The arc: its middle by the bow hand, off the canvas on the bow's side
+    constexpr float kMiddleX = 293.0F, kMiddleY = 146.0F, kArc = 151.0F, kStepDegrees = 23.4F, kLean = -11.7F;
+    constexpr float kDisc = 21.5F, kPicked = 26.5F;
+    constexpr UiColor kGold{1.0F, 0.82F, 0.28F, 1.0F}, kDark{0.12F, 0.09F, 0.06F, 0.85F}, kShade{0.03F, 0.03F, 0.04F, 0.55F};
+    const auto mirrored = [&](float x) { return arrows.RightHand ? x : 240.0F - x; };
+    for (int index = 0; index < arrows.Count; ++index) {
+        const float angle = Radians((static_cast<float>(index) - static_cast<float>(arrows.Count - 1) * 0.5F) * kStepDegrees + kLean);
+        const float x = mirrored(kMiddleX - kArc * std::cos(angle)), y = kMiddleY + kArc * std::sin(angle);
+        const uint8_t item = arrows.Items[static_cast<size_t>(index)];
+        const bool off = arrows.Short[static_cast<size_t>(index)];
+        if (index != arrows.Selected) {
+            Sector(&out, x, y, 0.0F, kDisc, 0.0F, 360.0F, kShade, 1U, 40);
+            Icon(&out, icons, item, x, y, 33.0F, 3U, off);
+            continue;
         }
+        const UiColor tint = item == 0x04U ? UiColor{1.0F, 0.36F, 0.20F, 1.0F} : item == 0x0CU ? UiColor{0.36F, 0.67F, 1.0F, 1.0F}
+                             : item == 0x12U ? UiColor{1.0F, 0.86F, 0.27F, 1.0F} : UiColor{1.0F, 0.97F, 0.88F, 1.0F};
+        for (int ring = 0; ring < 5; ++ring)
+            Sector(&out, x, y, kPicked + 1.8F * static_cast<float>(ring), kPicked + 1.8F * static_cast<float>(ring + 1), 0.0F, 360.0F,
+                   {tint.red, tint.green, tint.blue, 0.30F - 0.06F * static_cast<float>(ring)}, 1U, 40);
+        Sector(&out, x, y, 0.0F, kPicked - 2.0F, 0.0F, 360.0F, {tint.red * 0.30F, tint.green * 0.30F, tint.blue * 0.30F, 0.75F}, 1U, 40);
+        Sector(&out, x, y, kPicked - 2.8F, kPicked + 0.8F, 0.0F, 360.0F, kDark, 2U, 48);
+        Sector(&out, x, y, kPicked - 2.0F, kPicked, 0.0F, 360.0F, kGold, 3U, 48);
+        Icon(&out, icons, item, x, y, 41.0F, 4U);
+    }
+    // In and out as the wheels are, and faded with it
+    if (arrows.Progress < 1.0F) {
+        Grown(&out, arrows.Progress);
+        for (auto& primitive : out) primitive.color.alpha *= std::clamp(arrows.Progress * 1.5F, 0.0F, 1.0F);
     }
     return out;
 }

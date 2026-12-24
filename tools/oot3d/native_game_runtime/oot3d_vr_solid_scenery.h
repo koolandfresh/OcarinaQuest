@@ -92,6 +92,8 @@ struct Recipe {
     float Plate[3] = {0.0F, 1.0F, 0.7F};          // a plate's top and foot in the picture, and half its thickness
     std::vector<std::array<float, 2>> Boards;     // broken boards along it, cut out as they are painted: the top and foot of each; the plate runs on behind them
     float Upright[2] = {0.0F, 0.0F};              // what is painted from here to here, across them, is the plate's own
+    std::vector<float> Wires;                     // barbed wire: how far down the picture each is wound round its posts; none: the three of Hyrule Field's own
+    bool Placed = false;                          // not part of a room: an object that stands in it
 };
 inline const std::vector<Recipe> &Recipes() {
     static const std::vector<Recipe> &recipes = *new std::vector<Recipe>([] {
@@ -303,6 +305,9 @@ inline const std::vector<Recipe> &Recipes() {
                                      along(turned(11.0F * b, 21.0F * b, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F)), along(turned(43.0F * b, 53.0F * b, 0.0F, 1.0F, 0.0F, 0.0F, 0.0F))});
         // Barbed wire, in the lower half of the field's fence picture
         list.push_back({.Texture = 0x74CCDC6A5C01A3F8ULL, .Make = Kind::Wire, .Top = 0.505F, .LeastAcross = 0.4F, .LeastDown = 0.4F, .Shade = {1.2F, 0.75F, 0.5F}});
+        // ... and the rows that close the field when Link is grown, joined to it: taller, with four wires
+        list.push_back({.Texture = 0x649778A9FD71AAB2ULL, .Make = Kind::Wire, .LeastAcross = 0.4F, .LeastDown = 0.4F, .Shade = {1.2F, 0.75F, 0.5F},
+                        .Wires = {0.120F, 0.245F, 0.385F, 0.487F}, .Placed = true});
         return list;
     }());   // (for as long as the program runs: other threads read it)
     return recipes;
@@ -2283,8 +2288,8 @@ inline void Railing(const Run &run, const Painter &paint) {
     }
 }
 
-// Barbed wire: a post in each repeat, three wires stapled along them and wound round them, barbs where they are painted
-inline void Wire(const Run &run, const Painter &paint, Group &group, Random &random) {
+// Barbed wire: a post in each repeat, its wires stapled along them and wound round them, barbs where they are painted
+inline void Wire(const Recipe &how, const Run &run, const Painter &paint, Group &group, Random &random) {
     static constexpr double kWire = 0.42, kPost = 3.0;
     static const std::vector<V2> kLines[3] = {
         {{0, 0.657}, {0.1, 0.65}, {0.17, 0.634}, {0.27, 0.668}, {0.33, 0.64}, {0.40, 0.62}, {0.60, 0.62}, {0.7, 0.635}, {0.8, 0.64}, {0.9, 0.655}, {1, 0.657}},
@@ -2298,48 +2303,54 @@ inline void Wire(const Run &run, const Painter &paint, Group &group, Random &ran
     const Carpenter carpenter{posts, 64.0, 128.0, &welds};
     const End ends[2] = {};
     const V3 u = Unit(sheet.U), v = Unit(sheet.V);
-    const auto metal = [](size_t, double angle, double length) {
-        return V2{0.43 + 0.14 * (0.5 + 0.5 * std::cos(angle)), 0.622 + 0.012 * std::fmod(length / 40.0, 1.0)};
-    };
-    const auto height = [](const std::vector<V2> &line, double s) {
+    const size_t count = how.Wires.empty() ? 3U : how.Wires.size();
+    const auto like = [](size_t line) { return line < 3U ? line : size_t{1}; };   // (a fourth hangs as the second does)
+    const auto hangs = [&](size_t line, double s) {
+        const std::vector<V2> &points = kLines[like(line)];
         size_t i = 1U;
-        while (i + 1U < line.size() && line[i][0] < s) ++i;
-        return line[i - 1U][1] + (line[i][1] - line[i - 1U][1]) * std::clamp((s - line[i - 1U][0]) / (line[i][0] - line[i - 1U][0]), 0.0, 1.0);
+        while (i + 1U < points.size() && points[i][0] < s) ++i;
+        return points[i - 1U][1] + (points[i][1] - points[i - 1U][1]) * std::clamp((s - points[i - 1U][0]) / (points[i][0] - points[i - 1U][0]), 0.0, 1.0);
+    };
+    const auto height = [&](size_t line, double s) { return hangs(line, s) + (how.Wires.empty() ? 0.0 : how.Wires[line] - hangs(line, 0.5)); };
+    const double raised = hangs(0U, 0.5) - height(0U, 0.5);   // how much higher up its picture all of it is
+    const auto metal = [&](size_t, double angle, double length) {
+        return V2{0.43 + 0.14 * (0.5 + 0.5 * std::cos(angle)), 0.622 - raised + 0.012 * std::fmod(length / 40.0, 1.0)};
     };
     for (int k = static_cast<int>(std::lround(sheet.Low[0])); k < static_cast<int>(std::lround(sheet.High[0])); ++k) {
         const size_t before = group.Solid.size();
-        const double top = 0.512 + random.In(-0.006, 0.006);
+        const double top = 0.512 - raised + random.In(-0.006, 0.006);
         const float plain[2] = {0.0F, 0.0F};
         const auto span = sheet.Spans(false, k + 0.5);
         carpenter.Bar(false, {{top}, {span.empty() ? 1.0 : std::max(span.back()[1], 0.98)}}, k + 0.40, k + 0.60, run.Middle - kPost, run.Middle + kPost, 2.0, ends, plain);
-        for (size_t i = before; i < group.Solid.size(); ++i) group.Solid[i].St[1] = std::max(group.Solid[i].St[1], 0.531F);   // (on wood, all of it)
-        for (size_t line = 0; line < 3U; ++line) {
+        for (size_t i = before; i < group.Solid.size(); ++i) group.Solid[i].St[1] = std::max(group.Solid[i].St[1], static_cast<float>(0.531 - raised));   // (on wood, all of it)
+        for (size_t line = 0; line < count; ++line) {
             const double phase = random.In(0.0, 6.0);
             const auto sway = [&](double s) {
                 const double free = std::min({s, std::abs(1.0 - s), std::abs(s - 0.4), std::abs(s - 0.6)}) * 6.0;
                 return 1.1 * std::sin(9.0 * s + phase) * std::sin(std::numbers::pi * std::clamp(free, 0.0, 0.5));
             };
-            const auto at = [&](double s) { return sheet.Point(k + s, height(kLines[line], s), run.Middle + sway(s)); };
+            const auto at = [&](double s) { return sheet.Point(k + s, height(line, s), run.Middle + sway(s)); };
             for (const V2 &part : {V2{0.0, 0.40}, V2{0.60, 1.0}}) {
+                if (std::min(part[1], sheet.High[0] - k) - std::max(part[0], sheet.Low[0] - k) < 0.1) continue;   // (the fence ends at this post)
                 std::vector<StrandPoint> points;
                 for (int i = 0; i < 7; ++i) {
                     const double s = part[0] + (part[1] - part[0]) * i / 6.0;
-                    points.push_back({at(s), kWire, {k + s, height(kLines[line], s)}, i % 2 != 0 ? 0.9 : 0.5});
+                    points.push_back({at(s), kWire, {k + s, height(line, s)}, i % 2 != 0 ? 0.9 : 0.5});
                 }
                 Strand(wires, points, 3, false, sheet.N, metal);
-                for (const double s : kBarbs[line]) {
+                for (const double s : kBarbs[like(line)]) {
                     if (s < part[0] || s > part[1]) continue;
                     const double angle = random.In(0.0, 3.14);
                     const V3 c = at(s);
                     for (const int turn : {0, 1}) {
                         const V3 way = Unit(Add(Add(Scale(v, std::cos(angle + turn * 1.57)), sheet.N, std::sin(angle + turn * 1.57)), u, turn != 0 ? 0.45 : -0.45));
-                        const V2 over{k + s, height(kLines[line], s)};
+                        const V2 over{k + s, height(line, s)};
                         Strand(wires, {{Add(c, way, -2.1), 0.07, over, 1.1}, {c, kWire * 1.25, over, 0.55}, {Add(c, way, 2.1), 0.07, over, 1.1}}, 3, false, sheet.N, metal);
                     }
                 }
             }
             // its turns round the post
-            const double w = 0.1 * sheet.Across + kWire * 0.7, h = kPost + kWire * 0.7, b = 2.17, t = height(kLines[line], 0.5);
+            const double w = 0.1 * sheet.Across + kWire * 0.7, h = kPost + kWire * 0.7, b = 2.17, t = height(line, 0.5);
             const V2 round[8] = {{w - b, h}, {w, h - b}, {w, -h + b}, {w - b, -h}, {-w + b, -h}, {-w, -h + b}, {-w, h - b}, {-w + b, h}};
             std::vector<StrandPoint> ring;
             for (size_t i = 0; i < 8U; ++i)
@@ -2446,7 +2457,7 @@ inline Result Build(const std::vector<Triangle> &given, const Recipe &how, const
         const Painter paint{*run.Front, *run.Back, how.Shade, &group.Solid, kept, &group.Parts};
         const double across = picture != nullptr && picture->Valid() ? picture->Width : 64.0, down = picture != nullptr && picture->Valid() ? picture->Height : 64.0;
         if (how.Make == Kind::Railing) Railing(run, paint);
-        else if (how.Make == Kind::Wire) Wire(run, paint, group, random);
+        else if (how.Make == Kind::Wire) Wire(how, run, paint, group, random);
         else if (how.Make == Kind::Plate) {
             Timbers(how, run, Carpenter{paint, across, down, &welds}, random, picture);
             Plate(how, paint, *picture, run.Middle);

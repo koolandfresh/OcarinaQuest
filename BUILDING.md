@@ -55,14 +55,16 @@ its dependencies. With a populated FetchContent mirror, pass
 `-DTRIAEVUM_ANDROID_DEPENDENCY_SOURCE_CACHE=/root/triaevum-android-build/dep-cache`
 at configure time. This is the arrangement used for integration tests.
 
-For the full build, first generate the Windows VR data pack
-using the [offline installer instructions](tools/ocarinaquest_installer/README.md).
+For the full build, first generate the Quest VR data pack
+(`pack_private_pc.py --quest`) using the
+[offline installer instructions](tools/ocarinaquest_installer/README.md).
 Set `OQ_VR_PACK` to its absolute path in the build environment. Put the
 verified Quest renderer recording in the launcher workspace as
 described in the [seed input notes](quest-standalone/launcher/README.md).
 Run `bash package.sh seeded`. Both importers
-use the same scene edits and fetch matching texture ranges from the
-player's verified RomFS.
+fetch matching texture ranges from the player's verified RomFS. The town
+files differ: the Quest's have their textures joined in sheets, for fewer
+draws, and the game repairs them as it loads them.
 
 Each release build uses a fresh staged Android project. The normal Android
 development flavor and old preview retain their own package names.

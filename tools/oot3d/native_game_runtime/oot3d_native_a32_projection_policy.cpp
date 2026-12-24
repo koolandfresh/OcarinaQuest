@@ -148,6 +148,7 @@ void ApplyNativeWidescreenProjectionPolicy(
   // The Market and the Temple of Time's courtyard as one area, oot3d_vr_town.h: the Temple's way out, and
   // the Market's collision and exits as it loads
   if (pc == kPlayerExitTransitionSet) ApplyVrTownExit(pc, state, memory);
+  if (pc == kStallCrowdUpdate) ApplyVrStallCrowd(state, memory);
   if constexpr (Randomizer::Enabled) {
     if (pc == kSceneCommandExitList) Randomizer::ApplyExits(memory, state.r[0], state.r[1], state.r[2]);
     for (const auto gate : Randomizer::Gates::Hooks)

@@ -255,6 +255,13 @@ void PutInEffect(int file) {
         lines.try_emplace("grab_cue", "1");
         lines.try_emplace("fishing_reverse_reel", "0");
         lines.try_emplace("red_ganondorf_blood", "0");
+        lines.try_emplace("field_enemies", "1");
+        lines.try_emplace("cave_of_trials", "1");
+        lines.try_emplace("king_zora_speed", "1");
+#if defined(_WIN32)
+        // A set from a version that had the lighting on by default: off once, as vr.cfg's own
+        if (lines.find(Fast::Vr::kLightingChosenKey) == lines.end()) lines["vr_lighting"] = lines["vr_shadows"] = "0";
+#endif
         (void)Fast::Vr::SavedSettings();
         const auto config = ReadLines(Fast::Vr::SettingsPath());
         int changed = 0;
@@ -458,6 +465,15 @@ bool SetVrNewFileCutscenes(int file, bool firstPerson) {
     if (Enabled()) ReadRecord();
     else file = -1;
     return SetFileSettingLocked(file, "first_person_cutscenes", firstPerson ? "1" : "0", nullptr);
+}
+
+bool SetVrNewFileContent(int file, bool expanded) {
+    if (!ValidFile(file)) return false;
+    std::scoped_lock lock(gMutex);
+    if (Enabled()) ReadRecord();
+    else file = -1;
+    const char *value = expanded ? "1" : "0";
+    return SetFileSettingLocked(file, "field_enemies", value, nullptr) && SetFileSettingLocked(file, "cave_of_trials", value, nullptr);
 }
 
 bool VrShownAudio(int *volume, bool *muted) {

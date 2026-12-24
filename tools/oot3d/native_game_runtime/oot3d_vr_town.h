@@ -70,6 +70,10 @@ void SetVrTownRomFs(const std::filesystem::path &image, uint64_t level3Offset);
 // and Scene_SetTransitionForNextEntrance (0x0035DA3C) set its fade (r10 the play state).
 inline constexpr uint32_t kPlayerExitTransitionSet = 0x003367D8U;
 void ApplyVrTownExit(uint32_t pc, oot3d::recomp::a32::GuestState &state, oot3d::recomp::a32::MemoryBus &memory);
+// The crowd at a Market stall (En_Mu) about to be posed (block entry: its update; r0 the actor, r1 the play state):
+// on the PC, the blue stall's seller stood behind the wares and the red one's left where the game has him
+inline constexpr uint32_t kStallCrowdUpdate = 0x001B7ED8U;
+void ApplyVrStallCrowd(oot3d::recomp::a32::GuestState &state, oot3d::recomp::a32::MemoryBus &memory);
 // Each host frame (game thread): the courtyard's four Gossip Stones in the merged Market, there only while
 // Link is near the courtyard (spawned within 1400 units, gone past 1700, to keep the frame rate up). Their
 // object takes a native slot of the object bank (night, ruined) or, with all 19 taken (the Market by day), an

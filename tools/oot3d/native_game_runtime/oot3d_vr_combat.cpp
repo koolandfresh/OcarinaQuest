@@ -9,6 +9,7 @@
 #include "mmvr/combat.h"
 #include "mmvr/spin_attack.h"
 #include "oot3d_game_language.h"
+#include "oot3d_game_sounds.h"
 #include "oot3d_vr_camera.h"
 #include "oot3d_vr_fishing.h"
 #include "oot3d_vr_input.h"
@@ -2966,6 +2967,49 @@ uint8_t gArrowSwap = 0U;
 int gSwapAction = -1;
 double gSwapUntil = 0.0;
 bool gSwapRenock = false;
+bool gNockWaits = false;     // a magic arrow due on the drawn string as soon as the magic meter has settled
+bool gArrowBuzz = false;     // the game's error sound is due: not enough magic for the arrows asked for (ApplyVrBowArrow)
+
+bool BowItem(uint8_t item) { return item == 0x03U || item == 0x06U || (item >= 0x38U && item <= 0x3AU); }
+
+// The bow's arrows (0 plain, 1 fire, 2 ice, 3 light) put on it: its item in the save (0x587958+0x8C slot 3), on its item
+// buttons and from over the shoulder, then used between frames (ApplyVrBowArrow). With `renock`, one of them goes on the
+// string once they are in hand, if it is still drawn.
+constexpr uint8_t kBowItems[4] = {0x03U, 0x38U, 0x39U, 0x3AU};
+void PutBowArrows(oot3d::recomp::a32::MemoryBus& memory, int kind, bool renock) {
+    const uint8_t item = kBowItems[kind];
+    (void)memory.Write8(0x00587958U + 0x8CU + 3U, item);
+    for (uint32_t button = 1U; button <= 4U; ++button) {
+        uint8_t on = 0U;
+        if (memory.Read8(0x00587958U + 0x80U + button, &on) && on != 0x06U && BowItem(on))
+            (void)memory.Write8(0x00587958U + 0x80U + button, item);
+    }
+    if (gHolsterBow != 0U) gHolsterBow = item;
+    gArrowSwap = item;
+    gSwapAction = 8 + kind;
+    gSwapUntil = Now() + 1.5;
+    gSwapRenock = renock;
+}
+
+// Whether there is magic for the bow's arrows of a kind (1 fire, 2 ice, 3 light), as the game's Magic_RequestChange
+// (0x3318BC) has it: the magic meter owned (save +0x4E) and the magic (+0x47) at least their cost (0x53A099). Wait: there
+// is enough, once the meter has settled from what was last spent or given (its state +0x1580, 0 when still; magic on its
+// way up or down ends at +0x1588). The Lens of Truth (state 7) keeps the magic to itself while it is on.
+enum class ArrowMagic { Ready, Wait, Short };
+ArrowMagic MagicForArrows(oot3d::recomp::a32::MemoryBus& memory, int kind) {
+    uint8_t cost = 0U, meter = 0U, magicBits = 0U;
+    uint16_t state = 0U, targetBits = 0U;
+    if (kind < 1 || kind > 3 || !memory.Read8(0x0053A099U + static_cast<uint32_t>(kind - 1), &cost) ||
+        !memory.Read8(0x00587958U + 0x4EU, &meter) || !memory.Read8(0x00587958U + 0x47U, &magicBits) ||
+        !memory.Read16(0x00587958U + 0x1580U, &state) || !memory.Read16(0x00587958U + 0x1588U, &targetBits) || meter == 0U ||
+        state == 7U)
+        return ArrowMagic::Short;
+    if (state == 8U || state == 9U) return ArrowMagic::Wait;   // The meter filling as a file begins
+    const bool moving = state == 1U || state == 2U || state == 4U || state == 6U || state == 10U;
+    const int magic = moving ? static_cast<int16_t>(targetBits) : static_cast<int8_t>(magicBits);
+    if (magic < static_cast<int>(cost)) return ArrowMagic::Short;
+    return state == 0U ? ArrowMagic::Ready : ArrowMagic::Wait;
+}
 
 // The VR-nocked arrow still on the string: an EnArrow (id 0x16) whose parent is Link.
 bool OwnArrowHeld(oot3d::recomp::a32::MemoryBus& memory, uint32_t player) {
@@ -8068,7 +8112,8 @@ void ApplyVrBowArrow(Oot3dNativeGame::NativeA32Process& process) {
     const bool hookFire = std::exchange(gHookFire, false);
     ArrowRequest request = std::exchange(gArrowRequest, ArrowRequest::None);
     const uint8_t swap = std::exchange(gArrowSwap, static_cast<uint8_t>(0U));
-    if (request == ArrowRequest::None && !hookFire && swap == 0U) return;
+    const bool buzz = std::exchange(gArrowBuzz, false);
+    if (request == ArrowRequest::None && !hookFire && swap == 0U && !buzz) return;
     auto& memory = process.Memory();
     uint32_t play = 0U, player = 0U, flags1 = 0U;
     uint8_t kind = 0U;
@@ -8096,6 +8141,15 @@ void ApplyVrBowArrow(Oot3dNativeGame::NativeA32Process& process) {
         if (result != nullptr) *result = done ? state.r[0] : 0U;
         return done;
     };
+    // The game's own refusal, as for a spell without its magic (NA_SE_SY_ERROR, with the volume and pitch words it passes)
+    const auto refuse = [&]() {
+        (void)call(kAudioPlaySfx, {Oot3dNativeGame::GameSoundId::Error, 0U, 4U, 0x0054AC20U}, {}, {0x0054AC20U, 0x0054AC24U},
+                   nullptr);
+    };
+    if (buzz) {
+        refuse();
+        if (request == ArrowRequest::None && !hookFire && swap == 0U) return;
+    }
     if (hookFire) {
         // The hookshot is fired at once (Majora's Mask VR's MMVR_UseHookshot): the game's own release lets go of the
         // hook in hand (no ammo for it), which then shoots along its pose - the hand's.
@@ -8143,23 +8197,22 @@ void ApplyVrBowArrow(Oot3dNativeGame::NativeA32Process& process) {
     }
     if (request == ArrowRequest::Nock) {
         if (OwnArrowHeld(memory, player)) return;
-        // The game's nock (0x33603C), without its aim: an elemental bow not while the magic is busy; the item's sound;
-        // an arrow while there is ammo (a minigame's count, or the bow's or the slingshot's); a magic arrow's magic,
-        // else a plain arrow; spawned as Link's child.
+        // The game's nock (0x33603C), without its aim: the item's sound; an arrow while there is ammo (a minigame's
+        // count, or the bow's or the slingshot's); a magic arrow only with its magic there, else the plain arrows are
+        // put back on the bow; spawned as Link's child.
         uint8_t heldBits = 0U;
-        uint16_t magicBusy = 0U, minigame = 0U, sfxBits = 0U, yawBits = 0U;
+        uint16_t minigame = 0U, sfxBits = 0U, yawBits = 0U;
         uint32_t age = 0U;
-        if (!memory.Read8(player + kPlayerHeldItemAction, &heldBits) || !memory.Read16(0x00588E58U + 0x80U, &magicBusy) ||
-            !memory.Read16(player + 0x2248U, &sfxBits) || !memory.Read32(0x00587958U + 4U, &age) ||
-            !memory.Read16(0x00588E58U + 0x94U, &minigame) || !memory.Read16(player + 0xBEU, &yawBits))
+        if (!memory.Read8(player + kPlayerHeldItemAction, &heldBits) || !memory.Read16(player + 0x2248U, &sfxBits) ||
+            !memory.Read32(0x00587958U + 4U, &age) || !memory.Read16(0x00588E58U + 0x94U, &minigame) ||
+            !memory.Read16(player + 0xBEU, &yawBits))
             return;
         const int held = static_cast<int8_t>(heldBits), sfx = static_cast<int16_t>(sfxBits);
         const char* refused = nullptr;
-        if (held - 9 >= 0 && held - 9 <= 5 && magicBusy != 0U) refused = "the magic is busy";
         // The game's nock also wants its aim's item sound (+0x2248) set, which it is only while it aims: not required
         // here, the bow being out.
         const uint32_t item = age != 0U ? 6U : 3U;
-        int type = age != 0U ? 9 : (flags1 & 0x800000U) != 0U ? 1 : held - 6;
+        const int type = age != 0U ? 9 : (flags1 & 0x800000U) != 0U ? 1 : held - 6;
         int ammo = 0;
         if (gallery) {
             ammo = GalleryShots(memory, play);
@@ -8194,19 +8247,23 @@ void ApplyVrBowArrow(Oot3dNativeGame::NativeA32Process& process) {
             Trace("TRIAEVUM_VR bow: no arrow on the string (%s)\n", refused);
             return;
         }
+        if (type >= 3 && type <= 5) {
+            // Its magic is spent as it is shot (Majora's Mask VR's release), so one taken off or changed costs nothing.
+            const ArrowMagic magic = MagicForArrows(memory, type - 2);
+            if (magic == ArrowMagic::Short) {
+                refuse();
+                PutBowArrows(memory, 0, true);
+                Trace("TRIAEVUM_VR bow: not enough magic for an arrow of type %d, plain arrows put back on\n", type);
+                return;
+            }
+            if (magic == ArrowMagic::Wait) {
+                gNockWaits = true;
+                return;
+            }
+        }
         uint32_t sound = 0U;
         if (sfx > 0 && memory.Read32(0x0053C000U + static_cast<uint32_t>(sfx) * 4U, &sound))
             (void)call(0x0036F59CU, {player, sound}, {}, {}, nullptr);
-        if (type >= 3 && type <= 5) {
-            // A magic arrow only with its magic there (the save's magic, s8 at 0x587958+0x47) and the magic not busy;
-            // otherwise a plain arrow. Its magic is spent as it is shot (Majora's Mask VR's release), so one taken off
-            // or changed costs nothing.
-            uint8_t cost = 0U, magic = 0U;
-            if (!memory.Read8(0x0053A099U + static_cast<uint32_t>(type - 3), &cost) ||
-                !memory.Read8(0x00587958U + 0x47U, &magic) || magicBusy != 0U ||
-                static_cast<int8_t>(magic) < static_cast<int>(cost))
-                type = 2;
-        }
         uint32_t position[3] = {};
         for (int axis = 0; axis < 3; ++axis) (void)memory.Read32(player + 0x28U + static_cast<uint32_t>(axis) * 4U, &position[axis]);
         uint32_t arrow = 0U;
@@ -8889,8 +8946,6 @@ bool SlotItem(oot3d::recomp::a32::MemoryBus& memory, int slot, uint8_t* item) {
     return slot >= 0 && slot < 4 && memory.Read8(0x00587958U + 0x80U + kButton[slot], item);
 }
 
-bool BowItem(uint8_t item) { return item == 0x03U || item == 0x06U || (item >= 0x38U && item <= 0x3AU); }
-
 // Where the game allows no bow or slingshot (the Temple of Time, the ruined Market, shops, houses), it is not drawn at
 // all. The item buttons' own states tell (0x588EC8: Y, X, I, II, each 0xFF when the game has it off here): the bow's
 // own button says it outright; else any button with an ordinary item on it (not an Ocarina, a spell, a bottle, a mask
@@ -8915,6 +8970,49 @@ bool BowItemsOff(oot3d::recomp::a32::MemoryBus& memory) {
     if (ordinary) return ordinaryOff;
     const int scene = VrCurrentScene(memory);
     return scene >= 0 && scene < static_cast<int>(gBowRefused.size()) && gBowRefused[static_cast<size_t>(scene)];
+}
+
+// The picker of the bow's arrows (VrArrowPicker)
+struct ArrowPicker {
+    double Until = -1.0, At = -1.0;   // wanted until then, last brought up to date
+    double Drawn = -1.0;              // the last frame's time, for its growth (State.Progress)
+    VrArrowPickerState State;
+} gArrowPicker;
+constexpr double kPickerStays = 1.8;
+
+constexpr uint32_t kArrowSlot[4] = {0xFFU, 4U, 10U, 16U};
+constexpr uint8_t kArrowItem[4] = {0x03U, 0x04U, 0x0CU, 0x12U};
+bool OwnsArrows(oot3d::recomp::a32::MemoryBus& memory, int kind) {
+    uint8_t owned = 0U;
+    return kind == 0 || (memory.Read8(0x00587958U + 0x8CU + kArrowSlot[kind], &owned) && owned == kArrowItem[kind]);
+}
+
+// `pressed`: the grip's press just changed the arrows, or could not; `selected` the kind on the bow, or on its way
+void UpdateArrowPicker(oot3d::recomp::a32::MemoryBus& memory, bool pressed, bool drawing, int selected, double now) {
+    auto& p = gArrowPicker;
+    Fast::Vr::ControllerState controls;
+    const bool squeezed = Fast::Vr::LatestControllers(&controls) &&
+                          (Fast::Vr::DominantHand() == Fast::Vr::kRightHand ? controls.RightGrip : controls.LeftGrip) > 0.5F;
+    if (pressed) p.Until = now + kPickerStays;
+    if (!drawing) {
+        // The string let go: it shrinks back, or gives way at once to the item wheel's own squeeze
+        p.Until = std::min(p.Until, now);
+        if (squeezed) p.State.Progress = 0.0F;
+        return;
+    }
+    if (now >= p.Until) return;
+    if (squeezed) p.Until = std::max(p.Until, now + kPickerStays * 0.5);   // Up while the grip stays squeezed
+    auto& s = p.State;
+    const float progress = s.Progress;
+    s = {};
+    s.Progress = progress;
+    for (int kind = 0; kind < 4; ++kind) {
+        if (!OwnsArrows(memory, kind)) continue;
+        if (kind == selected) s.Selected = s.Count;
+        s.Short[static_cast<size_t>(s.Count)] = kind > 0 && MagicForArrows(memory, kind) == ArrowMagic::Short;
+        s.Items[static_cast<size_t>(s.Count++)] = kArrowItem[kind];
+    }
+    p.At = now;
 }
 
 void UpdateBowPhysics(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
@@ -9084,47 +9182,40 @@ void UpdateBowPhysics(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
     const int dominant = Fast::Vr::DominantHand();
     // A short squeeze of the dominant grip (the wheel's grip, let go at once on nothing: VrTakeWheelTap), beside the
     // trigger that draws, puts the next arrows Link owns on the bow: plain, fire, ice, light and round again, even with
-    // an arrow on the string (that one is taken off and one of the new kind put on: ApplyVrBowArrow). The bow's item in
-    // the save (0x587958+0x8C slot 3) and on its item buttons changes with them, as the Items page's arrows do. Owned:
-    // slot 4 fire 0x04, slot 10 ice 0x0C, slot 16 light 0x12. Not on horseback (the game shoots only its horseback
-    // arrows there) nor while a shot leaves. The off trigger is the bow's shoulder's.
+    // an arrow on the string (that one is taken off and one of the new kind put on: ApplyVrBowArrow). The bow's item
+    // changes with them (PutBowArrows), as the Items page's arrows do. Owned: slot 4 fire 0x04, slot 10 ice 0x0C, slot 16
+    // light 0x12. Without the magic for the next ones, the game's error sound and the plain arrows. Not on horseback (the
+    // game shoots only its horseback arrows there) nor while a shot leaves. The off trigger is the bow's shoulder's.
     {
+        bool pressed = false;
         if (VrTakeWheelTap()) {
             if (slot != kGallerySlot && bowOut && held >= 8U && held <= 11U && (gFlags1 & 0x800000U) == 0U && !VrWheelContextBlocked() &&
                 b.Phase != BowPhase::Firing && gArrowSwap == 0U && b.Draw.drawing) {
-                static constexpr uint8_t kBows[4] = {0x03U, 0x38U, 0x39U, 0x3AU};
-                static constexpr uint32_t kArrowSlot[4] = {0xFFU, 4U, 10U, 16U};
-                static constexpr uint8_t kArrowItem[4] = {0U, 0x04U, 0x0CU, 0x12U};
+                pressed = true;
                 const int current = static_cast<int>(held) - 8;
-                uint8_t next = 0U;
-                for (int step = 1; step < 4 && next == 0U; ++step) {
+                int next = current;
+                for (int step = 1; step < 4 && next == current; ++step) {
                     const int kind = (current + step) % 4;
-                    uint8_t owned = 0U;
-                    if (kind == 0 || (memory.Read8(0x00587958U + 0x8CU + kArrowSlot[kind], &owned) && owned == kArrowItem[kind]))
-                        next = kBows[kind];
+                    if (OwnsArrows(memory, kind)) next = kind;
                 }
-                if (next == 0U) {
+                if (next > 0 && next != current && MagicForArrows(memory, next) == ArrowMagic::Short) {
+                    gArrowBuzz = true;
+                    Trace("TRIAEVUM_VR bow: not enough magic for arrows 0x%02X\n", static_cast<unsigned>(kBowItems[next]));
+                    next = 0;
+                }
+                if (next == current) {
                     Fast::Vr::HapticPulse(1 - dominant, 0.08F);
-                    Trace("TRIAEVUM_VR bow: no other arrows to change to%s\n", "");
+                    Trace("TRIAEVUM_VR bow: the arrows stay 0x%02X\n", static_cast<unsigned>(kBowItems[current]));
                 } else {
-                    (void)memory.Write8(0x00587958U + 0x8CU + 3U, next);
-                    static constexpr uint32_t kButton[4] = {2U, 3U, 4U, 1U};
-                    for (uint32_t button : kButton) {
-                        uint8_t on = 0U;
-                        if (memory.Read8(0x00587958U + 0x80U + button, &on) && on != 0x06U && BowItem(on))
-                            (void)memory.Write8(0x00587958U + 0x80U + button, next);
-                    }
-                    if (gHolsterBow != 0U) gHolsterBow = next;
-                    gArrowSwap = next;
-                    gSwapAction = 8 + static_cast<int>(std::find(std::begin(kBows), std::end(kBows), next) - std::begin(kBows));
-                    gSwapUntil = now + 1.5;
-                    gSwapRenock = nocked || b.Draw.drawing;
+                    PutBowArrows(memory, next, nocked || b.Draw.drawing);
                     Fast::Vr::HapticPulse(1 - dominant, 0.25F);
-                    Trace("TRIAEVUM_VR bow: the grip changes the arrows to 0x%02X%s\n", static_cast<unsigned>(next),
+                    Trace("TRIAEVUM_VR bow: the grip changes the arrows to 0x%02X%s\n", static_cast<unsigned>(kBowItems[next]),
                           nocked ? " (the one on the string too)" : "");
                 }
             }
         }
+        if (held >= 8U && held <= 11U)
+            UpdateArrowPicker(memory, pressed, b.Draw.drawing, gSwapAction >= 0 ? gSwapAction - 8 : static_cast<int>(held) - 8, now);
     }
     // The arrows changed: once Link's held action is theirs, an arrow of the new kind is put on the string if it is
     // still drawn; otherwise the next grab puts one on.
@@ -9141,6 +9232,10 @@ void UpdateBowPhysics(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
               gArrowRequest == ArrowRequest::Nock ? ", one put on the string" : "");
         gSwapAction = -1;
     }
+    // A magic arrow held back while the meter settled: asked for again, as long as the string is drawn.
+    if (std::exchange(gNockWaits, false) && b.Phase == BowPhase::Drawing && b.Draw.drawing && !nocked && gSwapAction < 0 &&
+        gArrowRequest == ArrowRequest::None)
+        gArrowRequest = ArrowRequest::Nock;
     float anchor[3], direction[3], hand[3];
     Fast::Vr::HandSample draw, fork;
     Fast::Vr::ControllerState controls;
@@ -10939,6 +11034,32 @@ bool gMaskSelected = false;
 } // namespace
 
 bool VrMaskSelected() { return gMaskSelected; }
+
+std::optional<VrArrowPickerState> VrArrowPicker() {
+    auto& p = gArrowPicker;
+    const double now = Now();
+    const bool wanted = now < p.Until && now - p.At < 0.25 && p.State.Count > 1;
+    const auto step = static_cast<float>(std::clamp(now - std::exchange(p.Drawn, now), 0.0, 0.1) / VrWheelGrowSeconds());
+    p.State.Progress = VrWheelShown() ? 0.0F : std::clamp(p.State.Progress + (wanted ? step : -step), 0.0F, 1.0F);
+    const bool shown = p.State.Progress > 0.0F;
+    const int hand = 1 - Fast::Vr::DominantHand();
+    Fast::Vr::SetArrowPicker(shown, hand);
+    if (static bool before = false; std::exchange(before, shown) != shown) {
+        Fast::Vr::Pose at;
+        Fast::Vr::HeadState head;
+        if (shown && Fast::Vr::ArrowPickerPose(&at) && Fast::Vr::LatestHead(&head))
+            Trace("TRIAEVUM_VR bow: the arrows shown beside the hand at %.3f %.3f %.3f, turned %.3f %.3f %.3f %.3f, the head at %.3f %.3f %.3f\n",
+                  at.Position[0], at.Position[1], at.Position[2], at.Orientation[0], at.Orientation[1], at.Orientation[2], at.Orientation[3],
+                  head.Head.Position[0], head.Head.Position[1], head.Head.Position[2]);
+        else
+            Trace("TRIAEVUM_VR bow: the arrows beside the hand %s\n", shown ? "wait for the hand" : "put away");
+    }
+    if (!shown) return std::nullopt;
+    auto out = p.State;
+    out.RightHand = hand == Fast::Vr::kRightHand;
+    return out;
+}
+
 bool VrTakeUseItem(uint8_t* item) {
     if (gHolsterUse != 0xFFU) {   // The bow from over the shoulder is taken out
         *item = std::exchange(gHolsterUse, static_cast<uint8_t>(0xFFU));
@@ -11660,6 +11781,8 @@ void UpdateVrCombat(oot3d::recomp::a32::MemoryBus &memory) {
         gBoomerang.Time = gNut.Time = -1.0;
         gSwapAction = -1;
         gArrowSwap = 0U;
+        gNockWaits = gArrowBuzz = false;
+        gArrowPicker = {};
         if (gArrowRequest != ArrowRequest::Remove) gArrowRequest = ArrowRequest::None;
         // The native limb animation now bypasses the normal end-of-swing path. Only reset
         // a VR sweep if the same play state and Link still own it, never a replacement actor.

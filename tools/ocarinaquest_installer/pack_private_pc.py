@@ -1,8 +1,9 @@
-"""Build private Windows test inputs outside the source tree.
+"""Build private Windows or Quest test inputs outside the source tree.
 
 Match native textures against the verified RomFS. The install recipe holds
 source ranges and the remaining VR edits. Custom Blender geometry, baked
-maps and shader seeds remain private inputs.
+maps and shader seeds remain private inputs. The two versions have their own
+town files: each has its own manifest and needs its own pack.
 This is not a public redistribution pack.
 """
 import argparse
@@ -54,10 +55,10 @@ def recipe(data, rom, offsets):
     return result, copied
 
 
-def build(install, dest):
+def build(install, dest, manifest_name='PcVrData.json'):
     if ROOT.parents[1] in dest.resolve().parents:
         raise ValueError('Choose a private output path outside the repository')
-    manifest = json.loads((ROOT/'PcVrData.json').read_text())
+    manifest = json.loads((ROOT/manifest_name).read_text())
     rom = (install/'game/romfs.bin').read_bytes()
     offsets = {}
     copied = 0
@@ -82,5 +83,6 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('install', type=Path)
     parser.add_argument('dest', type=Path)
+    parser.add_argument('--quest', action='store_true', help='the Quest installer\'s inputs (QuestVrData.json)')
     args = parser.parse_args()
-    build(args.install, args.dest)
+    build(args.install, args.dest, 'QuestVrData.json' if args.quest else 'PcVrData.json')

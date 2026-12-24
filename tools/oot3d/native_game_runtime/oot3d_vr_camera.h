@@ -117,6 +117,10 @@ bool VrWorldMirrored();
 bool VrSubmittedView(float eye[3], float at[3], float up[3]);
 // vr.cfg day_speed (each host frame, game thread): the game's own steps of its clock scaled
 void UpdateVrDaySpeed(oot3d::recomp::a32::MemoryBus &memory);
+// vr.cfg king_zora_speed (each host frame, game thread): his way aside and its animation scaled
+void UpdateVrKingZora(oot3d::recomp::a32::MemoryBus &memory);
+// Lake Hylia's arrow sign (each host frame, game thread): its post set down on the grass
+void PlantVrLakeSign(oot3d::recomp::a32::MemoryBus &memory);
 // The play scene's number (the play state's +0x104), -1 outside a play scene
 int VrCurrentScene(oot3d::recomp::a32::MemoryBus &memory);
 bool VrModelFactoryBusy(oot3d::recomp::a32::MemoryBus &memory);

@@ -244,7 +244,7 @@ GameRead ReadGame(oot3d::recomp::a32::MemoryBus& memory) {
 }
 
 // ---- the panel's screens -------------------------------------------------------------------------------------
-enum class Screen : uint8_t { None, Files, Actions, CopyTarget, Working, Result, Display, Cover, Question, Name, Version };
+enum class Screen : uint8_t { None, Files, Actions, CopyTarget, Working, Result, Display, Content, Cover, Question, Name, Version };
 const char* ScreenName(Screen screen) {
     switch (screen) {
     case Screen::Files: return "files";
@@ -253,6 +253,7 @@ const char* ScreenName(Screen screen) {
     case Screen::Working: return "working";
     case Screen::Result: return "result";
     case Screen::Display: return "display";
+    case Screen::Content: return "content";
     case Screen::Cover: return "cover";
     case Screen::Question: return "confirm";
     case Screen::Name: return "name";
@@ -273,7 +274,7 @@ enum : int { kHitSlot = 10, kHitBack = 20, kHitStart = 21, kHitCopy = 22, kHitEr
              kHitCard = 50, kHitUpdate = 52, kHitTheatre, kHitCinematics,
              kHitStandard, kHitRandom, kHitRoll, kHitValidate, kHitQuit, kHitDigit = 60, kHitOptionsPool = 70,
              kHitShareCode, kHitVrRules, kHitClearCode, kHitKey = 100,
-             kHitIntro = 308, kHitEnemies, kHitMaxRupees, kHitNextList = 320, kHitNextLines = 322, kHitNextPick, kHitPoolTab = 340,
+             kHitIntro = 308, kHitEnemies, kHitMaxRupees, kHitOriginal = 312, kHitExpanded, kHitNextList = 320, kHitNextLines = 322, kHitNextPick, kHitPoolTab = 340,
              kHitMainSection = 350, kHitExclude = 370, kHitStarter = 500, kHitRemoveStarter = 600, kHitHeartsDown = 700, kHitHeartsUp,
              kHitRandomGrants, kHitTypes, kHitAmountDown, kHitAmountUp, kHitOmit = 710,
              kHitPresets = 430, kHitPresetLoad, kHitPresetSave, kHitPresetDelete, kHitPresetNew, kHitPresetPage,
@@ -367,7 +368,8 @@ struct State {
     Ask Asking = Ask::None;
     int AskTarget = -1;   // The slot the question is about (0..2)
     int AskRow = -1;      // Copy: the target's row on the game's list
-    int DisplayFile = -1;   // The newly created file (including its bank) awaiting a cutscene choice
+    int DisplayFile = -1;   // The newly created file (including its bank) awaiting its cutscene and content choices
+    bool ContentAsked = false;   // The cutscene choice is made, the content's is next
     bool DisplayFailed = false;
     std::string SeedText;
     std::string CodeText;
@@ -2500,18 +2502,24 @@ void DrawWorking(std::vector<UiPrimitive>& out) {
     if (copy) FileCard(out, kFileCard, Chosen(), r.Slots[Chosen()], r.Mq, 0);
 }
 
-// The game waits for its save acknowledgement. Keep it there while the player
-// chooses how to view cutscenes, without advancing the introduction under the panel.
+// The game waits for its save acknowledgement. Keep it there while the player chooses how to
+// view cutscenes and which content to play, without advancing the introduction under the panel.
 int CreatedFile(const GameRead& r) {
     if (!r.Naming || r.NameState != 4U || r.NamePage != 6U || r.Busy || r.Handle || r.Selected >= 3U) return -1;
     const int file = (r.Mq ? 3 : 0) + static_cast<int>(r.Selected);
     return r.Valid[file] != 0U ? file : -1;
 }
 
-void DrawCutsceneDisplay(std::vector<UiPrimitive>& out, bool active) {
+struct NewFileChoice {
+    int Id;
+    const char *Title, *Description;
+};
+void DrawNewFileChoices(std::vector<UiPrimitive>& out, bool active, const char* heading, const NewFileChoice& first,
+                        const NewFileChoice& second, const char* where) {
     const float mid = gCanvasW * 0.5F;
-    OutlinedText(out, mid, 36.0F, 14.0F, "Cutscene Display");
-    const auto choice = [&](float y, int id, VrStone stone, const char* title, const char* description) {
+    OutlinedText(out, mid, 36.0F, 14.0F, heading);
+    const auto choice = [&](float y, VrStone stone, const NewFileChoice& c) {
+        const auto [id, title, description] = c;
         const Rect r{mid - 135.0F, y - 22.0F, 270.0F, 44.0F};
         if (active) Ring(out, r, id);
         Stone(out, stone, r.X, r.Y, r.W, r.H, kLRaise, 6.0F);
@@ -2520,11 +2528,22 @@ void DrawCutsceneDisplay(std::vector<UiPrimitive>& out, bool active) {
                      Menu::TextAlign::Center, false);
         if (active) g.Hits.push_back({r.X, r.Y, r.W, r.H, id});
     };
-    choice(92.0F, kHitTheatre, VrStone::Blue, "2D Theatre", "Watch on a screen in front of you.");
-    choice(144.0F, kHitCinematics, VrStone::Green, "First Person Cinematics", "Watch from inside the world.");
-    const char* note = g.DisplayFailed ? "Could not save. Try again or press B to continue."
-                                       : "You can change this in the pause menu under Screens.";
+    choice(92.0F, VrStone::Blue, first);
+    choice(144.0F, VrStone::Green, second);
+    const char* note = g.DisplayFailed ? "Could not save. Try again or press B to continue." : where;
     OutlinedText(out, mid, 201.0F, Fitted(7.5F, note, 320.0F, false), note, Menu::TextAlign::Center, false);
+}
+
+void DrawCutsceneDisplay(std::vector<UiPrimitive>& out, bool active) {
+    DrawNewFileChoices(out, active, "Cutscene Display", {kHitTheatre, "2D Theatre", "Watch on a screen in front of you."},
+                       {kHitCinematics, "First Person Cinematics", "Watch from inside the world."},
+                       "You can change this in the pause menu under Screens.");
+}
+
+void DrawContentChoice(std::vector<UiPrimitive>& out, bool active) {
+    DrawNewFileChoices(out, active, "Game Content", {kHitOriginal, "Original Content", "No added enemies or areas."},
+                       {kHitExpanded, "Expanded Content", "Adds new enemies and the Cave of Trials to Hyrule Field."},
+                       "You can change this in the pause menu under Gameplay.");
 }
 
 // The outcome, shown only on the game's evidence: its result state, and the target's validity word (set after a
@@ -2689,7 +2708,8 @@ void UpdateVrFileSelect(oot3d::recomp::a32::MemoryBus& memory, bool vrActive, bo
     }
     Screen next = panelOn ? ScreenFor(g.Game, g.Shown) : Screen::None;
     if (g.DisplayFile >= 0) {
-        if (next == Screen::Result && CreatedFile(g.Game) == g.DisplayFile) next = Screen::Display;
+        if (next == Screen::Result && CreatedFile(g.Game) == g.DisplayFile)
+            next = g.ContentAsked ? Screen::Content : Screen::Display;
         else g.DisplayFile = -1;
     }
     g.Shown = next;
@@ -3126,7 +3146,7 @@ void UpdateVrFileSelectPanel(const VrPauseInput& realInput, float canvasWidth) {
     case Screen::Result:
         if (chosen == kHitOk || chosen == kHitBack) {
             g.DisplayFile = CreatedFile(r);
-            g.DisplayFailed = false;
+            g.DisplayFailed = g.ContentAsked = false;
             if (g.DisplayFile < 0) Begin({{Where(r), Input::A, {}, "result seen"}});
         }
         break;
@@ -3142,7 +3162,23 @@ void UpdateVrFileSelectPanel(const VrPauseInput& realInput, float canvasWidth) {
             }
             std::fprintf(stderr, "TRIAEVUM_VR file select: cutscene display for slot %d: %s\n", g.DisplayFile,
                          chosen == kHitCinematics ? "First Person Cinematics" : "2D Theatre");
-            Begin({{Where(r), Input::A, {}, "cutscene display chosen"}});
+            g.DisplayFailed = false;
+            g.ContentAsked = true;
+        }
+        break;
+    case Screen::Content:
+        if (g.DisplayFile < 0 || g.DisplayFile != CreatedFile(r)) break;
+        if (chosen == kHitBack) {
+            if (g.DisplayFailed) Begin({{Where(r), Input::A, {}, "result seen"}});
+            else g.ContentAsked = false;   // The cutscene choice again
+        } else if (chosen == kHitOriginal || chosen == kHitExpanded) {
+            if (!SetVrNewFileContent(g.DisplayFile, chosen == kHitExpanded)) {
+                g.DisplayFailed = true;
+                break;
+            }
+            std::fprintf(stderr, "TRIAEVUM_VR file select: game content for slot %d: %s\n", g.DisplayFile,
+                         chosen == kHitExpanded ? "expanded" : "original");
+            Begin({{Where(r), Input::A, {}, "game content chosen"}});
         }
         break;
     case Screen::Name: NameKey(chosen); break;
@@ -3266,6 +3302,7 @@ std::vector<UiPrimitive> BuildVrFileSelectPresentation(float canvasWidth) {
     case Screen::Working: DrawWorking(out); break;
     case Screen::Result: DrawResult(out, active); break;
     case Screen::Display: DrawCutsceneDisplay(out, active); break;
+    case Screen::Content: DrawContentChoice(out, active); break;
     case Screen::Name: DrawName(out, active); break;
     case Screen::Version: DrawVersion(out, active && VersionTakesInput(g.Game)); break;
     default: break;

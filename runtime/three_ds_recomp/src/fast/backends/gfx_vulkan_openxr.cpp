@@ -288,6 +288,8 @@ struct State {
     std::mutex WheelMutex;                        // SetWheel
     bool WheelIsOpen = false;
     Pose WheelAnchor;
+    bool ArrowPickerShown = false;                // SetArrowPicker, under WheelMutex
+    int ArrowPickerHand = 0;
     std::mutex HapticMutex;                       // pulses for the headset thread to send
     float HapticStrength[2] = {}, HapticSeconds[2] = {};
 };
@@ -406,8 +408,13 @@ constexpr const char* kLightingSettingsText =
     "vr_lighting = 0\n"
     "vr_shadows = 0\n";
 #else
-    "vr_lighting = 1\n"
-    "vr_shadows = 1\n";
+    "vr_lighting = 0\n"
+    "vr_shadows = 0\n";
+#endif
+#if defined(_WIN32)
+constexpr const char* kLightingChosenText =
+    "# Keep this line: without it vr_lighting and vr_shadows are turned off once, as older versions had them on\n"
+    "vr_lighting_chosen = 1\n";
 #endif
 
 std::string DynamicResolutionSettingsText() {
@@ -557,6 +564,13 @@ constexpr const char* kContactHapticsText = "# One pulse on a hit, two taps agai
 constexpr const char* kTrialShieldRecoilText = "# Push your shield into a Stalfos strike in the Trials to knock it back slightly.\ntrial_shield_recoil = 0\n";
 constexpr const char* kGrabCueText = "# Mark reachable objects for a trigger grab.\ngrab_cue = 1\n";
 constexpr const char* kBloodText = "# Ganondorf's defeat scene. 0 green, 1 red.\nred_ganondorf_blood = 0\n";
+constexpr const char* kFieldAdditionsText =
+    "# What VR adds to adult Link's Hyrule Field, 0 or 1: its enemies, and the Cave of Trials under a stone column\n"
+    "field_enemies = 1\n"
+    "cave_of_trials = 1\n";
+constexpr const char* kKingZoraText =
+    "# How fast King Zora shuffles aside for Ruto's letter, against the game's own pace: 1 .. 5\n"
+    "king_zora_speed = 1\n";
 constexpr const char* kReverseReelText = "# Wind the fishing reel in the other direction.\nfishing_reverse_reel = 0\n";
 constexpr const char* kCombatSettingsText =
     "# Bombs, Deku Nuts and Bombchus thrown by hand: hold the trigger, throw, let go (0: the game's)\n"
@@ -789,6 +803,9 @@ bool ApplySetting(Settings& config, const std::string& key, const std::string& v
     else if (key == "grab_cue") config.GrabCue = on;
     else if (key == "red_ganondorf_blood") config.RedGanondorfBlood = on;
     else if (key == "fishing_reverse_reel") config.FishingReverseReel = on;
+    else if (key == "field_enemies") config.FieldEnemies = on;
+    else if (key == "king_zora_speed") config.KingZoraSpeed = number(1.0F, 5.0F);
+    else if (key == "cave_of_trials") config.CaveOfTrials = on;
     else if (key == "throw_gain") config.ThrowGain = number(0.5F, 2.0F);
     else if (key == "hand_smoothing") config.HandSmoothing = number(0.0F, 40.0F);
     else if (key == "sound_music") config.SoundMusic = static_cast<int>(integer(0, 100));
@@ -844,6 +861,8 @@ bool ApplySetting(Settings& config, const std::string& key, const std::string& v
     return true;
 }
 
+void WriteConfigSwitch(const std::string& key, bool on);
+
 // data/config/vr.cfg beside the executable (or TRIAEVUM_VR_CONFIG): key = value lines, # comments.
 // Written with the defaults and their explanations the first time VR starts without one.
 void ReadSettings() {
@@ -872,10 +891,10 @@ void ReadSettings() {
                 << kMarketCullText << kMotionReuseText
                 << kVertexLightingText
                 << kStalfosPoiseText << kContactHapticsText << kTrialShieldRecoilText
-                << kGrabCueText << kReverseReelText << kBloodText
+                << kGrabCueText << kReverseReelText << kBloodText << kFieldAdditionsText << kKingZoraText
                 << CanvasSettingsText() << kLowerScreenSettingsText << kRidingStaminaText << kWristMapSettingsText << kWristLiftSettingsText << kHandSteadinessSettingsText << kSoundSettingsText << kAreaNameSettingsText << kHudSettingsText << kLateHeadSettingsText << kSmoothnessSettingsText << FrameCapSettingsText() << kMenuSettingsText << kHeadSettingsText << kCinemaSettingsText << kTitleSettingsText << kDaySpeedSettingsText << kWorldScaleSettingsText << kClimbViewSettingsText << kHandsSettingsText << kHudShownSettingsText << kWheelSettingsText << kWheelHoldSettingsText << kCombatSettingsText << kClimbSettingsText << kRoomScaleSettingsText << kLockOnSettingsText << kHudLayerSettingsText << kLightingSettingsText << kFoveationSettingsText << kAdaptiveRateSettingsText << kQuestSettingsText;
 #if defined(_WIN32)
-            out << kHdTexturesSettingsText << kModels3dSettingsText;
+            out << kHdTexturesSettingsText << kModels3dSettingsText << kLightingChosenText;
 #endif
             Log("wrote the default settings to %s", path.c_str());
         }
@@ -902,9 +921,16 @@ void ReadSettings() {
         // The first line of a key counts and later ones are left alone, so a file holding a section more than once
         // keeps the values listed first. WriteConfigValue changes every copy.
         if (std::find(seen.begin(), seen.end(), key) != seen.end()) continue;
-        if (ApplySetting(s.Config, key, value)) seen.push_back(key);
+        if (key == kLightingChosenKey || ApplySetting(s.Config, key, value)) seen.push_back(key);
     }
     in.close();
+#if defined(_WIN32)
+    const bool lightingChosenListed = std::find(seen.begin(), seen.end(), kLightingChosenKey) != seen.end();
+    const bool lightingTurnedOff = !lightingChosenListed && (s.Config.EnhancedLighting || s.Config.Shadows);
+    if (lightingTurnedOff) s.Config.EnhancedLighting = s.Config.Shadows = false;
+#else
+    const bool lightingChosenListed = true;   // The PC's alone
+#endif
     s.Saved = s.Config;   // the file's values (the environment overrides below are this run's only)
     s.AtStart = s.Config;
     // Each section is known by one of its keys: an older file lacks it
@@ -934,12 +960,12 @@ void ReadSettings() {
 #else
     const bool hdTexturesListed = true, models3dListed = true;   // The PC's alone: no line in a standalone headset's file
 #endif
-    if (!hdTexturesListed || !models3dListed ||
+    if (!hdTexturesListed || !models3dListed || !lightingChosenListed ||
         !lowerScreenListed || !canvasListed || !hudListed || !lateListed || !smoothnessListed || !capListed || !menuListed || !headListed ||
         !cinemaListed || !handsListed || !hudShownListed || !combatListed || !vertexLightingListed ||
         !listed("market_culling") || !listed("motion_reuse") || !listed("riding_stamina") ||
         !stalfosPoiseListed || !contactHapticsListed || !listed("grab_cue") || !listed("fishing_reverse_reel") ||
-        !listed("red_ganondorf_blood") ||
+        !listed("red_ganondorf_blood") || !listed("field_enemies") || !listed("king_zora_speed") ||
         !trialShieldRecoilListed || !climbListed || !roomListed ||
         !lockOnListed || !hudLayerListed || !lightingListed || !foveationListed || !adaptiveListed ||
         !questListed || !titleListed || !climbViewListed || !worldScaleListed || !daySpeedListed ||
@@ -964,6 +990,8 @@ void ReadSettings() {
         if (out && !contactHapticsListed) out << kContactHapticsText;
         if (out && !listed("grab_cue")) out << kGrabCueText;
         if (out && !listed("red_ganondorf_blood")) out << kBloodText;
+        if (out && !listed("field_enemies")) out << kFieldAdditionsText;
+        if (out && !listed("king_zora_speed")) out << kKingZoraText;
         if (out && !listed("fishing_reverse_reel")) out << kReverseReelText;
         if (out && !trialShieldRecoilListed) out << kTrialShieldRecoilText;
         if (out && !climbListed) out << kClimbSettingsText;
@@ -991,8 +1019,16 @@ void ReadSettings() {
 #if defined(_WIN32)
         if (out && !hdTexturesListed) out << kHdTexturesSettingsText;
         if (out && !models3dListed) out << kModels3dSettingsText;
+        if (out && !lightingChosenListed) out << kLightingChosenText;
 #endif
     }
+#if defined(_WIN32)
+    if (lightingTurnedOff) {
+        WriteConfigSwitch("vr_lighting", false);
+        WriteConfigSwitch("vr_shadows", false);
+        Log("settings: vr_lighting and vr_shadows turned off once (an older version's default)");
+    }
+#endif
     if (const char* foveation = std::getenv("TRIAEVUM_VR_FOVEATION"))
         s.Config.Foveation = std::clamp(static_cast<int>(std::strtol(foveation, nullptr, 10)), 0, 3);
     if (const char* msaa = std::getenv("TRIAEVUM_VR_MSAA")) (void)ApplySetting(s.Config, "vr_msaa", msaa);
@@ -1602,6 +1638,43 @@ bool WheelOpen(Pose* anchor) {
     std::scoped_lock lock(s.WheelMutex);
     if (s.WheelIsOpen) *anchor = s.WheelAnchor;
     return s.WheelIsOpen;
+}
+
+void SetArrowPicker(bool shown, int hand) {
+    auto& s = S();
+    std::scoped_lock lock(s.WheelMutex);
+    s.ArrowPickerShown = shown;
+    s.ArrowPickerHand = hand;
+}
+
+bool ArrowPickerPose(Pose* pose) {
+    auto& s = S();
+    int side = 0;
+    {
+        std::scoped_lock lock(s.WheelMutex);
+        if (!s.ArrowPickerShown) return false;
+        side = s.ArrowPickerHand;
+    }
+    Pose hand;
+    HeadState head;
+    if (!LatestRenderHand(side, &hand) || !LatestHead(&head)) return false;
+    // The picture's middle from the hand: 19 cm to the string hand's side of the bow as the eyes see it, 2 cm up
+    const float dx = hand.Position[0] - head.Head.Position[0], dz = hand.Position[2] - head.Head.Position[2];
+    const float flat = std::hypot(dx, dz);
+    if (flat < 0.05F) return false;
+    const float out = side == kRightHand ? -0.19F : 0.19F;
+    pose->Position[0] = hand.Position[0] - dz / flat * out;
+    pose->Position[1] = hand.Position[1] + 0.022F;
+    pose->Position[2] = hand.Position[2] + dx / flat * out;
+    // Upright, its face (+z) towards the eyes
+    const float to[3] = {head.Head.Position[0] - pose->Position[0], head.Head.Position[1] - pose->Position[1],
+                         head.Head.Position[2] - pose->Position[2]};
+    const float length = std::sqrt(to[0] * to[0] + to[1] * to[1] + to[2] * to[2]);
+    const float yaw = 0.5F * std::atan2(to[0], to[2]);
+    const float pitch = -0.5F * std::asin(std::clamp(to[1] / std::max(length, 1e-3F), -1.0F, 1.0F));
+    const float sy = std::sin(yaw), cy = std::cos(yaw), sp = std::sin(pitch), cp = std::cos(pitch);
+    pose->Orientation[0] = cy * sp, pose->Orientation[1] = sy * cp, pose->Orientation[2] = -sy * sp, pose->Orientation[3] = cy * cp;
+    return true;
 }
 
 void SetRenderEye(int eye) {
@@ -7315,10 +7388,11 @@ void HeadsetThread() {
                         hudPanelPublished = true;
                     }
                 }
-                // First person's item wheel (Majora's Mask VR's): the image's square at the hand
+                // First person's item wheel (Majora's Mask VR's): the image's square at the hand, or the bow's arrows
                 Fast::Vr::Pose anchor;
                 uint32_t wheelX = 0, wheelY = 0, wheelSide = 0;
-                if (!cinema && !menuPlaced && Fast::Vr::WheelOpen(&anchor) &&
+                const bool wheel = Fast::Vr::WheelOpen(&anchor);
+                if (!cinema && !menuPlaced && (wheel || Fast::Vr::ArrowPickerPose(&anchor)) &&
                     Fast::Vr::HudWheelRegion(&wheelX, &wheelY, &wheelSide) && wheelY + wheelSide <= chains[kHudSet].Height) {
                     wheelQuad.layerFlags = XR_COMPOSITION_LAYER_BLEND_TEXTURE_SOURCE_ALPHA_BIT;
                     wheelQuad.space = local;
@@ -7330,7 +7404,8 @@ void HeadsetThread() {
                     wheelQuad.pose.orientation = {anchor.Orientation[0], anchor.Orientation[1], anchor.Orientation[2],
                                                   anchor.Orientation[3]};
                     wheelQuad.pose.position = {anchor.Position[0], anchor.Position[1], anchor.Position[2]};
-                    wheelQuad.size = {Fast::Vr::kWheelQuadMetres, Fast::Vr::kWheelQuadMetres};
+                    const float across = wheel ? Fast::Vr::kWheelQuadMetres : Fast::Vr::kArrowPickerMetres;
+                    wheelQuad.size = {across, across};
                     layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&wheelQuad);
                 }
             }

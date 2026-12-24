@@ -191,8 +191,8 @@ struct Settings {
 #else
     bool AdaptiveRate = false;
     bool Grass = true;
-    bool EnhancedLighting = true;
-    bool Shadows = true;
+    bool EnhancedLighting = false;
+    bool Shadows = false;
 #endif
     // Fixed foveation: each eye's centre at full rate, its edges (blurred by the lenses anyway)
     // shaded in 2x2 or 4x4 blocks. 0 off, 1 low, 2 medium, 3 high. Read at start (the renderer's
@@ -322,6 +322,10 @@ struct Settings {
     bool GrabCue = true;
     bool FishingReverseReel = false;
     bool RedGanondorfBlood = false;
+    // What VR adds to adult Link's Hyrule Field: the enemies by day and night (vr.cfg field_enemies), and the Cave of
+    // Trials under its stone column (vr.cfg cave_of_trials)
+    bool FieldEnemies = true;
+    bool CaveOfTrials = true;
     // What is thrown by hand (a bomb, a pot, a rock): its speed against the hand's own (1: as thrown);
     // and a bomb's fall while it flies against a real thing's at your own scale (1: as a real thing
     // thrown; 0: the game's own fall, two or three times as hard - a throw then drops short)
@@ -371,6 +375,8 @@ struct Settings {
     // four times as long) .. 2 (twice as fast); 1 as the game (the clock's own steps scaled, its
     // jumps - the Sun's Song, sleeping, a scene's arrival - left alone)
     float DaySpeed = 1.0F;
+    // How fast King Zora shuffles aside for Ruto's letter against the game's own pace, 1 .. 5
+    float KingZoraSpeed = 1.0F;
     // Follow a Z-targeted enemy. 0 = Off, 1 = Gentle (what an older file's on means), 2 = Tight.
     int LockOnOrbit = 0;
     // Room-scale (first person): walking in the room walks Link, through the game's collision
@@ -548,6 +554,12 @@ inline constexpr float kWheelQuadMetres = 0.46F;
 // (game thread); the headset thread shows it there.
 void SetWheel(bool open, const Pose& anchor);
 bool WheelOpen(Pose* anchor);
+// The bow's arrows beside the hand that holds it, in the wheel's square of the HUD image (never with a wheel): shown or
+// not (game thread); its place now, on the string hand's side of the bow and facing the eyes, as the hand is drawn
+// (false: not shown, or the hand is not tracked).
+inline constexpr float kArrowPickerMetres = 0.21F;
+void SetArrowPicker(bool shown, int hand);
+bool ArrowPickerPose(Pose* pose);
 
 // The cinema (Settings::Cinema): the game thread found the title, the file select or a cutscene
 // (each frame, before the frame's presentation is laid out). Its frame keeps the game's own camera
@@ -669,6 +681,9 @@ bool SetSetting(const std::string& key, const std::string& value);
 [[nodiscard]] Settings ReadSettingsFile(const std::string& path);
 // A key SetSetting knows (vr.cfg's)
 [[nodiscard]] bool IsSettingKey(const std::string& key);
+// vr.cfg's mark that vr_lighting and vr_shadows hold this version's default or the player's own choice. Older PC
+// versions wrote both as 1; a file, or a save file's set, without the mark has them turned off once.
+inline constexpr const char* kLightingChosenKey = "vr_lighting_chosen";
 // The headset the game runs on: on Android from ro.product.device (eureka Quest 3, panther Quest 3S, hollywood
 // Quest 2, seacliff Quest Pro), else the PC. TRIAEVUM_VR_HEADSET=quest3|quest3s|quest2|questpro|pc overrides it
 // (tests).

@@ -72,7 +72,7 @@ change(activity,'Updater.start(this);','// Standalone updates are installed unde
 change(activity,'applyDeveloperEnvironment();','// No developer environment input in standalone.')
 change(activity,'titleLibrary(root)','"libtriaevum_title_aot.so"')
 change(activity,'org.triaevum.android.forge.InstallerActivity.class','SetupActivity.class')
-for name in ('Cartridge','Standalone','SetupActivity','ShaderStream','VrScenes'):copy(lab/(name+'.java'),java/(name+'.java'))
+for name in ('Cartridge','Headset','Standalone','SetupActivity','ShaderStream','VrScenes'):copy(lab/(name+'.java'),java/(name+'.java'))
 assets=dev/'assets'
 copy(lab/'art.private/stone.gz',assets/'stone.gz')
 for weight in ['Bold','Regular']:
@@ -139,7 +139,7 @@ args=['--a32-process-manifest','game/process-manifest.json','--resource-root','r
     '--scene-light-catalog','resources/scene_lights.json']
 scene_pack = os.environ.get('OQ_VR_PACK')
 if variant == 'seeded' and not scene_pack:
-    raise SystemExit('A full seeded candidate needs OQ_VR_PACK from the Windows scene packer')
+    raise SystemExit('A full seeded candidate needs OQ_VR_PACK from the scene packer (pack_private_pc.py --quest)')
 change(java/'Standalone.java', '@VR_SCENES@', str(bool(scene_pack)).lower())
 if scene_pack:
     from stage_scenes import stage_scenes

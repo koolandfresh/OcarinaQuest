@@ -64,8 +64,10 @@ bool VrShownAudio(int *volume, bool *muted);
 // A change of them on a file not in effect: to its set only
 bool SetVrShownAudio(int volume, bool muted);
 
-// The new-file prompt addresses the slot being created, independent of the Options panel's last tab.
+// The new-file prompts address the slot being created, independent of the Options panel's last tab.
 bool SetVrNewFileCutscenes(int file, bool firstPerson);
+// Expanded: the added field enemies and the Cave of Trials both on; original: both off
+bool SetVrNewFileContent(int file, bool expanded);
 
 // The file select's copy (its set copied) and erase or new file (its set dropped: it starts from the settings in
 // effect again). 0..5.

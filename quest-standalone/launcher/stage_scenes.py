@@ -6,7 +6,7 @@ from zipfile import ZipFile
 
 
 def stage_scenes(src, archive, assets, args):
-    manifest = json.loads((src/'tools/ocarinaquest_installer/PcVrData.json').read_text())
+    manifest = json.loads((src/'tools/ocarinaquest_installer/QuestVrData.json').read_text())
     entries = []
     bindings = {}
     with ZipFile(archive) as z:

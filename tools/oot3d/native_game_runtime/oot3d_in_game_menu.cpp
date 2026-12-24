@@ -743,6 +743,16 @@ void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
   choice("Ganondorf's blood", "red_ganondorf_blood",
          "Choose the colour of the blood Ganondorf coughs up after his defeat.",
          {{"Green", "0"}, {"Red", "1"}}, [](const auto &v) { return v.RedGanondorfBlood ? 1 : 0; });
+  toggle("Extra field enemies", "field_enemies",
+         "Meet added enemies in adult Link's Hyrule Field: Tektites, Octoroks, Mad Scrubs and Guays.",
+         [](const auto &v) { return v.FieldEnemies; });
+  toggle("Cave of Trials", "cave_of_trials",
+         "Add the Cave of Trials under a stone column in adult Link's Hyrule Field. Turned off inside, it closes once you leave.",
+         [](const auto &v) { return v.CaveOfTrials; });
+  choice("King Zora's speed", "king_zora_speed",
+         "Change how fast King Zora moves aside when you show him Ruto's letter.",
+         {{"Normal", "1"}, {"2x", "2"}, {"3x", "3"}, {"5x", "5"}},
+         [](const auto &v) { return v.KingZoraSpeed < 1.5F ? 0 : v.KingZoraSpeed < 2.5F ? 1 : v.KingZoraSpeed < 4.0F ? 2 : 3; });
   choice("Day/night speed", "day_speed",
          "Change how quickly day and night pass. Sleeping and the Sun's Song still advance the clock.",
          {{"0.25x", "0.25"}, {"0.5x", "0.5"}, {"Normal", "1"}, {"1.5x", "1.5"}, {"2x", "2"}},

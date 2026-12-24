@@ -12,7 +12,7 @@ python pack_pc.py $metadata $supportDllDir "$work\support.zip"
 python pack_private_pc.py $privateReference "$work\vr-data.zip"
 ```
 
-Use the same libc++.dll, libunwind.dll and shaderc_shared.dll as the Windows runtime. The reference installation supplies the verified ROM filesystem for matching native texture offsets and the VR inputs in PcVrData.json. The build checks the archives before embedding them. Do not use legacy support or data packs.
+Use the same libc++.dll, libunwind.dll and shaderc_shared.dll as the Windows runtime. The reference installation supplies the verified ROM filesystem for matching native texture offsets and the VR inputs in PcVrData.json. For the Quest's pack, whose town files are its own (QuestVrData.json), run pack_private_pc.py with `--quest` on a reference that has those files. The build checks the archives before embedding them. Do not use legacy support or data packs.
 
 ## Build the wizard
 

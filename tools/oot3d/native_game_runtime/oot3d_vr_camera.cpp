@@ -1162,6 +1162,9 @@ std::vector<uint32_t> VrBlockEntryHooks() {
     if (GanonDrawOption("TRIAEVUM_VR_GANON_TRAIL")) hooks.push_back(kGanonTrailSegment);
     if (GanonDrawOption("TRIAEVUM_VR_GANON_GLOW")) hooks.push_back(kGanonGlowPoint);
     hooks.push_back(kPlayViewProjectionReady);   // The game's view tests by where the head looks
+#ifndef __ANDROID__
+    hooks.push_back(kStallCrowdUpdate);   // The Market stalls' sellers, each where he belongs
+#endif
     if constexpr (Randomizer::Enabled)
         hooks.insert(hooks.end(), {Randomizer::HealthChange, Randomizer::ActorSpawn,
                                    Randomizer::OfferItem, Randomizer::OfferTaken});
@@ -3314,6 +3317,8 @@ bool VrModelFactoryBusy(oot3d::recomp::a32::MemoryBus &memory) {
 // lie on the field's own geometry. Also Red
 // Tektites in the canyon before the Gerudo Valley exit and Mad Scrubs among the trees by the trials
 // cave.
+// The Extra field enemies option (vr.cfg field_enemies, each save's own): turned off here they are taken away, turned on
+// again they come back two seconds later, each once Link is well away from its place.
 // TRIAEVUM_VR_FIELD_ENEMIES=0: none.
 // TRIAEVUM_VR_FIELD_TEKTITES / _OCTOROKS / _RED_TEKTITES / _SCRUBS / _GUAYS="x,y,z;x,y,z;..." put them elsewhere (tests).
 void VrFieldEnemies(Oot3dNativeGame::NativeA32Process &process) {
@@ -3332,23 +3337,58 @@ void VrFieldEnemies(Oot3dNativeGame::NativeA32Process &process) {
         return;
     }
     static size_t nextSpawn = 0;
+    struct Made {
+        const char *Name;
+        uint32_t Actor;
+        uint16_t Id;
+    };
+    static std::vector<Made> made;
+    static bool comeBack = false;   // Turned on again with Link in the field
     if (player != seen) {
         seen = player;
         spawnedFor = 0U;
         frames = 0;
         nextSpawn = 0;
+        made.clear();
+        comeBack = false;
+    }
+    if (!Fast::Vr::CurrentSettings().FieldEnemies) {
+        // Those still alive (in the game's list of enemies) go as a defeated one does (Actor_Kill)
+        size_t gone = 0U;
+        uint32_t actor = 0U;
+        std::vector<uint32_t> alive;
+        if (!made.empty() && memory.Read32(play + kPlayPlayerHead + 3U * 8U, &actor))
+            for (int guard = 0; actor != 0U && guard < 256; ++guard) {
+                uint16_t id = 0U;
+                (void)memory.Read16(actor, &id);
+                if (std::any_of(made.begin(), made.end(), [&](const auto &one) { return one.Actor == actor && one.Id == id; }))
+                    alive.push_back(actor);
+                if (!memory.Read32(actor + 0x130U, &actor)) break;
+            }
+        for (const uint32_t one : alive) {
+            std::string error;
+            const std::array<uint32_t, 1> arguments{one};
+            gone += process.InvokeFunction(0x00374428U, arguments, 0x60000000U, &error) ? 1U : 0U;
+        }
+        if (!made.empty())
+            std::fprintf(stderr, "TRIAEVUM_VR field enemies: turned off, %zu of %zu placed taken away\n", gone, made.size());
+        made.clear();
+        spawnedFor = 0U;
+        frames = 0;
+        nextSpawn = 0;
+        comeBack = true;
+        return;
     }
     // TRIAEVUM_VR_FIELD_ENEMY_TRACE=1 (tests): every 3 s, where Link and each enemy spawned here are
     static const bool trace = std::getenv("TRIAEVUM_VR_FIELD_ENEMY_TRACE") != nullptr;
-    static std::vector<std::pair<const char *, uint32_t>> made;
     if (player == spawnedFor) {
         if (trace && ++frames % 90 == 0) {
             Vec3 link, at;
             if (ReadVec(memory, player + kActorWorldPosition, &link))
                 std::fprintf(stderr, "TRIAEVUM_VR field enemies trace: Link at %.0f %.0f %.0f\n", link.x, link.y, link.z);
-            for (const auto &[name, actor] : made) {
+            for (const auto &[name, actor, kind] : made) {
                 uint16_t id = 0U;
-                if (memory.Read16(actor, &id) && ReadVec(memory, actor + kActorWorldPosition, &at))
+                if (memory.Read16(actor, &id) && id == kind && ReadVec(memory, actor + kActorWorldPosition, &at))
                     std::fprintf(stderr, "TRIAEVUM_VR field enemies trace:   %s (actor 0x%X) at %.0f %.0f %.0f, %.0f from Link\n", name, id,
                                  at.x, at.y, at.z, Length(at - link));
             }
@@ -3459,6 +3499,10 @@ void VrFieldEnemies(Oot3dNativeGame::NativeA32Process &process) {
         const auto &kind = kinds[k];
         for (const auto &place : kind.At) {
             if (index++ < nextSpawn) continue;
+            Vec3 link;
+            if (comeBack && ReadVec(memory, player + kActorWorldPosition, &link) &&
+                std::hypot(link.x - place.At[0], link.z - place.At[2]) < 500.0F)
+                return;
             auto state2 = process.PrimaryThreadState();
             const uint32_t sp = (state2.r[13] - 0x100U) & ~7U;
             state2.r[13] = sp;
@@ -3469,12 +3513,13 @@ void VrFieldEnemies(Oot3dNativeGame::NativeA32Process &process) {
                             memory.Write32(sp + 0xCU, 1U) && process.InvokeFunctionWithState(0x003738D0U, state2, 0x60000000U, &error);
             std::fprintf(stderr, "TRIAEVUM_VR field enemies: a %s at %.0f %.0f %.0f: %s\n", kind.Name, place.At[0], place.At[1],
                          place.At[2], ok && state2.r[0] != 0U ? "there" : "the game made none");
-            if (ok && state2.r[0] != 0U) made.emplace_back(kind.Name, state2.r[0]);
+            if (ok && state2.r[0] != 0U) made.push_back({kind.Name, state2.r[0], static_cast<uint16_t>(kind.Actor)});
             ++nextSpawn;
             return;
         }
     }
     spawnedFor = player;
+    comeBack = false;
 }
 
 void VrTestSpawn(Oot3dNativeGame::NativeA32Process &process) {
@@ -4192,6 +4237,71 @@ void UpdateVrDaySpeed(oot3d::recomp::a32::MemoryBus &memory) {
     last = next;
 }
 
+void UpdateVrKingZora(oot3d::recomp::a32::MemoryBus &memory) {
+    // En_Kz: what he does now (+0xCB8), his speed (+0x6C) and his animation's (+0x1A4 + 0x40). He starts to shuffle at
+    // 0.1 and 1 and nothing writes them again until he is there; the sound follows the animation's own frames.
+    constexpr uint16_t kKingZora = 0x164U;
+    constexpr int kZorasDomain = 88;
+    constexpr uint32_t kCharacters = 4U, kAction = 0xCB8U, kSpeed = 0x6CU, kAnimationSpeed = 0x1E4U;
+    constexpr uint32_t kWaits = 0x003C60C4U, kSetsOff = 0x001521C8U, kShuffles = 0x003B8E4CU;
+    static uint32_t scaled = 0U;   // He whose speed is not the game's
+    uint32_t play = 0U, actor = 0U;
+    if (VrCurrentScene(memory) != kZorasDomain || !memory.Read32(0x005043E0U, &play) || play == 0U ||
+        !memory.Read32(play + kPlayPlayerHead + (kCharacters - 2U) * 8U, &actor)) {
+        scaled = 0U;
+        return;
+    }
+    uint16_t id = 0U;
+    for (int guard = 0; actor != 0U && guard < 256; ++guard) {
+        if (!memory.Read16(actor, &id) || id == kKingZora) break;
+        if (!memory.Read32(actor + 0x130U, &actor)) return;
+    }
+    uint32_t action = 0U;
+    if (actor == 0U || id != kKingZora || !memory.Read32(actor + kAction, &action)) return;
+    // Tests: TRIAEVUM_VR_TEST_KING_ZORA=<seconds>: he sets off that long after he is first met; his way traced
+    static const float test = [] {
+        const char *value = std::getenv("TRIAEVUM_VR_TEST_KING_ZORA");
+        return value != nullptr ? std::strtof(value, nullptr) : 0.0F;
+    }();
+    if (test > 0.0F) {
+        static const auto met = std::chrono::steady_clock::now();
+        static float traced = -1.0F;
+        static uint32_t before = 0U;
+        const float t = std::chrono::duration<float>(std::chrono::steady_clock::now() - met).count();
+        if (t >= test && action == kWaits) (void)memory.Write32(actor + kAction, kSetsOff);
+        if (t - traced >= 1.0F || action != before) {
+            uint32_t bits[5] = {};
+            for (uint32_t i = 0; i < 3U; ++i) (void)memory.Read32(actor + 0x28U + i * 4U, &bits[i]);
+            (void)memory.Read32(actor + kSpeed, &bits[3]), (void)memory.Read32(actor + kAnimationSpeed, &bits[4]);
+            std::fprintf(stderr, "TRIAEVUM_VR King Zora at %.2f s: action %08X at %.1f %.1f %.1f, speed %.2f, animation %.2f\n",
+                         t, action, std::bit_cast<float>(bits[0]), std::bit_cast<float>(bits[1]), std::bit_cast<float>(bits[2]),
+                         std::bit_cast<float>(bits[3]), std::bit_cast<float>(bits[4]));
+            traced = t, before = action;
+        }
+    }
+    if (action != kShuffles) {
+        scaled = 0U;
+        return;
+    }
+    const float speed = Fast::Vr::Active() ? Fast::Vr::CurrentSettings().KingZoraSpeed : 1.0F;
+    if (speed == 1.0F && scaled != actor) return;
+    (void)memory.Write32(actor + kSpeed, std::bit_cast<uint32_t>(0.1F * speed));
+    (void)memory.Write32(actor + kAnimationSpeed, std::bit_cast<uint32_t>(speed));
+    // His heading (+0x36) turns to the next point of his path by so much a frame: enough at his own pace, in circles at a
+    // faster one. Straight at it instead: the path his params name, its points three shorts each, the next +0xD3E
+    uint32_t paths = 0U, points = 0U, x = 0U, z = 0U;
+    uint16_t params = 0U, next = 0U, toX = 0U, toZ = 0U;
+    if (speed != 1.0F && memory.Read16(actor + 0x1CU, &params) && (params >> 8U) != 0xFFU && memory.Read16(actor + 0xD3EU, &next) &&
+        next < 64U && memory.Read32(play + 0x5C20U, &paths) && paths != 0U &&
+        memory.Read32(paths + (params >> 8U) * 8U + 4U, &points) && points != 0U && memory.Read16(points + next * 6U, &toX) &&
+        memory.Read16(points + next * 6U + 4U, &toZ) && memory.Read32(actor + 0x28U, &x) && memory.Read32(actor + 0x30U, &z)) {
+        const float heading = std::atan2(static_cast<float>(static_cast<int16_t>(toX)) - std::bit_cast<float>(x),
+                                         static_cast<float>(static_cast<int16_t>(toZ)) - std::bit_cast<float>(z));
+        (void)memory.Write16(actor + 0x36U, static_cast<uint16_t>(std::lround(heading * 10430.378F) & 0xFFFF));
+    }
+    scaled = speed == 1.0F ? 0U : actor;
+}
+
 float VrTownFarPlane(oot3d::recomp::a32::MemoryBus &memory, float gameFar) {
     static const float wanted = [] {
         const char *value = std::getenv("TRIAEVUM_VR_TOWN_FAR");
@@ -4212,6 +4322,30 @@ float VrTownFarPlane(oot3d::recomp::a32::MemoryBus &memory, float gameFar) {
                      scene >= 27 && scene <= 37 ? wanted : gameFar);
     }
     return scene >= 27 && scene <= 37 ? wanted : gameFar;
+}
+
+void PlantVrLakeSign(oot3d::recomp::a32::MemoryBus &memory) {
+    // En_A_Obj's arrow sign, the way back to the field: the area's two lists place it at -1018 and -1013, over grass drawn
+    // at -1021.0 to -1021.9 about its post. Seen from Link's own height the gap shows.
+    constexpr int kLakeHylia = 87;
+    constexpr uint16_t kPlacedObject = 0x39U, kArrowToTheField = 0x010AU;
+    constexpr uint32_t kProps = 6U, kHomeHeight = 0x0CU, kHeight = kActorWorldPosition + 4U;
+    constexpr float kPlanted = -1022.5F;
+    uint32_t play = 0U, actor = 0U;
+    if (VrCurrentScene(memory) != kLakeHylia || !memory.Read32(0x005043E0U, &play) || play == 0U ||
+        !memory.Read32(play + kPlayPlayerHead + (kProps - 2U) * 8U, &actor))
+        return;
+    for (int guard = 0; actor != 0U && guard < 256; ++guard) {
+        uint16_t id = 0U, params = 0U;
+        uint32_t x = 0U, y = 0U, z = 0U;
+        if (memory.Read16(actor, &id) && id == kPlacedObject && memory.Read16(actor + 0x1CU, &params) && params == kArrowToTheField &&
+            memory.Read32(actor + kActorWorldPosition, &x) && memory.Read32(actor + kHeight, &y) && memory.Read32(actor + kActorWorldPosition + 8U, &z) &&
+            std::bit_cast<float>(x) == -1835.0F && std::bit_cast<float>(z) == 995.0F && std::bit_cast<float>(y) != kPlanted) {
+            (void)memory.Write32(actor + kHeight, std::bit_cast<uint32_t>(kPlanted));
+            (void)memory.Write32(actor + kHomeHeight, std::bit_cast<uint32_t>(kPlanted));
+        }
+        if (!memory.Read32(actor + 0x130U, &actor)) return;
+    }
 }
 
 int VrCurrentScene(oot3d::recomp::a32::MemoryBus &memory) {

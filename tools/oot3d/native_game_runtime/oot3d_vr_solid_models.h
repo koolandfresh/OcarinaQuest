@@ -382,6 +382,25 @@ inline std::optional<Recipe> TiedAs(const Recipe &how, const Picture &pack) {
         own.Timbers.push_back({.Rail = true, .Low = static_cast<float>(rail[0]), .High = static_cast<float>(rail[1]), .In = -1.4F, .Out = 1.6F, .Bevel = 0.55F, .Plain = {along[0], along[1]}});
     return own;
 }
+// How far down a picture each wire is wound round the posts: where it shows just past both of a post's edges
+inline std::vector<float> WoundAt(const Picture &picture) {
+    std::vector<float> places;
+    const auto shows = [&](int x, int y) { return picture.Texel(x, y)[3] > 127U; };
+    int left = picture.Width / 2, right = left;   // (the bare post, near its foot)
+    const int foot = picture.Height * 9 / 10;
+    if (!shows(left, foot)) return places;
+    while (left > 0 && shows(left - 1, foot)) --left;
+    while (right + 1 < picture.Width && shows(right + 1, foot)) ++right;
+    const int past = std::max(1, picture.Width / 100), least = std::max(2, picture.Height / 64);
+    for (int y = 0, from = -1; y <= picture.Height; ++y) {
+        const bool wound = y < picture.Height && (shows(left - past, y) && shows(right + past, y));
+        if (wound && from < 0) from = y;
+        if (wound || from < 0) continue;
+        if (y - from >= least) places.push_back(static_cast<float>(from + y) * 0.5F / static_cast<float>(picture.Height));
+        from = -1;
+    }
+    return places;
+}
 // A recipe for a pack's picture, to be made from that; none: the game's holds
 struct ForPack {
     std::optional<Recipe> How;
@@ -389,6 +408,12 @@ struct ForPack {
 };
 inline ForPack RecipeFor(const Recipe &how, const Picture &game, const Picture &pack) {
     if (!game.Valid() || !pack.Valid()) return {};
+    if (!how.Wires.empty()) {
+        Recipe own = how;
+        own.Wires = WoundAt(pack);
+        if (own.Wires.size() == how.Wires.size()) return {std::move(own), false};
+        return {};
+    }
     if (auto tied = TiedAs(how, pack)) return {std::move(tied), false};
     const double alike = Alike(game, Reduced(pack.Rgba, static_cast<uint32_t>(pack.Width), static_cast<uint32_t>(pack.Height), static_cast<uint32_t>(game.Width), static_cast<uint32_t>(game.Height)));
     if (alike < 0.8)
@@ -410,6 +435,7 @@ struct Known {
     const Plant *Grows = nullptr;
     bool Caps = false;
     bool Any() const { return !Recipes.empty() || Grows != nullptr || Caps; }
+    bool Placed() const { return std::any_of(Recipes.begin(), Recipes.end(), [](const Recipe *recipe) { return recipe->Placed; }); }
 };
 inline const Known *Find(uint64_t texture) {
     static const std::unordered_map<uint64_t, Known> &all = *new std::unordered_map<uint64_t, Known>([] {

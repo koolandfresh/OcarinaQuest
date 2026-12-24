@@ -10,6 +10,10 @@
 #include "fast/extension/pica_texture_decode.h"
 #include "oot3d/renderer/azahar_texture_pack.h"
 #include "oot3d_vr_solid_models.h"
+#else
+namespace Oot3dVrSolid {
+struct Known;
+}
 #endif
 #include "oot3d_vr_court_wall.h"
 #include "oot3d_vr_zone_vis.h"
@@ -26,6 +30,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <deque>
 #include <filesystem>
 #include <fstream>
 #include <limits>
@@ -48,6 +53,14 @@
 
 namespace Oot3dA32Window {
 namespace {
+
+// The Quest has the Market's blue stall, its crowd and two pairs of townspeople out of the square, to save draws there,
+// and a bench in the stall's place. The PC has them all where the game puts them, and its town files to match.
+#if defined(__ANDROID__)
+constexpr bool kMarketMoves = true;
+#else
+constexpr bool kMarketMoves = false;
+#endif
 
 using Oot3dNativeGame::Oot3dPicaVertexFormat;
 using Oot3dNativeGame::Oot3dPicaVulkanDrawPlan;
@@ -1905,7 +1918,7 @@ void AddTownPieces(Oot3dPicaVulkanDrawPlan &plan, int scene, bool ownBoxesOnly =
     auto &colours = bindings[2] != nullptr ? bindings[2]->MutableBytes() : noColours;
     // Daytime paving bakes the blue stall's shadow into six corners. Blend
     // back towards the adjoining street, retaining shade against the house.
-    if (scene == 32 && texture == 0xF4AA8AC54696524EULL && plan.VertexCount == 1089U) {
+    if (kMarketMoves && scene == 32 && texture == 0xF4AA8AC54696524EULL && plan.VertexCount == 1089U) {
         for (size_t i = 0; i < existing && 4 * i + 4 <= colours.size(); ++i) {
             float p[3];
             std::memcpy(p, positions.data() + i * 12, sizeof(p));
@@ -2253,18 +2266,6 @@ const std::vector<TownBackdrop> &TownBackdrops() {
                         kPictureSide, -kPictureDown, kPictureUp, 500.0F, alleyNight});
         list.push_back({33, kMarketFloor, kMarketFloorCount, "alley_left_night", alleyLeft, west, -kPictureSide,
                         kPictureSide, -kPictureDown, kPictureUp, 500.0F, alleyNight});
-        // The castle's road (Hyrule Castle, scene 95, from the market: entrance 0x0138 - the child
-        // arrives on its dirt road between the cliffs; the adult on the path to Ganon's castle, scene
-        // 100, its burning sphere left out of the picture): just past the road's north end. The ruined one
-        // has Ganon's castle and its bridge cut out too, the road ending at the hill's line: the market has
-        // the castle itself, larger, far behind, and the picture's would stand small and flat in front of it.
-        list.push_back({32, kMarketFloor, kMarketFloorCount, "castle_road_day", {0.0F, 40.6F, -2012.5F}, north,
-                        -kPictureSide, kPictureSide, -kPictureDown, kPictureUp, 600.0F, noon});
-        list.push_back({33, kMarketFloor, kMarketFloorCount, "castle_road_night", {0.0F, 40.6F, -2012.5F}, north,
-                        -kPictureSide, kPictureSide, -kPictureDown, kPictureUp, 600.0F, {0.2F, 0.34902F, 0.54902F}});
-        list.push_back({34, kRuinedMarketFloor, kRuinedMarketFloorCount, "castle_road_ruined",
-                        {0.0F, 57.5F, -2012.5F}, north, -kPictureSide, kPictureSide, -kPictureDown, kPictureUp,
-                        600.0F, {0.5098F, 0.3098F, 0.3098F}});
         return list;
     }();
     return backdrops;
@@ -2406,20 +2407,8 @@ uint64_t AddTownBackdrops(const Oot3dPicaVulkanDrawPlan &plan, int scene, std::v
                                           std::strncmp(backdrop.Picture, "temple_road_", 12U) == 0 ||
                                           std::strncmp(backdrop.Picture, "alley_", 6U) == 0))
             continue;
-        // Hyrule Field, where its own meshes are drawn: no picture at all; nor of the castle's road, whose ground, hills
-        // and castle the Market has as meshes
-        if (kWholeField && (std::strncmp(backdrop.Picture, "field_", 6U) == 0 ||
-                            std::strncmp(backdrop.Picture, "castle_road_", 12U) == 0))
-            continue;
-        // From the Temple grounds the side of the castle-road picture
-        // cuts a rectangular tree silhouette across the modelled hillside.
-        // Keep the picture on the road where it fills the actual exit.
-        if ((scene == 32 || scene == 33) && plan.VrCourtWalls != 0U &&
-            std::strncmp(backdrop.Picture, "castle_road_", 12U) == 0) {
-            float eye[3];
-            if (Oot3dNativeGame::Oot3dPicaVulkanDrawCameraPosition(plan, eye) && eye[0] > 1100.0F && eye[2] < -670.0F)
-                continue;
-        }
+        // Hyrule Field, where its own meshes are drawn: no picture at all
+        if (kWholeField && std::strncmp(backdrop.Picture, "field_", 6U) == 0) continue;
         const BackdropPicture *picture = LoadBackdropPicture(backdrop.Picture);
         if (picture == nullptr) continue;
         const auto &floats = plan.VertexShader.Uniforms.Floats;
@@ -2706,14 +2695,7 @@ uint64_t AddTownBackdrops(const Oot3dPicaVulkanDrawPlan &plan, int scene, std::v
             for (const auto &[top, bottom] : picture->Runs[c]) {
                 if (static_cast<float>(c * 8U + 8U) / w < seenU0 || static_cast<float>(c * 8U) / w > seenU1) continue;
                 const float u0 = static_cast<float>(c * 8U) / w - hair, u1 = static_cast<float>(c * 8U + 8U) / w + hair;
-                // The right skyline of the child castle road was a flat, cut-off tree.
-                // Keep the bank and road beneath the market's modelled poplar.
-                float start = static_cast<float>(top) / h;
-                if ((scene == 32 || scene == 33) && u1 > 0.64F &&
-                    std::strncmp(backdrop.Picture, "castle_road_", 12U) == 0)
-                    start = std::max(start, 0.40F);
-                if (start < static_cast<float>(bottom) / h)
-                    column(u0, u1, start, static_cast<float>(bottom) / h, u0, u1);
+                column(u0, u1, static_cast<float>(top) / h, static_cast<float>(bottom) / h, u0, u1);
             }
         // Past its sides, below the horizon, its edge drawn out half as wide again (the texture's edge
         // column: seen from behind where it was taken from, the picture is narrower than the eye's view;
@@ -2929,13 +2911,14 @@ bool TownNotScenery(uint64_t texture) {
     return texture == 0x5D33899D5DE62A0FULL || texture == 0x32AA4DE52461AE2AULL;
 }
 
-// A plain room draw: the world's own triangles (no actor's), laid out as the town's meshes are
-bool RoomDraw(const Oot3dPicaVulkanDrawPlan &plan) {
-    return plan.CompositionDomain == Oot3dNativeGame::Oot3dPicaCompositionDomain::Scene &&
-           !plan.Composition.NativeActorGeometry && plan.Indexed && plan.IndicesAre16Bit && !plan.Textures.empty() &&
-           plan.State.Topology != Oot3dNativeGame::Oot3dPicaPrimitiveTopology::TriangleStrip &&
+// The area's triangles, a room's or an object's
+bool SceneryDraw(const Oot3dPicaVulkanDrawPlan &plan) {
+    return plan.CompositionDomain == Oot3dNativeGame::Oot3dPicaCompositionDomain::Scene && plan.Indexed && plan.IndicesAre16Bit &&
+           !plan.Textures.empty() && plan.State.Topology != Oot3dNativeGame::Oot3dPicaPrimitiveTopology::TriangleStrip &&
            plan.State.Topology != Oot3dNativeGame::Oot3dPicaPrimitiveTopology::TriangleFan;
 }
+// A plain room draw: the world's own triangles (no actor's), laid out as the town's meshes are
+bool RoomDraw(const Oot3dPicaVulkanDrawPlan &plan) { return SceneryDraw(plan) && !plan.Composition.NativeActorGeometry; }
 
 // TRIAEVUM_VR_TOWN_DUMP=1: the scene's room draws, each once, written to its file two seconds after
 // the last new one (turn round in the scene first: a mesh out of view may not be drawn)
@@ -3361,6 +3344,358 @@ void FinishMarketMesh(int scene, TownMesh &mesh) {
     }
 }
 
+#include "oot3d_vr_town_repairs.inc"
+
+// The day, night and ruined Market's light, evened out on the joined files: one value where paving pieces meet, a floor
+// under the darkest places, and by night the moon's colours on what the export left in the day's.
+static void LightMarket(int scene, std::vector<TownMesh> &meshes) {
+    const bool turned = scene == 30 || scene == 31;   // The Back Alley's files hold the town a quarter turn round
+    const bool night = scene == 28 || scene == 31 || scene == 33, ruined = scene == 29 || scene == 34;
+    const auto step = [](double v, double from, double to) {
+        const double t = std::clamp((v - from) / (to - from), 0.0, 1.0);
+        return t * t * (3.0 - 2.0 * t);
+    };
+    // 40 units a step: across, to the north, up
+    const auto place = [&](const MeshVertex &v) {
+        const double x = v.Position[0], y = v.Position[1], z = v.Position[2];
+        return turned ? std::array<double, 3>{z / 40.0, (524.0 + x) / 40.0, y / 40.0} : std::array<double, 3>{x / 40.0, -z / 40.0, y / 40.0};
+    };
+    std::map<std::pair<int, int>, std::vector<MeshVertex *>> paving;
+    for (auto &mesh : meshes) {
+        if (mesh.Class == 1U) continue;
+        for (auto &v : mesh.Vertices) {
+            if (std::abs(static_cast<int>(v.Normal[1])) <= 114) continue;
+            const auto [x, y, z] = place(v);
+            if (z < 0.4 && x > -23.0 && x < 30.0 && y > -26.0 && y < 30.0)
+                paving[{static_cast<int>(std::nearbyint(x * 4.0)), static_cast<int>(std::nearbyint(y * 4.0))}].push_back(&v);
+        }
+    }
+    for (auto &[cell, corners] : paving) {
+        double sum[3] = {};
+        for (const auto *v : corners)
+            for (int c = 0; c < 3; ++c) sum[c] += v->Colour[c];
+        bool uneven = false;
+        for (double &c : sum) c /= static_cast<double>(corners.size());
+        for (const auto *v : corners)
+            for (int c = 0; c < 3; ++c) uneven |= std::fabs(v->Colour[c] - sum[c]) > 0.02 * 255.0;
+        if (!uneven) continue;
+        for (auto *v : corners)
+            for (int c = 0; c < 3; ++c) v->Colour[c] = static_cast<uint8_t>(std::nearbyint(sum[c]));
+    }
+    // The ruined town's outer wall: its usual brightness, to tell what has shading of its own
+    constexpr uint64_t outerWall = 0xC9A67E864FA73B24ULL;
+    double usual = 1.0;
+    if (ruined) {
+        const TownMesh *largest = nullptr;
+        for (const auto &mesh : meshes)
+            if (mesh.Texture->Hash == outerWall && mesh.Class != 1U && (!largest || mesh.Indices.size() > largest->Indices.size())) largest = &mesh;
+        if (largest && !largest->Vertices.empty()) {
+            std::vector<int> bright;
+            for (const auto &v : largest->Vertices) bright.push_back(std::max({v.Colour[0], v.Colour[1], v.Colour[2]}));
+            std::sort(bright.begin(), bright.end());
+            const size_t n = bright.size();
+            usual = (bright[(n - 1) / 2] + bright[n / 2]) / 510.0 * std::max({largest->Light[0], largest->Light[1], largest->Light[2]});
+        }
+    }
+    const double floor = night ? 0.13 : ruined ? 0.14 : 0.22;
+    const std::array<double, 3> floorColour = night    ? std::array<double, 3>{0.45, 0.6, 1.0}
+                                              : ruined ? std::array<double, 3>{1.0, 0.72, 0.62}
+                                                       : std::array<double, 3>{1.0, 0.96, 0.88};
+    for (auto &mesh : meshes) {
+        if (mesh.Class == 1U) continue;
+        const uint64_t texture = mesh.Texture->Hash;
+        for (auto &v : mesh.Vertices) {
+            double c[3] = {v.Colour[0] / 255.0, v.Colour[1] / 255.0, v.Colour[2] / 255.0};
+            if (std::max({c[0], c[1], c[2]}) < 0.012) continue;
+            const auto tint = [&](double amount, double r, double g, double b) {
+                c[0] *= 1.0 - amount * (1.0 - r), c[1] *= 1.0 - amount * (1.0 - g), c[2] *= 1.0 - amount * (1.0 - b);
+            };
+            const auto [x, y, z] = place(v);
+            const bool inside = x > -23.5 && x < 44.0 && y > -24.0 && y < 28.0;
+            if (night) {
+                if (inside && texture == 0x5C56B1B36559200BULL) tint(1.0, 0.34, 0.40, 0.72);
+                if (inside && texture == 0xC0FC00E170479C5CULL) tint(1.0, 0.45, 0.52, 0.78);
+                if (inside) tint((1.0 - step(x, -15.0, -13.0)) * (1.0 - step(y, -13.0, -11.0)) * step(z, 2.5, 4.0), 0.42, 0.45, 0.70);
+                if (std::fabs(x) < 45.0 && y < 45.0) tint(step(y, 26.0, 28.0), 0.60, 0.62, 0.85);
+            } else if (ruined) {
+                if (texture == outerWall) {
+                    const double plain = std::max({c[0], c[1], c[2]}) * std::max({mesh.Light[0], mesh.Light[1], mesh.Light[2]});
+                    tint(inside ? 1.0 : step(plain / usual, 0.7, 0.95), 0.50, 0.38, 0.36);
+                }
+                const double slope = std::abs(static_cast<int>(v.Normal[1])) / 127.0;
+                if (inside)
+                    tint(step(z, 3.2, 4.2) * step(slope, 0.25, 0.4) * (1.0 - step(slope, 0.93, 0.98)), 1.0 - 0.42, 1.0 - 0.42 * 0.92, 1.0 - 0.42 * 0.85);
+            }
+            const double share = step(x, -16.0, -14.0) * (1.0 - step(x, 40.0, 44.0)) * step(y, -24.0, -20.0) * (1.0 - step(y, 24.0, 28.0));
+            if (share > 0.0) {
+                const double light = std::max(std::max({c[0], c[1], c[2]}), 1.0e-3), least = floor * std::exp(-light / floor);
+                const double lifted = std::sqrt(light * light + least * least);
+                for (size_t k = 0; k < 3; ++k) {
+                    const double colour = light < 0.05 ? floorColour[k] : c[k] / light;
+                    c[k] = c[k] * (1.0 - share) + colour * lifted * share;
+                }
+            }
+            for (size_t k = 0; k < 3; ++k) v.Colour[k] = static_cast<uint8_t>(std::nearbyint(std::clamp(c[k], 0.0, 1.0) * 255.0));
+        }
+    }
+}
+
+// The repair list's text, back to bytes: the reader of oot3d_vr_town_repairs.inc
+class TownRepairReader {
+  public:
+    TownRepairReader(const char *text, unsigned size) : mBytes(Decode(text, size)), mOk(!mBytes.empty()) {}
+    const std::vector<uint8_t> &Bytes() const { return mBytes; }
+    bool Ok() const { return mOk; }
+    uint32_t Number() {
+        uint32_t value = 0U;
+        for (unsigned shift = 0U; shift < 32U; shift += 7U) {
+            if (mAt >= mBytes.size()) break;
+            const uint8_t byte = mBytes[mAt++];
+            value |= static_cast<uint32_t>(byte & 0x7FU) << shift;
+            if (byte < 0x80U) return value;
+        }
+        mOk = false;
+        return 0U;
+    }
+    int32_t Signed() {
+        const uint32_t value = Number();
+        return static_cast<int32_t>(value >> 1U) ^ -static_cast<int32_t>(value & 1U);
+    }
+    float Real() {
+        float value = 0.0F;
+        if (mAt + 4U > mBytes.size()) return mOk = false, value;
+        std::memcpy(&value, mBytes.data() + mAt, 4U);
+        mAt += 4U;
+        return value;
+    }
+
+  private:
+    static std::vector<uint8_t> Decode(const char *text, unsigned size) {
+        std::vector<char> packed;
+        uint32_t bits = 0U;
+        int count = 0;
+        for (const char *c = text; *c != '\0' && *c != '='; ++c) {
+            const char v = *c;
+            const uint32_t six = v >= 'A' && v <= 'Z' ? v - 'A' : v >= 'a' && v <= 'z' ? v - 'a' + 26 : v >= '0' && v <= '9' ? v - '0' + 52 : v == '+' ? 62 : 63;
+            bits = bits << 6U | six;
+            if ((count += 6) >= 8) packed.push_back(static_cast<char>(bits >> (count -= 8) & 0xFFU));
+        }
+        std::vector<uint8_t> bytes(size);
+        const int got = stbi_zlib_decode_buffer(reinterpret_cast<char *>(bytes.data()), static_cast<int>(size), packed.data(), static_cast<int>(packed.size()));
+        if (got != static_cast<int>(size)) bytes.clear();
+        return bytes;
+    }
+    std::vector<uint8_t> mBytes;
+    size_t mAt = 0U;
+    bool mOk = false;
+};
+
+// The flower boxes' leaf pictures, one texture for both
+static std::shared_ptr<TownTexture> TownLeafTexture(uint32_t address) {
+    TownRepairReader picture(kTownLeafPicture, kTownLeafPictureSize);
+    if (!picture.Ok()) return nullptr;
+    auto texture = std::make_shared<TownTexture>();
+    texture->Hash = texture->BaseHash = 0x4F51544F574E4C46ULL;
+    texture->Address = address;
+    texture->Bytes = std::make_shared<std::vector<uint8_t>>(picture.Bytes());
+    auto &s = texture->State;
+    s.Enabled = true;
+    s.Width = 256U, s.Height = 128U;
+    s.WrapS = s.WrapT = 2U;
+    s.MinLinear = s.MagLinear = true;
+    s.PhysicalAddress = address;
+    return texture;
+}
+
+// The joined Market repaired: bare walls get their timbers and windows, half houses their other half, open barrels and
+// crates their backs, and what is left of older pieces goes. The list numbers the triangles of the file as
+// FinishMarketMesh leaves it, one mesh after another. A file with other counts is not the one the list was made for and
+// stays as it is. leaves: the leaf pictures' texture, asked for where there are flower boxes
+template <typename Leaves> static void RepairMarket(int scene, std::vector<TownMesh> &meshes, const Leaves &leaves) {
+    if (scene == 29 || scene == 34) return LightMarket(scene, meshes);
+    if (scene < 27 || scene > 33) return;
+    TownRepairReader list(kTownRepairList, kTownRepairListSize);
+    size_t vertices = 0U;
+    std::vector<uint32_t> first;   // Each mesh's first triangle
+    uint32_t triangles = 0U;
+    for (const auto &mesh : meshes) first.push_back(triangles), triangles += static_cast<uint32_t>(mesh.Indices.size() / 3U), vertices += mesh.Vertices.size();
+    const auto meshOf = [&](uint32_t triangle) { return static_cast<size_t>(std::upper_bound(first.begin(), first.end(), triangle) - first.begin()) - 1U; };
+    struct Turn {
+        float Place[3][4], Normal[3][3];
+    };
+    struct Shape {
+        bool Leaf = false;
+        std::vector<MeshVertex> Vertices;
+        std::vector<uint32_t> Indices;
+    };
+    // A corner is kept once a mesh
+    std::map<std::pair<size_t, std::array<uint8_t, 27>>, uint32_t> known;
+    const auto add = [&](size_t mesh, const MeshVertex &v) {
+        std::array<uint8_t, 27> key;
+        std::memcpy(key.data(), v.Position, 12U), std::memcpy(key.data() + 12U, v.Normal, 3U);
+        std::memcpy(key.data() + 15U, v.Colour, 4U), std::memcpy(key.data() + 19U, v.St, 8U);
+        auto &all = meshes[mesh].Vertices;
+        const auto [at, fresh] = known.try_emplace({mesh, key}, static_cast<uint32_t>(all.size()));
+        if (fresh) all.push_back(v);
+        return at->second;
+    };
+    const auto shade = [](uint8_t &colour, int32_t by) { colour = static_cast<uint8_t>(std::clamp(static_cast<int32_t>(colour) + by, 0, 255)); };
+    for (uint32_t sets = list.Number(); sets > 0U && list.Ok(); --sets) {
+        std::vector<Turn> turns(list.Number());
+        for (auto &turn : turns) {
+            for (auto &row : turn.Place)
+                for (float &v : row) v = list.Real();
+            for (auto &row : turn.Normal)
+                for (float &v : row) v = list.Real();
+        }
+        std::vector<Shape> shapes(list.Number());
+        for (auto &shape : shapes) {
+            shape.Leaf = list.Number() != 0U;
+            shape.Vertices.resize(list.Number());
+            shape.Indices.resize(list.Number());
+            for (int part = 0; part < 8; ++part) {
+                int32_t value = 0;
+                for (auto &v : shape.Vertices) {
+                    value += list.Signed();
+                    if (part < 3) v.Position[part] = static_cast<float>(value) / 64.0F;
+                    else if (part < 6) v.Normal[part - 3] = static_cast<int8_t>(value);
+                    else v.St[part - 6] = static_cast<float>(value) / 65536.0F;
+                    v.Colour[3] = 255U;
+                }
+            }
+            uint32_t high = 0U;
+            for (auto &index : shape.Indices) {
+                index = high - list.Number();
+                if (index >= shape.Vertices.size()) return;
+                high = std::max(high, index + 1U);
+            }
+        }
+        for (uint32_t scenes = list.Number(); scenes > 0U && list.Ok(); --scenes) {
+            const bool wanted = static_cast<int>(list.Number()) == scene;
+            const bool same = (list.Number() == meshes.size()) & (list.Number() == triangles) & (list.Number() == vertices);
+            if (wanted && !same) {
+                std::fprintf(stderr, "TRIAEVUM_VR town: scene %d is not the file its repairs were made for: left as it is\n", scene);
+                return;
+            }
+            if (wanted) LightMarket(scene, meshes);
+            // Drawn once more, turned round or elsewhere, some lit otherwise
+            struct Copy {
+                uint32_t Turn, Triangle, Way;
+            };
+            std::vector<Copy> copies(list.Number());
+            uint32_t turn = 0U;
+            int32_t triangle = 0;
+            for (auto &copy : copies) {
+                if (const uint32_t next = list.Number(); next != 0U) turn += next, triangle = 0;
+                triangle += list.Signed();
+                copy = {turn, static_cast<uint32_t>(triangle), list.Number()};
+            }
+            for (const auto &copy : copies) {
+                std::array<int32_t, 9> by{};
+                if (copy.Way & 1U)
+                    for (auto &v : by) v = list.Signed();
+                if (!wanted) continue;
+                if (copy.Triangle >= triangles || copy.Turn >= turns.size()) return;
+                const size_t mesh = meshOf(copy.Triangle);
+                const auto &how = turns[copy.Turn];
+                const uint32_t start = (copy.Way >> 1U) % 3U, step = (copy.Way >> 1U) >= 3U ? 2U : 1U;
+                for (uint32_t k = 0U; k < 3U; ++k) {
+                    const MeshVertex from = meshes[mesh].Vertices[meshes[mesh].Indices[(copy.Triangle - first[mesh]) * 3U + (start + step * k) % 3U]];
+                    MeshVertex v = from;
+                    for (int a = 0; a < 3; ++a) {
+                        const auto &p = how.Place[a];
+                        const auto &n = how.Normal[a];
+                        v.Position[a] = p[0] * from.Position[0] + p[1] * from.Position[1] + p[2] * from.Position[2] + p[3];
+                        v.Normal[a] = static_cast<int8_t>(std::clamp(std::lround(n[0] * from.Normal[0] + n[1] * from.Normal[1] + n[2] * from.Normal[2]), -127L, 127L));
+                        shade(v.Colour[a], by[k * 3U + static_cast<uint32_t>(a)]);
+                    }
+                    meshes[mesh].Indices.push_back(add(mesh, v));
+                }
+            }
+            // The shapes made for this port, on their pictures' places in the joined sheets
+            for (const auto &shape : shapes) {
+                size_t mesh = list.Number();
+                float place[4];
+                for (float &v : place) v = list.Real();
+                std::vector<std::array<uint8_t, 3>> colours(shape.Vertices.size());
+                for (size_t c = 0; c < 3; ++c) {
+                    int32_t value = 0;
+                    for (auto &colour : colours) value += list.Signed(), colour[c] = static_cast<uint8_t>(value);
+                }
+                if (!wanted) continue;
+                if (mesh >= first.size()) return;
+                if (shape.Leaf) {
+                    TownMesh own;
+                    own.Texture = leaves();
+                    if (own.Texture == nullptr) continue;
+                    own.FragmentKey = meshes[mesh].FragmentKey, own.Cull = meshes[mesh].Cull, own.Class = meshes[mesh].Class;
+                    std::copy(std::begin(meshes[mesh].Light), std::end(meshes[mesh].Light), std::begin(own.Light));
+                    mesh = meshes.size();
+                    meshes.push_back(std::move(own));
+                }
+                std::vector<uint32_t> number;
+                for (size_t i = 0; i < shape.Vertices.size(); ++i) {
+                    MeshVertex v = shape.Vertices[i];
+                    v.St[0] = place[0] + v.St[0] * place[2], v.St[1] = place[1] + v.St[1] * place[3];
+                    std::copy(colours[i].begin(), colours[i].end(), v.Colour);
+                    number.push_back(add(mesh, v));
+                }
+                for (const uint32_t index : shape.Indices) meshes[mesh].Indices.push_back(number[index]);
+            }
+            // Moved (1), lit otherwise (2), on another part of its picture (4)
+            std::vector<std::pair<uint32_t, uint32_t>> changes(list.Number());
+            uint32_t at = 0U;
+            for (auto &[number, what] : changes) {
+                const uint32_t next = list.Number();
+                at += next >> 3U;
+                number = at, what = next & 7U;
+            }
+            std::vector<std::array<MeshVertex, 3>> corners(changes.size());
+            for (size_t i = 0; i < changes.size() && wanted; ++i) {
+                if (changes[i].first >= triangles) return;
+                const auto &mesh = meshes[meshOf(changes[i].first)];
+                for (size_t k = 0; k < 3; ++k) corners[i][k] = mesh.Vertices[mesh.Indices[(changes[i].first - first[meshOf(changes[i].first)]) * 3U + k]];
+            }
+            for (uint32_t what = 1U; what <= 4U; what *= 2U)
+                for (size_t i = 0; i < changes.size(); ++i) {
+                    if ((changes[i].second & what) == 0U) continue;
+                    for (auto &v : corners[i])
+                        for (size_t a = 0; a < (what == 4U ? 2U : 3U); ++a) {
+                            const int32_t by = list.Signed();
+                            if (what == 1U) v.Position[a] += static_cast<float>(by) / 64.0F;
+                            else if (what == 2U) shade(v.Colour[a], by);
+                            else v.St[a] += static_cast<float>(by) / 65536.0F;
+                        }
+                }
+            for (size_t i = 0; i < changes.size() && wanted; ++i) {
+                const size_t mesh = meshOf(changes[i].first);
+                for (size_t k = 0; k < 3; ++k) meshes[mesh].Indices[(changes[i].first - first[mesh]) * 3U + k] = add(mesh, corners[i][k]);
+            }
+            // Taken out
+            std::vector<std::vector<uint32_t>> gone(first.size());
+            at = 0U;
+            for (uint32_t left = list.Number(); left > 0U; --left) {
+                at += list.Number();
+                if (wanted && at < triangles) gone[meshOf(at)].push_back(at - first[meshOf(at)]);
+            }
+            if (!wanted) continue;
+            for (size_t m = 0; m < gone.size(); ++m) {
+                auto &indices = meshes[m].Indices;
+                size_t write = 0U, next = 0U;
+                for (size_t i = 0; i + 2U < indices.size(); i += 3U) {
+                    if (next < gone[m].size() && gone[m][next] == i / 3U) {
+                        ++next;
+                        continue;
+                    }
+                    for (size_t k = 0; k < 3; ++k) indices[write++] = indices[i + k];
+                }
+                indices.resize(write);
+            }
+            return;
+        }
+    }
+}
+
 const std::vector<TownMesh> *LoadTownScene(int scene) {
     struct Loaded {
         bool Tried = false, Have = false;
@@ -3436,6 +3771,15 @@ const std::vector<TownMesh> *LoadTownScene(int scene) {
         if (joined) FinishMarketMesh(scene, mesh);
         triangles += mesh.Indices.size() / 3U;
         loaded.Meshes.push_back(std::move(mesh));
+    }
+    if (joined && kMarketMoves) {
+        RepairMarket(scene - kTownOverrideScene, loaded.Meshes, [&] {
+            static std::shared_ptr<TownTexture> leaves;
+            if (leaves == nullptr && (leaves = TownLeafTexture(nextAddress)) != nullptr) nextAddress += 0x00080000U;
+            return leaves;
+        });
+        triangles = 0U;
+        for (const auto &mesh : loaded.Meshes) triangles += mesh.Indices.size() / 3U;
     }
     if (scene == kTownOverrideScene + 29) {
         const auto count = loaded.Meshes.size();
@@ -5184,7 +5528,7 @@ const std::vector<TownDrop> &TownDrops() {
         if (!TownFilled()) return out;
         // Fabric, wares and (in older exports) the counter are native draws.
         // Limit this to the blue counter. The red one uses the same artwork.
-        if (TownOverrideOn() && std::filesystem::exists(TownOverridePath(27, ".twn")))
+        if (kMarketMoves && TownOverrideOn() && std::filesystem::exists(TownOverridePath(27, ".twn")))
             for (const uint64_t texture : {0x33F941784ED4261FULL, 0x6BA7DADADA2216FBULL, 0xFBC5F2D040F5046FULL})
                 out.push_back({32, texture, {144, 335, 391, 518.5F}});
         // The flower bed on its brick plinth at the foot of the Temple's steps, north side (x 587..662,
@@ -6558,7 +6902,7 @@ void ApplyVrTownCollision(uint32_t pc, oot3d::recomp::a32::GuestState &state, oo
             }
         }
     }
-    if (scene == 32 && edited && std::filesystem::exists(TownOverridePath(27, ".twn"))) {
+    if (kMarketMoves && scene == 32 && edited && std::filesystem::exists(TownOverridePath(27, ".twn"))) {
         // Refit only the counter's four walls to the bench. All eight old
         // corners belong exclusively to those walls in the daytime export.
         constexpr std::array<int16_t, 3> counter[] = {
@@ -6577,6 +6921,17 @@ void ApplyVrTownCollision(uint32_t pc, oot3d::recomp::a32::GuestState &state, oo
                 const auto &v = vertices[p.Index(0)];
                 p.Dist = -(p.Normal[0]*v[0] + p.Normal[2]*v[2]) / 32767.0F;
             }
+        }
+    }
+    if (kMarketMoves && (scene == 32 || scene == 33) && edited) {
+        // RepairMarket closes the fruit stall's open end with two crates: its solid box reaches out over them (from
+        // z 272 to 298), where the file has it as it was.
+        const auto end = [](const std::array<int16_t, 3> &v) { return (v[0] == -401 || v[0] == -460) && (v[1] == 0 || v[1] == 120) && v[2] == 272; };
+        if (std::count_if(vertices.begin(), vertices.end(), end) == 4) {
+            for (auto &p : polys)
+                if (end(vertices[p.Index(0)]) && end(vertices[p.Index(1)]) && end(vertices[p.Index(2)])) p.Dist = -298.0F;
+            for (auto &v : vertices)
+                if (end(v)) v[2] = 298;
         }
     }
     if (vertices.size() > 0x1FFFU || doorExit > 31U) return;
@@ -6735,16 +7090,11 @@ uint8_t VrTownCourtWallEye(oot3d::recomp::a32::MemoryBus &memory, float low[3], 
 
 // These single-room daytime scenes each own their actor list. Keep the original
 // actor variants and the two stall crowds distinct. Night and ruins are untouched.
-// The pair for the back alley leaves the square on the Quest only, to save draws there.
-// The PC leaves both where the game puts them.
-#if defined(__ANDROID__)
-static constexpr bool kAlleyResidents = true;
-#else
-static constexpr bool kAlleyResidents = false;
-#endif
+// They leave the square on the Quest only (kMarketMoves), to save draws there. The PC leaves them where the game
+// puts them.
 // The stall crowd is one animated model, and its seller stands in the middle of the wares. The seller's own bone is moved
-// back by as much as clears them through the whole of the animation, in this scene's loaded copy, before it is made.
-static void MoveSellerBack(oot3d::recomp::a32::MemoryBus &memory, uint32_t bank, unsigned count) {
+// back by as much as clears them through the whole of the animation, in this scene's loaded copy, or put where it was.
+static void PlaceSeller(oot3d::recomp::a32::MemoryBus &memory, uint32_t bank, unsigned count, bool back) {
     constexpr uint32_t kMagic = 0x0152415AU, kTrack = 0x16320U, kHermite = 2U, kKeys = 23U;   // "ZAR", its z over the time
     constexpr float kBack = 5500.0F, kForward = 3000.0F;   // (hundredths of a unit; as it is, never past kForward)
     for (unsigned i = 0U; i < count; ++i) {
@@ -6760,10 +7110,12 @@ static void MoveSellerBack(oot3d::recomp::a32::MemoryBus &memory, uint32_t bank,
             uint32_t bits = 0U;
             if (!memory.Read32(at, &bits)) return;
             const float value = std::bit_cast<float>(bits);
-            if (!(value > 0.0F) || value > kForward) return;   // (moved already)
-            (void)memory.Write32(at, std::bit_cast<uint32_t>(value + kBack));
+            if (!(value > 0.0F) || value > kForward + kBack || (value > kForward) == back) return;   // (there already)
+            (void)memory.Write32(at, std::bit_cast<uint32_t>(back ? value + kBack : value - kBack));
         }
-        std::fprintf(stderr, "TRIAEVUM_VR town: the stall's seller moved back behind the wares\n");
+        static bool reported = false;
+        if (!reported) std::fprintf(stderr, "TRIAEVUM_VR town: the stall's seller moved back behind the wares\n");
+        reported = true;
         return;
     }
 }
@@ -6789,7 +7141,7 @@ static void MarketResidents(Oot3dNativeGame::NativeA32Process &process) {
     static bool settled = false;
     const int scene = VrCurrentScene(memory);
     uint32_t play = 0, player = 0;
-    if ((scene != 27 && (scene != 30 || !kAlleyResidents) && scene != 32) || !TownSeamlessOn() ||
+    if ((scene != 27 && scene != 30 && scene != 32) || !TownSeamlessOn() ||
         !memory.Read32(0x005043E0U, &play) || !play || !memory.Read32(play + kPlayerPointer, &player) || !player) {
         lastScene = -1;
         return;
@@ -6820,12 +7172,11 @@ static void MarketResidents(Oot3dNativeGame::NativeA32Process &process) {
     if (scene == 32) {
         if (!present[0] || !present[1]) return;
         for (size_t i = 0; i < std::size(residents); ++i) {
-            if (!present[i] || (residents[i].destination == 30 && !kAlleyResidents)) continue;
+            if (!present[i]) continue;
             if (!process.InvokeFunction(0x00374428U, std::array<uint32_t, 1>{present[i]}, 0x60000000U, &error)) return;
         }
         settled = true;
-        std::fprintf(stderr, "TRIAEVUM_VR town: residents left the square for the %s\n",
-                     kAlleyResidents ? "drawbridge and alley" : "drawbridge");
+        std::fprintf(stderr, "TRIAEVUM_VR town: residents left the square for the drawbridge and alley\n");
         return;
     }
     if (scene == 27 && !guard) return;
@@ -6869,7 +7220,7 @@ static void MarketResidents(Oot3dNativeGame::NativeA32Process &process) {
     for (size_t i = 0; i < std::size(residents); ++i) {
         const auto &resident = residents[i];
         if (present[i] || resident.destination != scene) continue;
-        if (resident.id == 0x1ADU) MoveSellerBack(memory, bank, count);
+        if (resident.id == 0x1ADU) PlaceSeller(memory, bank, count, true);
         auto call = process.PrimaryThreadState();
         const uint32_t sp = (call.r[13] - 0x100U) & ~7U;
         call.r[13] = sp;
@@ -6890,6 +7241,17 @@ static void MarketResidents(Oot3dNativeGame::NativeA32Process &process) {
     }
     settled = true;
     std::fprintf(stderr, "TRIAEVUM_VR town: residents present in scene %d\n", scene);
+}
+
+void ApplyVrStallCrowd(oot3d::recomp::a32::GuestState &state, oot3d::recomp::a32::MemoryBus &memory) {
+    // Both crowds in the square share the one animation, and the red stall has a wall where its seller would go
+    const uint32_t bank = state.r[1] + 0x3A58U;
+    uint16_t params = 0U;
+    uint8_t count = 0U;
+    if (kMarketMoves || VrCurrentScene(memory) != 32 || !TownSeamlessOn() || !memory.Read16(state.r[0] + 0x1CU, &params) ||
+        !memory.Read8(bank, &count) || count > 19U)
+        return;
+    PlaceSeller(memory, bank, count, params == 0U);
 }
 
 // Where the whole field is drawn past the drawbridge (kWholeField): the game's own trees and signpost out there, and by
@@ -6988,7 +7350,7 @@ static void FieldActors(Oot3dNativeGame::NativeA32Process &process) {
 // courtyard: Actor_Spawn (0x003738D0) within 1400 units of them, Actor_Kill (0x00374428) past 1700 - each
 // only once its actor is checked to be still that stone (its id, where it was put)
 void VrTownCourtyardActors(Oot3dNativeGame::NativeA32Process &process) {
-    MarketResidents(process);
+    if (kMarketMoves) MarketResidents(process);
     FieldActors(process);
     auto &memory = process.Memory();
     if (uint16_t now = 0U; memory.Read16(kSave + 0x0CU, &now)) gTownDayTime.store(now, std::memory_order_relaxed);
@@ -7336,9 +7698,11 @@ void AddSolidModels(Oot3dPicaVulkanDrawPlan &plan, int scene, std::vector<Oot3dP
         gPlantsOffered.clear();
         draws.clear();
     }
-    if (!Models3dOn() || scene == 107 || plan.VrNothingDrawn || !RoomDraw(plan)) return;
+    if (!Models3dOn() || scene == 107 || plan.VrNothingDrawn || !SceneryDraw(plan)) return;
     const auto &texture = plan.Textures.front();
     const Oot3dVrSolid::Known *known = texture.NativeBaseLevelContentHashAvailable ? Oot3dVrSolid::Find(texture.NativeBaseLevelContentHash) : nullptr;
+    const bool placed = plan.Composition.NativeActorGeometry;   // an object that stands in the area, not part of its rooms
+    if (placed && (known == nullptr || !known->Placed())) return;
     if (known == nullptr || !known->Any()) {
         ReadRoomForPlants(plan, scene);
         return;
@@ -7360,7 +7724,9 @@ void AddSolidModels(Oot3dPicaVulkanDrawPlan &plan, int scene, std::vector<Oot3dP
     const float determinant = rowS[0] * rowT[1] - rowS[1] * rowT[0];
     if (!(scale > 0.0F) || std::fabs(determinant) < 1.0e-6F) return;
 
-    SolidDraw &draw = draws[SolidDrawKey(plan, scene, bindings)];
+    // (several objects share one mesh: what is near is each one's own)
+    const uint64_t mesh = SolidDrawKey(plan, scene, bindings);
+    SolidDraw &draw = draws[placed ? TownGeometryId(mesh, plan.Composition.NativeActorIdentity) : mesh];
     if (draw.Known == nullptr) {
         draw.Known = known;
         draw.TwoSided = plan.State.CullMode == Oot3dNativeGame::Oot3dPicaCullMode::KeepAll;
@@ -7589,7 +7955,9 @@ void AddSolidModels(Oot3dPicaVulkanDrawPlan &plan, int scene, std::vector<Oot3dP
         copy.GeometryContentVersion = 1U;
         copy.IndexContentVersionAvailable = copy.GeometryIdentityAvailable = TownGeometryIds();
         copy.SubmissionId = next++;
-        copy.Composition.TemporalIdentity = {};
+        // (of objects with one mesh, each piece is known from frame to frame by whose it is)
+        if (placed && plan.Composition.TemporalIdentity.Available()) copy.Composition.TemporalIdentity.Part = TownGeometryId(plan.Composition.TemporalIdentity.Part, b, 13U);
+        else copy.Composition.TemporalIdentity = {};
         copy.Composition.GrowsNoGrass = true;
         copy.VrNothingDrawn = false;
         copy.VrMarket.reset();

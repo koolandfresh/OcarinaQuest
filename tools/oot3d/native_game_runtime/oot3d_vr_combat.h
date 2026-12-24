@@ -6,10 +6,12 @@
 // measured from the controllers' samples (fast/vr/vr_head.h HandHistory) on the game thread once per host frame; the
 // game acts on them at its own tick.
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "fast/vr/vr_head.h"
@@ -291,6 +293,16 @@ bool VrTakeEmptyHands();
 bool VrBowButton(int *slot, bool *hold);
 bool VrBowInHand();           // The bow or the slingshot is out and held by hand.
 bool VrBowDrawing();          // Its string is being drawn: the dominant trigger held at it.
+// The arrow types Link owns, beside the hand that holds the bow: from a press of the dominant grip with the string drawn
+// (the arrows' change) and for a moment after it, never otherwise. Tells the headset where too (Fast::Vr::SetArrowPicker).
+struct VrArrowPickerState {
+    std::array<uint8_t, 4> Items{};   // their inventory items: 0x03 the bow for plain arrows, 0x04 fire, 0x0C ice, 0x12 light
+    std::array<bool, 4> Short{};      // without the magic for one
+    int Count = 0, Selected = 0;
+    bool RightHand = false;           // the bow is in the right hand
+    float Progress = 0.0F;            // growing out or shrinking back as a wheel does, 1 at full size
+};
+std::optional<VrArrowPickerState> VrArrowPicker();   // once a host frame, after the wheels
 bool VrLinkChild();           // Link is a child: no boots to change.
 bool VrOffHandAtShoulder();   // The bow hand is over its own shoulder: its trigger takes the bow out or puts it away.
 bool VrBowWantsZ();   // Always false: the draw needs no Z.

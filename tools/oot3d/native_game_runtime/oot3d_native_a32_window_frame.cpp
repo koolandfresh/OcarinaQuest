@@ -813,6 +813,8 @@ bool NativeA32WindowSession::RunFrame() {
   UpdateVrRoomScale(process, !VrStoryCutscene() && !inGameMenu.IsOpen());
   UpdateVrViewBounds(process);
   UpdateVrDaySpeed(process.Memory());   // vr.cfg day_speed
+  UpdateVrKingZora(process.Memory());   // vr.cfg king_zora_speed
+  PlantVrLakeSign(process.Memory());    // Lake Hylia's arrow sign on its grass
   VrTestBolts(process.Memory());        // Tests: TRIAEVUM_VR_TEST_BOLTS
   // Directional sound (vr.cfg sound_3d): the output thread that hears the positioned sounds by the ears
   if (Fast::Vr::Requested()) UpdateVrAudio3d(process.Memory(), audioPlayer, launch.DisableAudio);
@@ -2938,12 +2940,13 @@ bool NativeA32WindowSession::RunFrame() {
   }
   // VR first person's item wheel: its picture in the HUD image's wheel square (the headset shows
   // it at the hand), the item icons from the pause screens' atlas
-  if (vrHudPanel && VrWheelShown()) {
+  const auto arrowPicker = VrArrowPicker();   // The bow's arrows by its hand: in the same square, never with a wheel
+  if (vrHudPanel && (VrWheelShown() || arrowPicker)) {
     uint32_t wheelX = 0U, wheelY = 0U, wheelSide = 0U;
     if (Fast::Vr::HudWheelRegion(&wheelX, &wheelY, &wheelSide)) {
-      auto wheelPrimitives = BuildVrWheelPresentation(
-          uiLifecycleBridge.NativePauseSharedTextureIdentity(oot3d::ui::UiPauseSharedTextureSlot::ItemIcons),
-          Fast::Vr::CurrentSettings().WheelOpacity);
+      const auto itemIcons = uiLifecycleBridge.NativePauseSharedTextureIdentity(oot3d::ui::UiPauseSharedTextureSlot::ItemIcons);
+      auto wheelPrimitives = arrowPicker ? BuildVrArrowPicker(itemIcons, *arrowPicker)
+                                         : BuildVrWheelPresentation(itemIcons, Fast::Vr::CurrentSettings().WheelOpacity);
       auto wheelTextures = n64UiRenderer.PrepareTextures(wheelPrimitives);
       const oot3d::ui::N64UiOutputRegion wheelRegion{wheelX, wheelY, wheelSide, wheelSide};
       renderStream.Submit([&, primitives = std::move(wheelPrimitives), wheelRegion,

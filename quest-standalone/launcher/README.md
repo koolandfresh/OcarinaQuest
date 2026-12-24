@@ -15,6 +15,8 @@ build 110 in place and keeps its renderer cache. Android normally blocks downgra
 3. Wait for verification, then select **Play in VR**. The release build always prepares its shaders before play; there is no setting for it. The first start takes the longest.
 4. **Verify files** checks all three installed files and any bundled portable shader pack. **Replace** stages and verifies a fresh copy before switching the game directory. It leaves saves and settings in place. Uninstalling the standalone application can remove its local data.
 
+Setup checks the headset first. On a Quest 2 or Quest Pro it stops there and says why: the renderer needs Vulkan 1.2, and their graphics driver offers 1.1. `HeadsetTest.java` covers which models are turned away.
+
 Only the catalogue code and filesystem hashes and two corresponding European header hashes in Cartridge.java are accepted. Other regions, modified game files and encrypted images are unsupported.
 
 ## Runtime
@@ -30,9 +32,9 @@ cache directory. The renderer checks compatibility before loading driver data.
 ## Rebuilding
 
 See the [build guide](../../BUILDING.md). For the release build, set
-`OQ_VR_PACK` to the Windows VR input ZIP and supply the Quest renderer
+`OQ_VR_PACK` to the Quest VR input ZIP and supply the Quest renderer
 recording in `quest-standalone/launcher/quest-cache.private/`. The build
-checks the portable pack and four recipe lists against `PcVrData.json`.
+checks the portable pack and four recipe lists against `QuestVrData.json`.
 The launcher rebuilds edited geometry from the selected game's RomFS and
 checks each output against the same manifest before replacing a file.
 

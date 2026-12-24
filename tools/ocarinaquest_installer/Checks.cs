@@ -87,6 +87,8 @@ static class Checks
                 .Where(d=>d.Length>2 && d[1]=="device").ToList();
             if(devices.Count!=1) return new(title,"Connect one authorised Quest and check again.",false);
             var model=devices[0].First(k=>k.StartsWith("model:",StringComparison.Ordinal))[6..].Replace('_',' ');
+            if(model is "Quest 2" or "Quest Pro")
+                return new(title,$"Only Quest 3 is supported: the game needs Vulkan 1.2 graphics, and the {model} only offers 1.1.",false);
             bool usb=devices[0].Any(k=>k.StartsWith("usb:")) || !devices[0][0].Contains(':') && !devices[0][0].Contains("._adb");
             var (result,df)=await Run(adb,timeout.Token,"-s",devices[0][0],"shell","df","-k","/data");
             var columns=df.Split('\n').Last().Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries);
