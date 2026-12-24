@@ -885,13 +885,14 @@ bool WithOot3dPicaVulkanDrawView(
     auto fragmentUniforms = fragmentState
         ? PackFragmentUniforms(fragmentUniformState, viewport)
         : std::array<uint8_t, Fast::Extension::kPicaPackedFragmentUniformSize>{};
-    // The lens's mask writes depth over all of the disc's shape: its alpha test kept from discarding any of it
-    std::optional<int32_t> lensAlphaReference;
-    if (lensDrawn && lens.Role != Oot3dPicaLensRole::Haze) {
-        lensAlphaReference = AlphaReferenceKeepingAll(DecodeOot3dPicaAlphaTest(fragmentUniformState.FragmentControl[1]).Compare);
-        if (lensAlphaReference && fragmentState)
+    // The lens's mask writes depth over all of the disc's shape, and a solid piece the host added is all there: their
+    // alpha tests kept from discarding any of it
+    std::optional<int32_t> keptAlphaReference;
+    if (plan.VrSolid || (lensDrawn && lens.Role != Oot3dPicaLensRole::Haze)) {
+        keptAlphaReference = AlphaReferenceKeepingAll(DecodeOot3dPicaAlphaTest(fragmentUniformState.FragmentControl[1]).Compare);
+        if (keptAlphaReference && fragmentState)
             std::memcpy(fragmentUniforms.data() + Fast::Extension::kPicaPackedFragmentAlphaReferenceOffset,
-                        &*lensAlphaReference, sizeof(int32_t));
+                        &*keptAlphaReference, sizeof(int32_t));
     }
     if (timing != nullptr) {
         const auto now = Clock::now();
@@ -963,6 +964,7 @@ bool WithOot3dPicaVulkanDrawView(
     Oot3d::Renderer::PicaDrawView draw;
     draw.SubmissionId = plan.SubmissionId;
     draw.RenderTargetNamespace = renderTargetNamespace;
+    draw.PassedOverByGrass = plan.VrSolid;
     draw.CommandListAddress = plan.CommandListAddress;
     draw.CommandListOffsetWords = plan.CommandListOffsetWords;
     draw.CompositionDomain =
@@ -988,6 +990,7 @@ bool WithOot3dPicaVulkanDrawView(
             plan.Composition.NativeActorIdentity),
         plan.Composition.ExcludeFromPresentationFxaa,
         plan.Composition.PreserveNativeUiSampling,
+        plan.Composition.GrowsNoGrass,
     };
     draw.LightBinding = std::move(lightBinding);
     draw.CanonicalDescriptorSchemaVersion =
@@ -1178,9 +1181,9 @@ bool WithOot3dPicaVulkanDrawView(
             draw.DepthTestEnabled = true;
             draw.DepthWriteEnabled = true;
             draw.DepthCompare = Oot3d::Renderer::PicaCompareFunction::Always;
-            if (lensAlphaReference) draw.AlphaReference = static_cast<uint8_t>(std::clamp(*lensAlphaReference, 0, 255));
         }
     }
+    if (keptAlphaReference) draw.AlphaReference = static_cast<uint8_t>(std::clamp(*keptAlphaReference, 0, 255));
     // Tests: TRIAEVUM_VR_LENS_TRACE=1 - every 10 s while the lens is on, the order of the first eye's draws round
     // its draws (one picture's, by submission), with their part in it, depth and blending
     if (static const bool lensTrace = std::getenv("TRIAEVUM_VR_LENS_TRACE") != nullptr;

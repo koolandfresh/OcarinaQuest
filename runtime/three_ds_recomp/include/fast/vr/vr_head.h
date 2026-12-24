@@ -171,6 +171,13 @@ struct Settings {
 #else
     bool HdTextures = true;
 #endif
+    // Fences, ladders, railings, bars, wire and vines modelled in 3D from the game's own flat ones (PC only,
+    // vr.cfg models_3d); off: the flat ones
+#if defined(__ANDROID__)
+    bool Models3d = false;
+#else
+    bool Models3d = true;
+#endif
 #if defined(__ANDROID__)
     // A standalone headset (Quest): the graphics settings' per-pixel lighting and shadow maps
     // cost several times the game's own lighting for each eye, so they are off unless asked for

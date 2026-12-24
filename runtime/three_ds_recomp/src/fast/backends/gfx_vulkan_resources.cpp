@@ -522,6 +522,40 @@ GfxRenderingAPIVulkan::BufferAllocation GfxRenderingAPIVulkan::CreateBuffer(
     return buffer;
 }
 
+GfxRenderingAPIVulkan::BufferAllocation GfxRenderingAPIVulkan::CreateMappedDeviceBuffer(
+    VkDeviceSize size, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties) {
+    BufferAllocation buffer{};
+    buffer.Size = size;
+    VkBufferCreateInfo bufferInfo{ VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO };
+    bufferInfo.size = size;
+    bufferInfo.usage = usage;
+    bufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (vkCreateBuffer(mDevice, &bufferInfo, nullptr, &buffer.Buffer) != VK_SUCCESS) return {};
+    VkMemoryRequirements requirements{};
+    vkGetBufferMemoryRequirements(mDevice, buffer.Buffer, &requirements);
+    VkPhysicalDeviceMemoryProperties memory{};
+    vkGetPhysicalDeviceMemoryProperties(mPhysicalDevice, &memory);
+    const VkMemoryPropertyFlags wanted = properties | VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;
+    VkMemoryAllocateInfo allocation{ VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO };
+    allocation.allocationSize = requirements.size;
+    bool placed = false;
+    for (uint32_t type = 0U; type < memory.memoryTypeCount && !placed; ++type) {
+        if ((requirements.memoryTypeBits & (1U << type)) == 0U ||
+            (memory.memoryTypes[type].propertyFlags & wanted) != wanted)
+            continue;
+        allocation.memoryTypeIndex = type;
+        placed = vkAllocateMemory(mDevice, &allocation, nullptr, &buffer.Memory) == VK_SUCCESS;
+        if (!placed) buffer.Memory = VK_NULL_HANDLE;
+    }
+    if (placed && vkBindBufferMemory(mDevice, buffer.Buffer, buffer.Memory, 0) == VK_SUCCESS &&
+        vkMapMemory(mDevice, buffer.Memory, 0, size, 0, &buffer.Mapped) == VK_SUCCESS)
+        return buffer;
+    buffer.Mapped = nullptr;
+    vkDestroyBuffer(mDevice, buffer.Buffer, nullptr);
+    if (buffer.Memory != VK_NULL_HANDLE) vkFreeMemory(mDevice, buffer.Memory, nullptr);
+    return {};
+}
+
 void GfxRenderingAPIVulkan::DestroyBuffer(BufferAllocation& buffer) {
     if (mDevice == VK_NULL_HANDLE) {
         return;

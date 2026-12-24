@@ -137,17 +137,33 @@ bool BuildPreparedGeometry(const PicaGeometryRequest& request, uint64_t structur
 } // namespace
 
 struct PicaGeometryRegistry::Impl {
-    explicit Impl(size_t capacity) : Capacity(std::max<size_t>(capacity, 1U)) {
+    Impl(size_t capacity, size_t payloadBudget)
+        : Capacity(std::max<size_t>(capacity, 1U)), PayloadBudget(payloadBudget) {
+    }
+
+    auto Oldest() {
+        return std::min_element(Entries.begin(), Entries.end(), [](const auto& left, const auto& right) {
+            return left.second.LastUsedFrame < right.second.LastUsedFrame;
+        });
+    }
+    void Evict(std::unordered_map<uint64_t, PicaPreparedGeometry>::iterator entry) {
+        PayloadBytes -= entry->second.Payload.size();
+        EvictedIdentities.push_back(entry->first);
+        Entries.erase(entry);
+        ++Statistics.Evictions;
     }
 
     size_t Capacity = 1U;
+    size_t PayloadBudget = 0U;
+    size_t PayloadBytes = 0U;
     std::unordered_map<uint64_t, PicaPreparedGeometry> Entries;
     PicaPreparedGeometry Transient;
     std::vector<uint64_t> EvictedIdentities;
     PicaGeometryRegistryStats Statistics;
 };
 
-PicaGeometryRegistry::PicaGeometryRegistry(size_t capacity) : mImpl(std::make_unique<Impl>(capacity)) {
+PicaGeometryRegistry::PicaGeometryRegistry(size_t capacity, size_t payloadBudget)
+    : mImpl(std::make_unique<Impl>(capacity, payloadBudget)) {
 }
 
 PicaGeometryRegistry::~PicaGeometryRegistry() = default;
@@ -183,20 +199,17 @@ PicaGeometryResolveResult PicaGeometryRegistry::Resolve(const PicaGeometryReques
         ++mImpl->Statistics.PackedBuildFailures;
     }
     ++mImpl->Statistics.Misses;
+    mImpl->PayloadBytes += prepared.Payload.size();
     if (found != mImpl->Entries.end()) {
         ++mImpl->Statistics.Updates;
+        mImpl->PayloadBytes -= found->second.Payload.size();
         found->second = std::move(prepared);
     } else {
-        if (mImpl->Entries.size() >= mImpl->Capacity) {
-            const auto oldest =
-                std::min_element(mImpl->Entries.begin(), mImpl->Entries.end(), [](const auto& left, const auto& right) {
-                    return left.second.LastUsedFrame < right.second.LastUsedFrame;
-                });
-            if (oldest != mImpl->Entries.end()) {
-                mImpl->EvictedIdentities.push_back(oldest->first);
-                mImpl->Entries.erase(oldest);
-                ++mImpl->Statistics.Evictions;
-            }
+        if (mImpl->Entries.size() >= mImpl->Capacity) mImpl->Evict(mImpl->Oldest());
+        while (mImpl->PayloadBytes > mImpl->PayloadBudget && !mImpl->Entries.empty()) {
+            const auto oldest = mImpl->Oldest();
+            if (oldest->second.LastUsedFrame + kPicaGeometryIdleFrames > request.FrameId) break;
+            mImpl->Evict(oldest);
         }
         found = mImpl->Entries.emplace(request.Identity, std::move(prepared)).first;
     }
@@ -213,11 +226,13 @@ std::vector<uint64_t> PicaGeometryRegistry::TakeEvictedIdentities() {
 PicaGeometryRegistryStats PicaGeometryRegistry::Stats() const {
     auto stats = mImpl->Statistics;
     stats.Entries = mImpl->Entries.size();
+    stats.PayloadBytes = mImpl->PayloadBytes;
     return stats;
 }
 
 void PicaGeometryRegistry::Clear() {
     mImpl->Entries.clear();
+    mImpl->PayloadBytes = 0U;
     mImpl->Transient = {};
     mImpl->EvictedIdentities.clear();
     mImpl->Statistics = {};

@@ -50,6 +50,8 @@ struct GrassGpuSelectionSlot {
 struct GrassGpuSelectionRequest {
     VkCommandBuffer CommandBuffer = VK_NULL_HANDLE;
     uint32_t FrameSlot = 0U;
+    // The frame being recorded: a replaced shared buffer outlives it.
+    uint64_t FrameId = 0U;
     // Identity of the active source set; clusters upload when it changes.
     uint64_t StaticRevision = 0U;
     VkBuffer StaticAnchors = VK_NULL_HANDLE;

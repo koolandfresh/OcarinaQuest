@@ -8,7 +8,7 @@ Use the [build guide](BUILDING.md) for toolchains, build steps and private input
 - `SHA256SUMS.txt` identifies matching files. The Git archive ZIP comment records the source revision.
 
 Players supply their own game data. The Windows cartridge importer builds the native game module locally from the verified game using the bundled offline toolchain.
-The Windows package includes notices under `Notices/`. The Quest package includes them under `assets/`.
+The Windows package includes notices under `LICENSES/`. The Quest package includes them under `assets/`.
 
 ## Build inputs and limitations
 

@@ -1,11 +1,11 @@
-OcarinaQuest Installer  /  Windows x64  /  Version 1.1
+OcarinaQuest Installer  /  Windows x64  /  Version 1.2
 By koolandfresh  /  github.com/koolandfresh/OcarinaQuest
 
 The Windows x64 installer includes the .NET 8 Desktop Runtime.
 No separate .NET installation is required. Game compilation runs locally.
 
 Extract the entire download before opening OcarinaQuest Installer.exe.
-Keep oq-verify.exe and Notices beside it. This Windows installer is unsigned.
+Keep oq-verify.exe and LICENSES beside it. This Windows installer is unsigned.
 
 Install PC VR
 1. Select PC VR. Choose your decrypted European .3ds or .cci file.
@@ -48,9 +48,14 @@ The game looks for the pack when it starts. Settings > Graphics >
 HD textures turns it on and off. A 4K pack uses more video memory than
 a 1080p pack. Updating leaves the Textures folder in place.
 
+3D models
+Fences, ladders, railings, bars and vines are 3D models built from your
+own game while you play. Settings > Graphics > 3D models turns them on
+and off. They also work with HD texture packs.
+
 US files can be identified but cannot be installed. The Windows wizard
 can check a connected Quest. Use OcarinaQuest-Quest.apk on the headset
 to install and select the game there.
 
 OcarinaQuest contributors / TriAevum contributors
-Fonts by Mozilla Foundation and Telefonica S.A. See Notices.
+Fonts by Mozilla Foundation and Telefonica S.A. See LICENSES.

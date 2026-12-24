@@ -55,6 +55,7 @@ struct PicaGeometryRegistryStats {
     uint64_t Evictions = 0;
     uint64_t PackedBuildFailures = 0;
     size_t Entries = 0;
+    size_t PayloadBytes = 0;
 };
 
 struct PicaGeometryResolveResult {
@@ -63,9 +64,13 @@ struct PicaGeometryResolveResult {
     bool Cacheable = false;
 };
 
+inline constexpr uint64_t kPicaGeometryIdleFrames = 600U;
+
 class PicaGeometryRegistry final {
   public:
-    explicit PicaGeometryRegistry(size_t capacity = 2048U);
+    // Past `payloadBudget` bytes, what has not been drawn for a while (kPicaGeometryIdleFrames) is let go,
+    // the least recently used first; what is in use is always kept.
+    explicit PicaGeometryRegistry(size_t capacity = 2048U, size_t payloadBudget = size_t{ 256U } << 20U);
     ~PicaGeometryRegistry();
     PicaGeometryRegistry(const PicaGeometryRegistry&) = delete;
     PicaGeometryRegistry& operator=(const PicaGeometryRegistry&) = delete;

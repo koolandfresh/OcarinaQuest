@@ -85,6 +85,7 @@ std::optional<GrassDrawMemoKey> BuildGrassDrawMemoKey(const Renderer3ds::PicaDra
     material.Add(perspective);
     material.Add(d.Composition.NativeActorGeometry);
     material.Add(d.Composition.NativeProjectedShadow);
+    material.Add(d.Composition.GrowsNoGrass);
     material.Add(d.Stencil.Enabled);
     material.Add(d.FragmentOperationMode);
     material.Add(d.ColorWriteMask);

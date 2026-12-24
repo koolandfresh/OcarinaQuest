@@ -1179,6 +1179,10 @@ class GfxRenderingAPIVulkan final : public GfxRenderingAPI,
     BufferAllocation CreateReadbackBuffer(VkDeviceSize size, bool* coherent);
     BufferAllocation CreateBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
                                   VkMemoryPropertyFlags properties, bool persistentlyMapped);
+    // The same, mapped, in the card's own memory; empty where the card has no such memory for the host to write to, or
+    // none left.
+    BufferAllocation CreateMappedDeviceBuffer(VkDeviceSize size, VkBufferUsageFlags usage,
+                                              VkMemoryPropertyFlags properties);
     void CopyBufferToImage(VkBuffer buffer, VkImage image, uint32_t width, uint32_t height,
                            uint32_t mipLevel);
     void TransitionImageLayout(VkImage image, uint32_t baseMipLevel, uint32_t levelCount,

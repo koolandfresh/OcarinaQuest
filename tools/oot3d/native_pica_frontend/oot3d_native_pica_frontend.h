@@ -192,6 +192,8 @@ struct Oot3dPicaCompositionAttribution {
     // The Lens of Truth (OoT3D, while it is on): this draw's part in it (Oot3dPicaLensRole). The draw bridge
     // masks the lens-reactive actors to VR's own lens disc and draws the circle's surround itself.
     uint8_t NativeLens = 0;
+    // Renderer3ds::PicaCompositionAttribution::GrowsNoGrass.
+    bool GrowsNoGrass = false;
 
     bool operator==(const Oot3dPicaCompositionAttribution&) const = default;
 };

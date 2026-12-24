@@ -688,6 +688,7 @@ bool Oot3dPicaPresentationScheduler::Execute(
                     draw.Composition.NativeActorIdentity),
             .ExcludeFromPresentationFxaa = draw.Composition.ExcludeFromPresentationFxaa,
             .PreserveNativeUiSampling = draw.Composition.PreserveNativeUiSampling,
+            .GrowsNoGrass = draw.Composition.GrowsNoGrass,
         },
     });
   }

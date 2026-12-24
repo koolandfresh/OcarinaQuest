@@ -10,6 +10,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_set>
 #include <vector>
 
 namespace Oot3d::Renderer {
@@ -62,6 +63,8 @@ struct AzaharTextureRequest {
     uint32_t MipLevel = 0;
     std::span<const uint8_t> NativeBytes;
     std::span<const uint8_t> NativeRgba8;
+    // The renderer's own hash of the base level; 0: none (AzaharTexturePackRuntime::FillClearTexelsOf)
+    uint64_t ContentHash = 0U;
 };
 
 struct AzaharTextureReplacement {
@@ -221,6 +224,10 @@ class AzaharTexturePackRuntime final {
     // F1's Import... copies into HostDefaults().LoadDirectory and is
     // unavailable while it is empty (a launch without Forge's profile).
     [[nodiscard]] AzaharTextureHostDefaults HostDefaults() const;
+    // Cut-out textures, by AzaharTextureRequest::ContentHash, that are also drawn on solid shapes: a pack's picture for
+    // one has whatever colour its painter left under the clear texels, so those take the colour of the painted ones
+    // round them (their alpha stays). For pictures decoded from then on.
+    void FillClearTexelsOf(std::unordered_set<uint64_t> contentHashes);
     // Resolves the folders again (a pack imported into the managed folder
     // takes over from Azahar's) and re-indexes the pack.
     void Reload();

@@ -103,8 +103,16 @@ struct GrassGpuSelector::Impl {
     std::vector<uint32_t> GroupCount;
     std::string Reason;
     bool OutOfMemory = false;
+    struct Retired {
+        Buffer Old;
+        uint64_t Frame = 0U;
+    };
+    std::vector<Retired> RetiredBuffers;
+    uint64_t RecordingFrame = 0U;
 
     void DestroyBuffers() {
+        for (auto& retired : RetiredBuffers) DestroyBuffer(retired.Old);
+        RetiredBuffers.clear();
         for (auto* buffer : {&Clusters, &AnchorSlots, &Records, &Groups})
             DestroyBuffer(*buffer);
         for (auto* set : {&ClusterStaging, &SlotClusters, &Sources, &Visible, &Control, &Readback})
@@ -125,12 +133,26 @@ struct GrassGpuSelector::Impl {
         buffer = {};
     }
 
-    // Shared (not per frame slot) buffers may still be read by the previous
-    // frame: growing them waits for the device, as the compactor does.
+    // A shared buffer that is replaced may already be read by commands this frame has
+    // recorded and not submitted (the other eye's, in VR): a device wait does not cover
+    // those. It is freed two frames later, when the frame that replaced it has completed.
+    void BeginRecording(uint64_t frameId) {
+        RecordingFrame = frameId;
+        std::erase_if(RetiredBuffers, [&](Retired& retired) {
+            if (retired.Frame + 2U > frameId) return false;
+            DestroyBuffer(retired.Old);
+            return true;
+        });
+    }
+
+    // shared: one buffer for every frame slot, not one of this slot's own.
     bool EnsureBuffer(Buffer& buffer, VkDeviceSize bytes, VkBufferUsageFlags usage, VkMemoryPropertyFlags properties,
-                      bool waitBeforeResize) {
+                      bool shared) {
         if (!GrassBufferNeedsResize(buffer.Handle != VK_NULL_HANDLE, bytes, buffer.Capacity)) return false;
-        if (waitBeforeResize && buffer.Handle != VK_NULL_HANDLE) ::Fast::VrVulkan::DeviceWaitIdle(Device);
+        if (shared && buffer.Handle != VK_NULL_HANDLE) {
+            RetiredBuffers.push_back({buffer, RecordingFrame});
+            buffer = {};
+        }
         DestroyBuffer(buffer);
         try {
             CreateBuffer(buffer, bytes, usage, properties);
@@ -270,6 +292,7 @@ bool GrassGpuSelector::Record(const GrassGpuSelectionRequest& request, GrassGpuS
         return false;
     try {
         auto& impl = *mImpl;
+        impl.BeginRecording(request.FrameId);
         const uint32_t slot = request.FrameSlot % kFrameSlots;
         const auto cmd = request.CommandBuffer;
         constexpr VkMemoryPropertyFlags kDevice = VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT;

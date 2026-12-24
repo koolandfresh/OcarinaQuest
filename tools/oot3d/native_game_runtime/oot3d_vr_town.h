@@ -26,6 +26,8 @@ void VrTownMeshes(Oot3dNativeGame::Oot3dPicaVulkanDrawPlan &plan, oot3d::recomp:
 bool VrTownTestHidden(const Oot3dNativeGame::Oot3dPicaVulkanDrawPlan &plan);
 // The first-person town on (vr.cfg first_person_town, or TRIAEVUM_VR_TOWN_WALLS=1): everything this file adds
 bool VrTownRebuild();
+// The 3D models' thread ended, before the program is
+void StopVrTownModels();
 // Tests (TRIAEVUM_VR_TEST_WARP): the entrance to ask for - out of the Temple of Time (0x0472) the courtyard's arrival in
 // the Market, as the door's (its respawn row set here); any other as it is
 // Ways which are shuffled: the courtyard kept apart from the Market, and Link sent to it from anywhere

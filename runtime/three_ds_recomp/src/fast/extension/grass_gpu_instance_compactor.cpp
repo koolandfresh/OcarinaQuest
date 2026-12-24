@@ -129,8 +129,16 @@ struct GrassGpuInstanceCompactor::Impl {
     bool HistoryValid = false;
     std::string Reason;
     bool OutOfMemory = false;
+    struct Retired {
+        Buffer Old;
+        uint64_t Frame = 0U;
+    };
+    std::vector<Retired> RetiredBuffers;
+    uint64_t RecordingFrame = 0U;
 
     void DestroyBuffers() {
+        for (auto& retired : RetiredBuffers) DestroyBuffer(retired.Old);
+        RetiredBuffers.clear();
         for (auto* buffer : {&StaticAnchors, &BendHistory})
             DestroyBuffer(*buffer);
         for (auto* slots : {&StaticStaging, &VisibleIndices, &InteractionSamples, &Actors, &ActorCells, &RootBends})
@@ -156,13 +164,27 @@ struct GrassGpuInstanceCompactor::Impl {
         buffer = {};
     }
 
+    // A shared buffer that is replaced may already be read by commands this frame has
+    // recorded and not submitted (the other eye's, in VR): a device wait does not cover
+    // those. It is freed two frames later, when the frame that replaced it has completed.
+    void BeginRecording(uint64_t frameId) {
+        RecordingFrame = frameId;
+        std::erase_if(RetiredBuffers, [&](Retired& retired) {
+            if (retired.Frame + 2U > frameId) return false;
+            DestroyBuffer(retired.Old);
+            return true;
+        });
+    }
+
+    // shared: one buffer for every frame slot, not one of this slot's own.
     bool EnsureBuffer(Buffer& buffer, VkDeviceSize bytes, VkBufferUsageFlags usage,
-                      VkMemoryPropertyFlags memoryProperties, bool waitBeforeResize) {
+                      VkMemoryPropertyFlags memoryProperties, bool shared) {
         if (!GrassBufferNeedsResize(buffer.Handle != VK_NULL_HANDLE, bytes, buffer.Capacity)) {
             return false;
         }
-        if (waitBeforeResize && buffer.Handle != VK_NULL_HANDLE) {
-            ::Fast::VrVulkan::DeviceWaitIdle(Device);
+        if (shared && buffer.Handle != VK_NULL_HANDLE) {
+            RetiredBuffers.push_back({buffer, RecordingFrame});
+            buffer = {};
         }
         DestroyBuffer(buffer);
         try {
@@ -341,6 +363,7 @@ bool GrassGpuInstanceCompactor::Compact(const GrassGpuInstanceCompactionRequest&
         return false;
     }
     try {
+        mImpl->BeginRecording(request.FrameId);
         const uint32_t slot = request.FrameSlot % kFrameSlots;
         const VkDeviceSize staticBytes = request.StaticAnchors.size() * kStaticAnchorBytes;
         const size_t instanceCapacity = gpuSelection ? request.Selection.Budget : request.VisibleAnchorIndices.size();
@@ -441,7 +464,7 @@ bool GrassGpuInstanceCompactor::Compact(const GrassGpuInstanceCompactionRequest&
             static const bool diagnose = std::getenv("OOT3D_GRASS_DIAGNOSTICS") != nullptr;
             if (diagnose)
                 std::fprintf(stderr, "[grass-entry] static_upload_ms=%.3f device_buffer_ms=%.3f staging_buffer_ms=%.3f "
-                    "bytes=%llu resized=%d waited_idle=%d\n",
+                    "bytes=%llu resized=%d replaced=%d\n",
                     std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - uploadStart).count(),
                     std::chrono::duration<double, std::milli>(deviceReady - uploadStart).count(),
                     std::chrono::duration<double, std::milli>(stagingReady - deviceReady).count(),
@@ -459,6 +482,7 @@ bool GrassGpuInstanceCompactor::Compact(const GrassGpuInstanceCompactionRequest&
             auto selectionRequest = request.Selection;
             selectionRequest.CommandBuffer = request.CommandBuffer;
             selectionRequest.FrameSlot = request.FrameSlot;
+            selectionRequest.FrameId = request.FrameId;
             selectionRequest.StaticAnchors = mImpl->StaticAnchors.Handle;
             selectionRequest.StaticAnchorCount = request.StaticAnchors.size();
             // The cluster table belongs to these anchors: without their revision

@@ -6,6 +6,11 @@
 #include "oot3d_vr_camera.h"
 #include "oot3d_vr_combat.h"
 #include "oot3d_vr_randomizer_travel.h"
+#ifndef __ANDROID__
+#include "fast/extension/pica_texture_decode.h"
+#include "oot3d/renderer/azahar_texture_pack.h"
+#include "oot3d_vr_solid_models.h"
+#endif
 #include "oot3d_vr_court_wall.h"
 #include "oot3d_vr_zone_vis.h"
 
@@ -38,6 +43,7 @@
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 
 namespace Oot3dA32Window {
@@ -2033,6 +2039,95 @@ constexpr float kPictureSide = 1.19175359F, kPictureUp = 1.15262F, kPictureDown 
 // light as it changes (a dusk tints it, as it does the street).
 constexpr float kNoonShade = 124.0F, kNoonLight = 0.5098F;
 
+// Hyrule Field from the drawbridge. On the PC all of it is drawn as its own meshes (scene 81), and no picture of it;
+// the Quest keeps its picture, with those meshes near the gate alone.
+#if defined(__ANDROID__)
+constexpr bool kWholeField = false;
+#else
+constexpr bool kWholeField = true;
+#endif
+constexpr float kFieldShiftZ = 2244.0F;   // its world in the Market Entrance's: this much on in z
+
+// Its light through the day: the ambient light and the haze - where it begins, where it is whole, its colour
+struct FieldLight {
+    float Near, Far;
+    std::array<float, 3> Ambient, Haze;
+};
+std::atomic<uint16_t> gTownDayTime{0x8000U};   // the game's clock, as of its last update
+
+// Dawn, day, dusk and night
+constexpr FieldLight kFieldLights[4] = {
+    {200.0F, 48000.0F, {0.408F, 0.408F, 0.239F}, {0.686F, 0.510F, 0.239F}},
+    {800.0F, 56000.0F, {0.510F, 0.510F, 0.427F}, {0.510F, 0.647F, 0.686F}},
+    {200.0F, 48000.0F, {0.467F, 0.200F, 0.039F}, {0.467F, 0.267F, 0.267F}},
+    {40.0F, 40000.0F, {0.157F, 0.239F, 0.467F}, {0.0F, 0.0F, 0.118F}},
+};
+// Under the storm at the ruined town's gate, as the field has it there
+constexpr FieldLight kStormFieldLights[4] = {
+    {200.0F, 10000.0F, {0.349F, 0.200F, 0.310F}, {0.059F, 0.008F, 0.059F}},
+    {400.0F, 16000.0F, {0.510F, 0.310F, 0.310F}, {0.078F, 0.020F, 0.078F}},
+    {200.0F, 10000.0F, {0.408F, 0.200F, 0.310F}, {0.059F, 0.020F, 0.027F}},
+    {40.0F, 6000.0F, {0.388F, 0.176F, 0.310F}, {0.059F, 0.008F, 0.027F}},
+};
+const FieldLight &FieldLightNoon() { return kFieldLights[1]; }
+
+FieldLight FieldLightNow(bool storm) {
+    const FieldLight (&lights)[4] = storm ? kStormFieldLights : kFieldLights;
+    // When the game goes from one to the next
+    struct Span {
+        uint32_t From, To;
+        int First, Second;
+    };
+    static constexpr Span kDay[] = {{0x0000U, 0x2AACU, 3, 3}, {0x2AACU, 0x4000U, 3, 0}, {0x4000U, 0x4AABU, 0, 0},
+                                    {0x4AABU, 0x6000U, 0, 1}, {0x6000U, 0xA000U, 1, 1}, {0xA000U, 0xB556U, 1, 2},
+                                    {0xB556U, 0xC001U, 2, 2}, {0xC001U, 0xD556U, 2, 3}, {0xD556U, 0x10000U, 3, 3}};
+    const uint32_t now = gTownDayTime.load(std::memory_order_relaxed);
+    for (const auto &span : kDay) {
+        if (now >= span.To) continue;
+        const float k = static_cast<float>(now - span.From) / static_cast<float>(span.To - span.From);
+        const FieldLight &a = lights[span.First], &b = lights[span.Second];
+        FieldLight out{a.Near + (b.Near - a.Near) * k, a.Far + (b.Far - a.Far) * k, a.Ambient, a.Haze};
+        for (size_t c = 0; c < 3U; ++c) {
+            out.Ambient[c] += (b.Ambient[c] - a.Ambient[c]) * k;
+            out.Haze[c] += (b.Haze[c] - a.Haze[c]) * k;
+        }
+        return out;
+    }
+    return lights[3];
+}
+
+std::set<int> gMoatJoined;   // the scenes whose own water draws all of the moat (JoinMoat)
+
+// A copy's haze set by distance: its host's table is made for the host's own street. Each entry stands for a depth, so
+// for a distance ahead, by the projection's last two rows and the viewport's depth scale and offset.
+void SetHaze(Oot3dPicaVulkanDrawPlan &copy, float hazeNear, float hazeFar) {
+    const auto &floats = copy.VertexShader.Uniforms.Floats;
+    const auto &viewport = copy.State.Viewport;
+    auto &table = copy.FragmentShader.Uniforms.FogLut;
+    if (floats.size() < 4U || viewport.DepthRange == 0.0F) return;
+    const float zz = floats[2][2], zw = floats[2][3], wz = floats[3][2], ww = floats[3][3];
+    const auto clearAt = [&](size_t entry) {
+        float depth = static_cast<float>(entry) / static_cast<float>(table.size());
+        if (copy.FragmentFeatures.FogFlip) depth = 1.0F - depth;
+        float above, below;
+        if (viewport.ZBuffering) {
+            const float ratio = (depth - viewport.NearPlane) / viewport.DepthRange;
+            above = zw - ratio * ww, below = zz - ratio * wz;
+        } else {
+            above = viewport.DepthRange * zw + viewport.NearPlane * ww - depth;
+            below = viewport.DepthRange * zz + viewport.NearPlane * wz;
+        }
+        const float distance = std::fabs(below) > 1.0e-9F ? above / below : 1.0e9F;
+        return distance < 0.0F ? 0.0F : std::clamp((hazeFar - distance) / (hazeFar - hazeNear), 0.0F, 1.0F);
+    };
+    float here = clearAt(0U);
+    for (size_t entry = 0; entry < table.size(); ++entry) {
+        const float next = clearAt(entry + 1U);
+        table[entry] = {here, next - here};
+        here = next;
+    }
+}
+
 const std::vector<TownBackdrop> &TownBackdrops() {
     static const std::vector<TownBackdrop> backdrops = [] {
         std::vector<TownBackdrop> list;
@@ -2293,6 +2388,7 @@ struct BackdropShape {
 const BackdropShape *ShapeFor(const TownBackdrop &backdrop, uint16_t width, uint16_t height);
 
 // This scene draw's backdrops, each as a draw of its own to follow it
+constexpr uint64_t kTownDrawStep = 8U;   // (at most 7 of the town's own draws after one of the game's)
 uint64_t AddTownBackdrops(const Oot3dPicaVulkanDrawPlan &plan, int scene, std::vector<Oot3dPicaVulkanDrawPlan> &extra) {
     if (plan.Textures.size() != 1U || !plan.Indexed) return 0U;
     const uint64_t texture = plan.Textures.front().NativeContentHash;
@@ -2301,15 +2397,19 @@ uint64_t AddTownBackdrops(const Oot3dPicaVulkanDrawPlan &plan, int scene, std::v
     uint64_t added = 0U;
     for (const auto &backdrop : TownBackdrops()) {
         ++index;
-        if (added + 1U >= Oot3dNativeGame::kOot3dPicaSubmissionIdStep) break;
+        if (added + 1U >= kTownDrawStep) break;
         if (backdrop.Scene != scene || backdrop.SourceTexture != texture || backdrop.SourceCount != plan.VertexCount)
             continue;
         // The town's own neighbours drawn as they are, TownLinks: no pictures of them - the Market,
-        // the Temple of Time's road, the back alley; Hyrule Field, the castle road and the Temple's inside
-        // stay pictures
+        // the Temple of Time's road, the back alley
         if (TownHasNeighbours(scene) && (std::strncmp(backdrop.Picture, "market_", 7U) == 0 ||
                                           std::strncmp(backdrop.Picture, "temple_road_", 12U) == 0 ||
                                           std::strncmp(backdrop.Picture, "alley_", 6U) == 0))
+            continue;
+        // Hyrule Field, where its own meshes are drawn: no picture at all; nor of the castle's road, whose ground, hills
+        // and castle the Market has as meshes
+        if (kWholeField && (std::strncmp(backdrop.Picture, "field_", 6U) == 0 ||
+                            std::strncmp(backdrop.Picture, "castle_road_", 12U) == 0))
             continue;
         // From the Temple grounds the side of the castle-road picture
         // cuts a rectangular tree silhouette across the modelled hillside.
@@ -3288,6 +3388,9 @@ const std::vector<TownMesh> *LoadTownScene(int scene) {
         return nullptr;
     }
     std::vector<std::shared_ptr<TownTexture>> textures;
+    // An edited area's textures are joined in sheets on the Quest and are the game's own on the PC, none of them over
+    // 256 pixels. The PC's meshes have FinishMarketMesh's work in them already.
+    bool joined = false;
     for (uint32_t i = 0; i < textureCount; ++i) {
         auto texture = std::make_shared<TownTexture>();
         auto &s = texture->State;
@@ -3301,6 +3404,7 @@ const std::vector<TownMesh> *LoadTownScene(int scene) {
         auto bytes = std::make_shared<std::vector<uint8_t>>(size);
         if (!in.read(reinterpret_cast<char *>(bytes->data()), static_cast<std::streamsize>(size))) return damaged();
         s.Enabled = true;
+        joined = joined || s.Width > 256U || s.Height > 256U;
         s.MinLinear = minLinear != 0U, s.MagLinear = magLinear != 0U, s.MipLinear = mipLinear != 0U;
         auto &known = shared[texture->Hash];
         if (known == nullptr) {
@@ -3329,7 +3433,7 @@ const std::vector<TownMesh> *LoadTownScene(int scene) {
             return damaged();
         for (const uint32_t index : mesh.Indices)
             if (index >= vertices) return damaged();
-        FinishMarketMesh(scene, mesh);
+        if (joined) FinishMarketMesh(scene, mesh);
         triangles += mesh.Indices.size() / 3U;
         loaded.Meshes.push_back(std::move(mesh));
     }
@@ -3878,7 +3982,8 @@ const std::vector<TownLink> &TownLinks() {
         // sight lines it was taken along, and seen from the bridge the moat, the town wall and the ground beside it lie
         // outside its view, so the field's own meshes are drawn there, cut to the ShapeKeep boxes; the shaped picture
         // starts where its land leaves ShapeNearBox.
-        if (BackdropShapeOn())
+        // With no picture (kWholeField) the same boxes, out to the field's own edges.
+        if (kWholeField || BackdropShapeOn())
             for (const auto &backdrop : TownBackdrops()) {
                 if (backdrop.ShapeScene < 0 || backdrop.ShapeKeep.empty()) continue;
                 TownLink land;
@@ -3887,7 +3992,17 @@ const std::vector<TownLink> &TownLinks() {
                 land.Keep = backdrop.ShapeKeep;
                 land.Wide = true;
                 land.KeepPlainFrom = backdrop.ShapeKeepPlainFrom;
-                std::copy(backdrop.ShapeTint.begin(), backdrop.ShapeTint.end(), land.Tint);
+                if (kWholeField) {
+                    constexpr float kFieldEdge = 60000.0F;
+                    if (land.KeepPlainFrom < land.Keep.size()) land.Keep.resize(land.KeepPlainFrom);
+                    land.KeepPlainFrom = SIZE_MAX;
+                    for (auto &box : land.Keep) {
+                        if (box[0] <= -6000.0F) box[0] = -kFieldEdge;
+                        if (box[1] >= 6000.0F) box[1] = kFieldEdge;
+                        if (box[3] >= 6500.0F) box[3] = kFieldEdge;
+                    }
+                }
+                if (!kWholeField) std::copy(backdrop.ShapeTint.begin(), backdrop.ShapeTint.end(), land.Tint);   // (else lit as the street, or by its own day)
                 out.push_back(land);
             }
         return out;
@@ -4138,7 +4253,193 @@ struct LinkPiece {
     // Its link's pieces and its place among them: its group in that link's "visible from zone" table (ZoneTable)
     const void *Owner = nullptr;
     uint16_t Group = 0U;
+    // On the PC, what it is drawn as while the 3D models are on, if any of it is modelled
+    std::shared_ptr<struct PieceModels> Models;
+    bool Solid = false;   // (part of those: a model, not flat triangles left as they are)
 };
+struct PieceModels {
+    std::atomic<bool> Done{false};
+    std::atomic<const std::vector<LinkPiece> *> Parts{nullptr};   // (none: nothing is drawn)
+    // Made again for another texture pack where that may give it another outline; those before are kept, as what is
+    // drawn is known by where it is
+    const Oot3dVrSolid::Known *Known = nullptr;
+    uint64_t PackFor = 0U;
+    std::deque<std::vector<LinkPiece>> Made;
+};
+
+// ---- 3D models ------------------------------------------------------------------------------------
+// The game's flat fences, ladders, railings, bars, wire and vines as solid models made from them (oot3d_vr_solid_*.h),
+// on the PC: vr.cfg models_3d. A draw of theirs keeps the triangles no model stands in for; the models are draws after it.
+#ifndef __ANDROID__
+// TRIAEVUM_VR_TEST_MODELS=n: on and off in turn, n seconds each (comparisons)
+bool Models3dOn() {
+    static const int turn = [] {
+        const char *value = std::getenv("TRIAEVUM_VR_TEST_MODELS");
+        return value != nullptr ? std::atoi(value) : 0;
+    }();
+    if (turn > 0) {
+        static const auto start = std::chrono::steady_clock::now();
+        return std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - start).count() / turn % 2 != 0;
+    }
+    return Fast::Vr::CurrentSettings().Models3d;
+}
+
+// The first texture, decoded
+Oot3dVrSolid::Picture DecodedPicture(const Oot3dNativeGame::Oot3dPicaTextureState &state, std::span<const uint8_t> bytes) {
+    Oot3dVrSolid::Picture picture;
+    if (state.Type != 0U || !Fast::Extension::DecodePicaTextureRgba8(state.Format, state.Width, state.Height, bytes, picture.Rgba)) return {};
+    picture.Width = state.Width, picture.Height = state.Height;
+    return picture;
+}
+#endif
+
+#ifndef __ANDROID__
+// The picture the player's texture pack has in place of one of the game's, made small; else none.
+// Waits for the pack: for the models' own thread.
+Oot3dVrSolid::Picture PackOutlineOf(const Oot3dNativeGame::Oot3dPicaTextureState &state, std::span<const uint8_t> bytes, uint64_t contentHash,
+                                    const Oot3dVrSolid::Picture &picture) {
+    static constexpr std::array<uint8_t, 14> bits{32, 24, 16, 16, 16, 16, 16, 8, 8, 8, 4, 4, 4, 8};
+    if (!picture.Valid() || state.Format >= bits.size()) return {};
+    const size_t size = static_cast<size_t>(state.Width) * state.Height * bits[state.Format] / 8U;
+    if (size == 0U || size > bytes.size()) return {};
+    for (int tries = 0; tries < 300 && !Oot3dVrSolid::BuildingStopped(); ++tries) {
+        const auto found = ::Oot3d::Renderer::AzaharTexturePackRuntime::Instance().ResolveOrQueue(
+            {.Width = state.Width, .Height = state.Height, .NativeFormat = state.Format, .MipLevel = 0U, .NativeBytes = bytes.first(size),
+             .NativeRgba8 = picture.Rgba, .ContentHash = contentHash});
+        if (found.State == ::Oot3d::Renderer::AzaharTextureResolveState::Ready && found.Replacement != nullptr && found.Replacement->Rgba8 != nullptr)
+            return Oot3dVrSolid::PackOutline(picture, *found.Replacement->Rgba8, found.Replacement->Width, found.Replacement->Height);
+        if (found.State != ::Oot3d::Renderer::AzaharTextureResolveState::Pending) return {};
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    }
+    return {};
+}
+std::vector<Oot3dVrSolid::Result> MadeOf(const Oot3dVrSolid::Known &known, const std::vector<Oot3dVrSolid::Triangle> &flat, const Oot3dVrSolid::Picture &picture,
+                                         const Oot3dVrSolid::Picture &outline) {
+    std::vector<Oot3dVrSolid::Result> made;
+    for (const auto *recipe : known.Recipes) {
+        const auto own = Oot3dVrSolid::RecipeFor(*recipe, picture, outline);
+        made.push_back(Oot3dVrSolid::Build(flat, own.How ? *own.How : *recipe, own.How ? &outline : &picture));
+        if (own.How)
+            std::fprintf(stderr, "TRIAEVUM_VR 3D models: texture 0x%016llX is %s\n", static_cast<unsigned long long>(recipe->Texture),
+                         own.Cut ? "cut from the texture pack's own outline" : "made with its timbers where the texture pack paints them");
+    }
+    return made;
+}
+// The texture packs as they are set now
+uint64_t PackNow() { return ::Oot3d::Renderer::AzaharTexturePackRuntime::Instance().Generation() + 1U; }
+
+void MakePieceModels(const LinkPiece &piece, const Oot3dVrSolid::Known &known, PieceModels &models);
+bool PieceAsModels(const LinkPiece &piece) {
+    if (piece.Models == nullptr) return false;
+    PieceModels &models = *piece.Models;
+    if (models.Known != nullptr && Models3dOn())
+        if (const uint64_t pack = PackNow(); models.PackFor != pack) {
+            models.PackFor = pack;
+            Oot3dVrSolid::BuildLater([&piece, kept = piece.Models] { MakePieceModels(piece, *kept->Known, *kept); });
+        }
+    return models.Done.load(std::memory_order_acquire) && Models3dOn();
+}
+
+// A model is closed and wound as the game's faces that show from one side: where the flat one showed from both, the
+// inside of its model need not be drawn
+Oot3dNativeGame::Oot3dPicaCullMode SolidCull(Oot3dNativeGame::Oot3dPicaCullMode cull) {
+    using Cull = Oot3dNativeGame::Oot3dPicaCullMode;
+    return cull != Cull::KeepAll ? cull : VrWorldMirrored() ? Cull::KeepClockwise : Cull::KeepCounterClockwise;
+}
+
+// A neighbour's flat fences as models: solid from any distance, without what is only shown from nearby
+void MakePieceModels(const LinkPiece &piece, const Oot3dVrSolid::Known &known, PieceModels &models) {
+    const auto started = std::chrono::steady_clock::now();
+    const auto picture = DecodedPicture(piece.Mesh->Texture->State, *piece.Mesh->Texture->Bytes);
+    std::vector<uint16_t> indices(piece.Indices->size() / 2U);
+    std::memcpy(indices.data(), piece.Indices->data(), indices.size() * 2U);
+    std::vector<Oot3dVrSolid::Triangle> flat(indices.size() / 3U);
+    std::vector<uint32_t> numbers(flat.size());
+    for (size_t f = 0; f < flat.size(); ++f) {
+        numbers[f] = static_cast<uint32_t>(f);
+        for (size_t c = 0; c < 3U; ++c) {
+            const MeshVertex &v = piece.Vertices[indices[f * 3U + c]];
+            std::copy(v.Position, v.Position + 3, flat[f][c].Position);
+            std::copy(v.Normal, v.Normal + 3, flat[f][c].Normal);
+            std::copy(v.Colour, v.Colour + 4, flat[f][c].Colour);
+            std::copy(v.St, v.St + 2, flat[f][c].St);
+        }
+    }
+    Oot3dVrSolid::Picture outline;
+    if (!known.Recipes.empty()) outline = PackOutlineOf(piece.Mesh->Texture->State, *piece.Mesh->Texture->Bytes, piece.Mesh->Texture->BaseHash, picture);
+    const auto model = Oot3dVrSolid::PackModel(MadeOf(known, flat, picture, outline), flat, numbers, 2400.0);
+    std::vector<LinkPiece> parts;
+    const auto part = [&] {
+        LinkPiece own;
+        own.Mesh = piece.Mesh, own.Underground = piece.Underground, own.NoFog = piece.NoFog;
+        std::copy(piece.Tint, piece.Tint + 3, own.Tint);
+        return own;
+    };
+    for (const auto &batch : model.Batches) {
+        if (batch.Shown != Oot3dVrSolid::Batch::Kind::Always) continue;
+        LinkPiece own = part();
+        own.Solid = true;
+        own.Positions = batch.Positions, own.Normals = batch.Normals, own.Indices = batch.Indices;
+        own.IndexCount = batch.IndexCount;
+        own.Vertices.resize(batch.St.size());
+        for (size_t v = 0; v < own.Vertices.size(); ++v) {
+            std::memcpy(own.Vertices[v].Position, batch.Positions->data() + v * 12U, 12U);
+            std::memcpy(own.Vertices[v].Normal, batch.Normals->data() + v * 3U, 3U);
+            std::memcpy(own.Vertices[v].Colour, batch.Colours->data() + v * 4U, 4U);
+            std::copy(batch.St[v].begin(), batch.St[v].end(), own.Vertices[v].St);
+            own.Extent = std::max({own.Extent, std::fabs(batch.St[v][0]), std::fabs(batch.St[v][1])});
+        }
+        std::copy(batch.Bounds.Low, batch.Bounds.Low + 3, own.Low), std::copy(batch.Bounds.High, batch.Bounds.High + 3, own.High);
+        parts.push_back(std::move(own));
+    }
+    const size_t solid = parts.size();
+    if (solid == 0U) return;   // (flat as it is)
+    if (model.Replaced.size() < flat.size()) {   // the rest of the picture, flat
+        std::vector<bool> gone(flat.size(), false);
+        for (const uint32_t f : model.Replaced) gone[f] = true;
+        auto left = std::make_shared<std::vector<uint8_t>>();
+        for (size_t f = 0; f < flat.size(); ++f)
+            if (!gone[f]) left->insert(left->end(), piece.Indices->begin() + static_cast<std::ptrdiff_t>(f * 6U), piece.Indices->begin() + static_cast<std::ptrdiff_t>(f * 6U + 6U));
+        LinkPiece own = part();
+        own.Vertices = piece.Vertices;
+        own.Positions = piece.Positions, own.Normals = piece.Normals;
+        own.IndexCount = static_cast<uint32_t>(left->size() / 2U), own.Indices = std::move(left);
+        own.Extent = piece.Extent;
+        std::copy(piece.Low, piece.Low + 3, own.Low), std::copy(piece.High, piece.High + 3, own.High);
+        parts.push_back(std::move(own));
+    }
+    std::fprintf(stderr, "TRIAEVUM_VR 3D models: a neighbour's piece, texture 0x%016llX - %zu triangles in %zu draws, made in %.0f ms\n",
+                 static_cast<unsigned long long>(piece.Mesh->Texture->BaseHash), model.Triangles, solid,
+                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count());
+    models.Made.push_back(std::move(parts));
+    models.Parts.store(&models.Made.back(), std::memory_order_release);
+    models.Done.store(true, std::memory_order_release);
+}
+
+// (piece: one kept for as long as the game runs - it is read from another thread)
+void AddPieceModels(LinkPiece &piece) {
+    const Oot3dVrSolid::Known *known = piece.Mesh->Texture != nullptr ? Oot3dVrSolid::Find(piece.Mesh->Texture->BaseHash) : nullptr;
+    if (known == nullptr || (known->Recipes.empty() && !known->Caps)) return;
+    piece.Models = std::make_shared<PieceModels>();
+    if (known->Caps) {
+        piece.Models->Made.emplace_back();
+        piece.Models->Parts.store(&piece.Models->Made.back(), std::memory_order_release);
+        piece.Models->Done.store(true, std::memory_order_release);
+    } else {
+        piece.Models->Known = known;   // (made as it is first drawn)
+    }
+}
+#else
+bool PieceAsModels(const LinkPiece &) { return false; }
+Oot3dNativeGame::Oot3dPicaCullMode SolidCull(Oot3dNativeGame::Oot3dPicaCullMode cull) { return cull; }
+#endif
+// Its largest texture coordinate as it is drawn
+float PieceExtent(const LinkPiece &piece) {
+    if (!PieceAsModels(piece)) return piece.Extent;
+    float extent = 0.0F;
+    for (const LinkPiece &part : *piece.Models->Parts.load(std::memory_order_acquire)) extent = std::max(extent, part.Extent);
+    return extent;
+}
 
 // ---- What can be seen of the joined Market's edit from where the eye is (oot3d_vr_zone_vis.h) ----------------
 // The Market's floors as merged (the Market's own with the courtyard's, or as edited in Blender): what the player
@@ -4802,6 +5103,9 @@ const std::vector<LinkPiece> &LinkPieces(const TownLink &link) {
     }
     finish();
     for (size_t p = 0; p < pieces.size(); ++p) pieces[p].Owner = &pieces, pieces[p].Group = static_cast<uint16_t>(p);
+#ifndef __ANDROID__
+    for (LinkPiece &one : pieces) AddPieceModels(one);
+#endif
     if (link.Override)
         if (const uint8_t walls = TownWallsChecked(link.Host); (walls & kCourtWallMask) != 0U)
             for (size_t zone = 0; zone < kCourtZones.size(); ++zone) CourtPieces(pieces, link.Host, walls, zone);
@@ -5267,6 +5571,21 @@ void ExportTownComposition(int scene) {
                  scene, groups.size(), textures.size(), triangles, hidden, path.c_str());
 }
 
+// Whether the draw's scale c91.x is for nothing but its first texture coordinate
+bool TexcoordRescalable(const Oot3dPicaVulkanDrawPlan &plan) {
+    static std::map<uint64_t, bool> byProgram;
+    const auto known = byProgram.find(plan.VertexShader.StateKey);
+    if (known != byProgram.end()) return known->second;
+    const std::string_view source = plan.ResolvedVertexShaderSource();
+    const auto count = [&](std::string_view what) {
+        size_t n = 0U;
+        for (size_t at = source.find(what); at != std::string_view::npos; at = source.find(what, at + 1U)) ++n;
+        return n;
+    };
+    const size_t uses = count("f[91].x"), forUv = count("f[91].xxxx, pica_input3.");
+    return byProgram.emplace(plan.VertexShader.StateKey, uses != 0U && uses == forUv).first->second;
+}
+
 // This scene draw as the host of its neighbours' pieces: up to its free submission ids, each piece
 // once a pass (a pass begins when the scene's first host comes round again). A piece goes to a host
 // of its own fragment program (its combiner and alpha test are the host's) - or, the scene having
@@ -5470,25 +5789,27 @@ void AddTownNeighbours(const Oot3dPicaVulkanDrawPlan &plan, int scene, uint64_t 
     // A piece past that reach (a strip tiled further than any of the host's own triangles: the edit's pieces gather
     // a texture's meshes from the whole town) can still go to it with a scale of its own: the copy's c91.x raised to
     // reach it. Only where the host's vertex program uses c91.x for nothing but the first texture coordinate.
-    static std::map<uint64_t, bool> rescalableByProgram;
-    auto rescalableAt = rescalableByProgram.find(plan.VertexShader.StateKey);
-    if (rescalableAt == rescalableByProgram.end()) {
-        const std::string_view source = plan.ResolvedVertexShaderSource();
-        const auto count = [&](std::string_view what) {
-            size_t n = 0U;
-            for (size_t at = source.find(what); at != std::string_view::npos; at = source.find(what, at + 1U)) ++n;
-            return n;
-        };
-        const size_t uses = count("f[91].x"), forUv = count("f[91].xxxx, pica_input3.");
-        rescalableAt = rescalableByProgram.emplace(plan.VertexShader.StateKey, uses != 0U && uses == forUv).first;
-    }
-    const bool rescalable = rescalableAt->second;
+    const bool rescalable = TexcoordRescalable(plan);
+    // The largest of a piece's coordinates once in this host's own terms: its texture matrix can have an offset, too
+    const auto rawMost = [&](const LinkPiece &piece) {
+        float most = 0.0F;
+        for (const auto &vertex : piece.Vertices) {
+            const float s = vertex.St[0] - rowS[3], t = vertex.St[1] - rowT[3];
+            most = std::max({most, std::fabs((s * rowT[1] - t * rowS[1]) / determinant), std::fabs((rowS[0] * t - rowT[0] * s) / determinant)});
+        }
+        return most;
+    };
     // In steps of 1/64: the light turns with the day, and each new value is a new set of colours for every
     // piece - made again here and packed again by the renderer. The pieces' colours are 8 bits.
     const auto lightStep = [](float value) { return std::round(value * 64.0F) / 64.0F; };
     const float hostLight[3] = {floats.size() > 82U ? lightStep(floats[82][0]) : 1.0F,
                                 floats.size() > 82U ? lightStep(floats[82][1]) : 1.0F,
                                 floats.size() > 82U ? lightStep(floats[82][2]) : 1.0F};
+    // The whole field's: its meshes were read at noon, so by how far its light is from noon's
+    const FieldLight field = FieldLightNow(scene == 29);
+    float fieldTurn[3];
+    for (size_t c = 0; c < 3U; ++c)
+        fieldTurn[c] = lightStep(field.Ambient[c] / FieldLightNoon().Ambient[c]);
     // A piece goes to this host if it is of its fragment program and its kind (blended, alpha tested,
     // its depth written: the host's blending is the piece's) and its texture coordinates are within
     // this host's reach. A solid piece no such host took in the whole of the last pass - the scene has
@@ -5499,7 +5820,7 @@ void AddTownNeighbours(const Oot3dPicaVulkanDrawPlan &plan, int scene, uint64_t 
         const LinkPiece &piece = *state.Pieces[i];
         const TownMesh &mesh = *piece.Mesh;
         if (TownTextureOff(mesh.Texture->Hash)) return 0;
-        if (piece.Extent > reach && !rescalable) return 0;
+        if (!rescalable && PieceExtent(piece) > reach) return 0;
         if (fixedWindowColour)
             return mesh.Texture->Hash == plan.Textures.front().NativeContentHash &&
                    mesh.FragmentKey == program && mesh.Class == hostClass ? 1 : 0;
@@ -5508,6 +5829,7 @@ void AddTownNeighbours(const Oot3dPicaVulkanDrawPlan &plan, int scene, uint64_t 
         // scene's own water draws have two textures and take no pieces, its blended foliage does; waiting for a pass
         // without it, as the stand-ins below do, drew it every other pass. The land's own blended overlays - light on
         // the hilltops - drew as hard bright triangles on such a host: left out)
+        if ((mesh.Class & 4U) == 0U && piece.NoFog && gMoatJoined.contains(scene)) return 0;   // (drawn with the scene's own)
         if ((mesh.Class & 4U) == 0U && piece.NoFog && piece.Underground) return (hostClass & 1U) != 0U ? 2 : 0;
         if (state.Passes < 1U || state.Left[i] == 0U) return 0;
         if ((mesh.Class & 4U) == 0U) return 0;
@@ -5518,7 +5840,7 @@ void AddTownNeighbours(const Oot3dPicaVulkanDrawPlan &plan, int scene, uint64_t 
     };
     bool any = false;
     for (size_t i = 0; i < state.Pieces.size() && !any; ++i) any = wanted(i) != 0;
-    if (!any || used + 1U >= Oot3dNativeGame::kOot3dPicaSubmissionIdStep) return;
+    if (!any || used + 1U >= kTownDrawStep) return;
     // The shell: the host's draw with no vertices of its own
     Oot3dPicaVulkanDrawPlan shell = plan;
     Oot3dNativeGame::Oot3dPicaVulkanVertexBinding *bindings[4];
@@ -5557,138 +5879,162 @@ void AddTownNeighbours(const Oot3dPicaVulkanDrawPlan &plan, int scene, uint64_t 
     static uint64_t zonePasses = 0U, zoneLeftOut = 0U, zoneKnownPasses = 0U;
     static auto zoneReported = std::chrono::steady_clock::now();
     uint32_t zoneLeftHere = 0U;
-    for (size_t k = 0; k < state.Order.size() && used + 1U < Oot3dNativeGame::kOot3dPicaSubmissionIdStep; ++k) {
+    uint64_t number = plan.SubmissionId + 1U + used;   // (a piece in parts takes more than one, of the same turn)
+    for (size_t k = 0; k < state.Order.size() && used + 1U < kTownDrawStep; ++k) {
         const size_t i = state.Order[k];
         const int want = wanted(i);
         if (want == 0) continue;
-        const LinkPiece &piece = *state.Pieces[i];
-        const TownMesh &mesh = *piece.Mesh;
+        const LinkPiece &whole = *state.Pieces[i];
+        const TownMesh &mesh = *whole.Mesh;
         const bool own = want == 1;
-        const CourtView *court = courtZone < piece.Views.size() ? &piece.Views[courtZone] : nullptr;
+        const bool modelled = PieceAsModels(whole);
+        const std::span<const LinkPiece> parts = modelled ? std::span<const LinkPiece>(*whole.Models->Parts.load(std::memory_order_acquire)) : std::span<const LinkPiece>(&whole, 1U);
+        if (number + parts.size() > plan.SubmissionId + Oot3dNativeGame::kOot3dPicaSubmissionIdStep) continue;   // (the next host's)
+        const CourtView *court = courtZone < whole.Views.size() ? &whole.Views[courtZone] : nullptr;
         if (court && !court->Indices) court = nullptr;
         if (court && court->IndexCount == 0U) {   // Nothing visible from this zone
             state.Drawn[i] = own ? 1U : 2U;
             continue;
         }
-        if (piece.Owner != nullptr && piece.Owner != zoneOwner) {
-            zoneOwner = piece.Owner;
-            zoneTable = ZoneTable(*static_cast<const std::vector<LinkPiece> *>(piece.Owner), scene);
+        if (whole.Owner != nullptr && whole.Owner != zoneOwner) {
+            zoneOwner = whole.Owner;
+            zoneTable = ZoneTable(*static_cast<const std::vector<LinkPiece> *>(whole.Owner), scene);
             zoneCell = -1;
-            if (zoneTable != nullptr && zoneTable->Groups == static_cast<const std::vector<LinkPiece> *>(piece.Owner)->size()) {
+            if (zoneTable != nullptr && zoneTable->Groups == static_cast<const std::vector<LinkPiece> *>(whole.Owner)->size()) {
                 if (!zoneEyeTried) zoneEyeTried = true, zoneEyeKnown = Oot3dNativeGame::Oot3dPicaVulkanDrawCameraPosition(plan, zoneEye);
                 if (zoneEyeKnown) zoneCell = zoneTable->CellAt(zoneEye[0], zoneEye[2]);
             }
         }
-        const bool zoned = zoneCell >= 0 && piece.Owner == zoneOwner && zoneTable != nullptr;
-        if (zoned && !zoneTable->GroupSeen(zoneCell, piece.Group)) {   // Behind solid geometry from all round here
+        const bool zoned = zoneCell >= 0 && whole.Owner == zoneOwner && zoneTable != nullptr;
+        if (zoned && !zoneTable->GroupSeen(zoneCell, whole.Group)) {   // Behind solid geometry from all round here
             state.Drawn[i] = own ? 1U : 2U;
             ++zoneLeftHere;
             continue;
         }
-        // Past the host's reach the copy has a scale of its own, reaching 5% beyond the piece's coordinates
-        const float pieceScale = piece.Extent > reach ? scale * piece.Extent * 1.05F / reach : scale;
-        // Its colours for this host's light and its coordinates for this host's texture matrix: once each
-        struct Encoded {
-            std::shared_ptr<const std::vector<uint8_t>> Colours, Uvs;
-            uint64_t Key = 0U;
-        };
-        static std::map<const LinkPiece *, Encoded> encodedCache;   // The light turns with the day: no set kept per value
-        uint64_t encodeKey = 0xCBF29CE484222325ULL;
-        for (const float value : {pieceScale, rowS[0], rowS[1], rowS[3], rowT[0], rowT[1], rowT[3], hostLight[0], hostLight[1], hostLight[2]}) {
-            uint32_t bits = 0U;
-            std::memcpy(&bits, &value, 4U);
-            encodeKey = (encodeKey ^ bits) * 0x100000001B3ULL;
-        }
-        auto &encoded = encodedCache[&piece];
-        if (encoded.Uvs == nullptr || encoded.Key != encodeKey) {
-            encoded.Key = encodeKey;
-            auto colours = std::make_shared<std::vector<uint8_t>>(piece.Vertices.size() * 4U);
-            auto uvs = std::make_shared<std::vector<uint8_t>>(piece.Vertices.size() * 4U);
-            for (size_t v = 0; v < piece.Vertices.size(); ++v) {
-                const auto &vertex = piece.Vertices[v];
-                for (int c = 0; c < 3; ++c)
-                    (*colours)[v * 4U + static_cast<size_t>(c)] = static_cast<uint8_t>(std::clamp(
-                        std::round(static_cast<float>(vertex.Colour[c]) * piece.Tint[c] *
-                                   (mesh.Light[c] > 0.01F && hostLight[c] > 0.01F ? mesh.Light[c] / hostLight[c] : 1.0F)), 0.0F, 255.0F));
-                (*colours)[v * 4U + 3U] = vertex.Colour[3];
-                const float s = vertex.St[0] - rowS[3], t = vertex.St[1] - rowT[3];
-                const float a = (s * rowT[1] - t * rowS[1]) / determinant, b = (rowS[0] * t - rowT[0] * s) / determinant;
-                const int16_t raw[2] = {ClampUv(std::round(a / pieceScale)), ClampUv(std::round(b / pieceScale))};
-                std::memcpy(uvs->data() + v * 4U, raw, 4U);
-            }
-            encoded.Colours = std::move(colours), encoded.Uvs = std::move(uvs);
-        }
-        Oot3dPicaVulkanDrawPlan copy = shell;
-        Oot3dNativeGame::Oot3dPicaVulkanVertexBinding *own4[4];
-        if (!TownLayout(copy, own4, copy)) continue;
-        if (pieceScale != scale) copy.VertexShader.Uniforms.Floats[kUniformTexcoordScale][0] = pieceScale;
-        own4[0]->SharedBytes = piece.Positions;
-        if (own4[1] != nullptr) own4[1]->SharedBytes = piece.Normals;
-        if (own4[2] != nullptr) own4[2]->SharedBytes = encoded.Colours;
-        own4[3]->SharedBytes = encoded.Uvs;
-        copy.SharedIndexBytes = court ? court->Indices : piece.Indices;
-        copy.IndicesAre16Bit = true;
-        // The piece's own identity; another one for each encoding of its colours and coordinates, so a host
-        // that draws it otherwise does not make the renderer pack it again and again (and others for what is seen of
-        // it from the courtyard)
-        const uint64_t kind = court ? 6U + 2U * courtZone : 4U;
-        copy.IndexContentVersion = TownGeometryId(reinterpret_cast<uintptr_t>(&piece), kind);
-        copy.IndexContentVersionAvailable = true;
-        copy.BaseVertex = 0;
-        copy.VertexCount = court ? court->IndexCount : piece.IndexCount;
-        copy.GeometryIdentity = TownGeometryId(reinterpret_cast<uintptr_t>(&piece), kind, encoded.Key);
-        copy.GeometryContentVersion = 1U;
-        copy.GeometryIdentityAvailable = TownGeometryIds();
-        copy.IndexContentVersionAvailable = TownGeometryIds();
-        copy.SubmissionId = plan.SubmissionId + 1U + used++;
-        copy.Composition.TemporalIdentity = {};
-        // Its box: the eyes leave the piece out of a picture that cannot see it (Oot3dPicaVulkanDrawOutsideVrView)
-        copy.VrNothingDrawn = false;   // The host's own triangles may all be folded; the piece's are not
-        copy.VrBoundsAvailable = true;
-        if (scene == 32 && !court) copy.VrMarket = piece.Clusters;
-        std::copy(court ? court->Low : piece.Low, (court ? court->Low : piece.Low) + 3, copy.VrBoundsMin);
-        std::copy(court ? court->High : piece.High, (court ? court->High : piece.High) + 3, copy.VrBoundsMax);
-        if (zoned) {   // ... and what can be seen of it from here: the box narrowed to that
-            const int16_t *box = zoneTable->GroupBox(zoneCell, piece.Group);
-            for (int a = 0; a < 3; ++a)
-                copy.VrBoundsMin[a] = std::max(copy.VrBoundsMin[a], static_cast<float>(box[a])),
-                copy.VrBoundsMax[a] = std::min(copy.VrBoundsMax[a], static_cast<float>(box[3 + a]));
-            for (int a = 0; a < 3; ++a)
-                if (copy.VrBoundsMin[a] > copy.VrBoundsMax[a]) copy.VrBoundsMin[a] = copy.VrBoundsMax[a] = 0.5F * (copy.VrBoundsMin[a] + copy.VrBoundsMax[a]);
-        }
-        // The host projection already reflects the world. Town meshes carry the winding
-        // captured in the standard game, independent of the host draw's current culling.
-        using TownCull = Oot3dNativeGame::Oot3dPicaCullMode;
-        auto cull = static_cast<TownCull>(mesh.Cull);
-        // The Market (including its courtyard), entrances, alleys and added castle garden use this winding.
-        if (((scene >= 27 && scene <= 34) || scene == 69) && VrWorldMirrored()) {
-            if (cull == TownCull::KeepClockwise) cull = TownCull::KeepCounterClockwise;
-            else if (cull == TownCull::KeepCounterClockwise) cull = TownCull::KeepClockwise;
-        }
-        copy.State.CullMode = cull;
-        // (open land seen far off past the town: the host's fog is set for its own street and would hide it)
-        if (piece.NoFog)
-            for (auto &entry : copy.FragmentShader.Uniforms.FogLut) entry = {1.0F, 0.0F};
-        auto &binding = copy.Textures.front();
-        const bool enabled = binding.State.Enabled;
-        binding.State = mesh.Texture->State;
-        binding.State.Enabled = enabled;
-        binding.State.PhysicalAddress = mesh.Texture->Address;
-        binding.NativeBytes.clear();
-        binding.SharedNativeBytes = mesh.Texture->Bytes;
-        binding.NativeContentHash = mesh.Texture->Hash;
-        binding.NativeBaseLevelContentHash = mesh.Texture->BaseHash;
-        binding.NativeContentHashAvailable = binding.NativeBaseLevelContentHashAvailable = true;
-        binding.CopyReferences.clear();
+        if (modelled) court = nullptr;   // (its parts are drawn whole)
         state.Drawn[i] = own ? 1U : 2U;
-        state.PieceMasks[&piece] = plan.VertexShader.Uniforms.BooleanMask;
-        if (state.Reported.insert(&piece).second && state.Reported.size() <= 12U)
-            std::fprintf(stderr, "TRIAEVUM_VR town: scene %d - a neighbour's piece (%u indices, texture 0x%016llX) after the "
-                                 "draw of texture 0x%016llX (%s)\n", scene, piece.IndexCount,
-                         static_cast<unsigned long long>(mesh.Texture->Hash),
-                         static_cast<unsigned long long>(plan.Textures.front().NativeContentHash),
-                         own ? "its own fragment program" : "one of its class");
-        extra.push_back(std::move(copy));
+        ++used;
+        for (const LinkPiece &piece : parts) {
+            // Past the host's reach the copy has a scale of its own, reaching 5% beyond the piece's coordinates
+            float pieceScale = piece.Extent > reach ? scale * piece.Extent * 1.05F / reach : scale;
+            // Its colours for this host's light and its coordinates for this host's texture matrix: once each
+            struct Encoded {
+                std::shared_ptr<const std::vector<uint8_t>> Colours, Uvs;
+                uint64_t Key = 0U;
+                float Scale = 0.0F;
+            };
+            static std::map<const LinkPiece *, Encoded> encodedCache;   // The light turns with the day: no set kept per value
+            float light[3] = {mesh.Light[0], mesh.Light[1], mesh.Light[2]};
+            if (kWholeField && piece.NoFog)
+                for (int c = 0; c < 3; ++c) light[c] *= fieldTurn[c];
+            uint64_t encodeKey = 0xCBF29CE484222325ULL;
+            for (const float value : {pieceScale, rowS[0], rowS[1], rowS[3], rowT[0], rowT[1], rowT[3], hostLight[0], hostLight[1], hostLight[2],
+                                      light[0], light[1], light[2]}) {
+                uint32_t bits = 0U;
+                std::memcpy(&bits, &value, 4U);
+                encodeKey = (encodeKey ^ bits) * 0x100000001B3ULL;
+            }
+            auto &encoded = encodedCache[&piece];
+            if (encoded.Uvs == nullptr || encoded.Key != encodeKey) {
+                encoded.Key = encodeKey;
+                // (a model's are finer than a flat piece's: a host of coarse ones would round them away)
+                if (const float least = rawMost(piece) * 1.01F / 32767.0F; rescalable && (least > pieceScale || (piece.Solid && least > 0.0F))) pieceScale = least;
+                encoded.Scale = pieceScale;
+                auto colours = std::make_shared<std::vector<uint8_t>>(piece.Vertices.size() * 4U);
+                auto uvs = std::make_shared<std::vector<uint8_t>>(piece.Vertices.size() * 4U);
+                for (size_t v = 0; v < piece.Vertices.size(); ++v) {
+                    const auto &vertex = piece.Vertices[v];
+                    for (int c = 0; c < 3; ++c)
+                        (*colours)[v * 4U + static_cast<size_t>(c)] = static_cast<uint8_t>(std::clamp(
+                            std::round(static_cast<float>(vertex.Colour[c]) * piece.Tint[c] *
+                                       (light[c] > 0.01F && hostLight[c] > 0.01F ? light[c] / hostLight[c] : 1.0F)), 0.0F, 255.0F));
+                    (*colours)[v * 4U + 3U] = vertex.Colour[3];
+                    const float s = vertex.St[0] - rowS[3], t = vertex.St[1] - rowT[3];
+                    const float a = (s * rowT[1] - t * rowS[1]) / determinant, b = (rowS[0] * t - rowT[0] * s) / determinant;
+                    const int16_t raw[2] = {ClampUv(std::round(a / pieceScale)), ClampUv(std::round(b / pieceScale))};
+                    std::memcpy(uvs->data() + v * 4U, raw, 4U);
+                }
+                encoded.Colours = std::move(colours), encoded.Uvs = std::move(uvs);
+            }
+            pieceScale = encoded.Scale;
+            Oot3dPicaVulkanDrawPlan copy = shell;
+            Oot3dNativeGame::Oot3dPicaVulkanVertexBinding *own4[4];
+            if (!TownLayout(copy, own4, copy)) continue;
+            if (pieceScale != scale) copy.VertexShader.Uniforms.Floats[kUniformTexcoordScale][0] = pieceScale;
+            own4[0]->SharedBytes = piece.Positions;
+            if (own4[1] != nullptr) own4[1]->SharedBytes = piece.Normals;
+            if (own4[2] != nullptr) own4[2]->SharedBytes = encoded.Colours;
+            own4[3]->SharedBytes = encoded.Uvs;
+            copy.SharedIndexBytes = court ? court->Indices : piece.Indices;
+            copy.IndicesAre16Bit = true;
+            // The piece's own identity; another one for each encoding of its colours and coordinates, so a host
+            // that draws it otherwise does not make the renderer pack it again and again (and others for what is seen of
+            // it from the courtyard)
+            const uint64_t kind = court ? 6U + 2U * courtZone : 4U;
+            copy.IndexContentVersion = TownGeometryId(reinterpret_cast<uintptr_t>(&piece), kind);
+            copy.IndexContentVersionAvailable = true;
+            copy.BaseVertex = 0;
+            copy.VertexCount = court ? court->IndexCount : piece.IndexCount;
+            copy.GeometryIdentity = TownGeometryId(reinterpret_cast<uintptr_t>(&piece), kind, encoded.Key);
+            copy.GeometryContentVersion = 1U;
+            copy.GeometryIdentityAvailable = TownGeometryIds();
+            copy.IndexContentVersionAvailable = TownGeometryIds();
+            copy.SubmissionId = number++;
+            copy.Composition.TemporalIdentity = {};
+            copy.Composition.GrowsNoGrass = piece.Solid || !(kWholeField && piece.NoFog);   // (grass on Hyrule Field's land, none in the town)
+            // Its box: the eyes leave the piece out of a picture that cannot see it (Oot3dPicaVulkanDrawOutsideVrView)
+            copy.VrNothingDrawn = false;   // The host's own triangles may all be folded; the piece's are not
+            copy.VrBoundsAvailable = true;
+            copy.VrSolid = piece.Solid;
+            if (scene == 32 && !court) copy.VrMarket = piece.Clusters;
+            std::copy(court ? court->Low : piece.Low, (court ? court->Low : piece.Low) + 3, copy.VrBoundsMin);
+            std::copy(court ? court->High : piece.High, (court ? court->High : piece.High) + 3, copy.VrBoundsMax);
+            if (zoned && !modelled) {   // ... and what can be seen of it from here: the box narrowed to that
+                const int16_t *box = zoneTable->GroupBox(zoneCell, piece.Group);
+                for (int a = 0; a < 3; ++a)
+                    copy.VrBoundsMin[a] = std::max(copy.VrBoundsMin[a], static_cast<float>(box[a])),
+                    copy.VrBoundsMax[a] = std::min(copy.VrBoundsMax[a], static_cast<float>(box[3 + a]));
+                for (int a = 0; a < 3; ++a)
+                    if (copy.VrBoundsMin[a] > copy.VrBoundsMax[a]) copy.VrBoundsMin[a] = copy.VrBoundsMax[a] = 0.5F * (copy.VrBoundsMin[a] + copy.VrBoundsMax[a]);
+            }
+            // The host projection already reflects the world. Town meshes carry the winding
+            // captured in the standard game, independent of the host draw's current culling.
+            using TownCull = Oot3dNativeGame::Oot3dPicaCullMode;
+            auto cull = static_cast<TownCull>(mesh.Cull);
+            // The Market (including its courtyard), entrances, alleys and added castle garden use this winding.
+            if (((scene >= 27 && scene <= 34) || scene == 69) && VrWorldMirrored()) {
+                if (cull == TownCull::KeepClockwise) cull = TownCull::KeepCounterClockwise;
+                else if (cull == TownCull::KeepCounterClockwise) cull = TownCull::KeepClockwise;
+            }
+            copy.State.CullMode = piece.Solid ? SolidCull(cull) : cull;
+            // (open land seen far off past the town: the host's fog is set for its own street and would hide it)
+            if (piece.NoFog && !kWholeField)
+                for (auto &entry : copy.FragmentShader.Uniforms.FogLut) entry = {1.0F, 0.0F};
+            // (all of the field: its own haze)
+            if (piece.NoFog && kWholeField) {
+                SetHaze(copy, field.Near, field.Far);
+                for (size_t c = 0; c < 3U; ++c) copy.FragmentShader.Uniforms.FogColor[c] = field.Haze[c];
+            }
+            auto &binding = copy.Textures.front();
+            const bool enabled = binding.State.Enabled;
+            binding.State = mesh.Texture->State;
+            binding.State.Enabled = enabled;
+            binding.State.PhysicalAddress = mesh.Texture->Address;
+            binding.NativeBytes.clear();
+            binding.SharedNativeBytes = mesh.Texture->Bytes;
+            binding.NativeContentHash = mesh.Texture->Hash;
+            binding.NativeBaseLevelContentHash = mesh.Texture->BaseHash;
+            binding.NativeContentHashAvailable = binding.NativeBaseLevelContentHashAvailable = true;
+            binding.CopyReferences.clear();
+            state.PieceMasks[&whole] = plan.VertexShader.Uniforms.BooleanMask;
+            if (state.Reported.insert(&whole).second && state.Reported.size() <= 12U)
+                std::fprintf(stderr, "TRIAEVUM_VR town: scene %d - a neighbour's piece (%u indices, texture 0x%016llX) after the "
+                                     "draw of texture 0x%016llX (%s)\n", scene, piece.IndexCount,
+                             static_cast<unsigned long long>(mesh.Texture->Hash),
+                             static_cast<unsigned long long>(plan.Textures.front().NativeContentHash),
+                             own ? "its own fragment program" : "one of its class");
+            extra.push_back(std::move(copy));
+        }
     }
     // Every 10 s: the pieces left out as unseen from the eye's cell
     if (zoneOwner != nullptr) {
@@ -5705,8 +6051,129 @@ void AddTownNeighbours(const Oot3dPicaVulkanDrawPlan &plan, int scene, uint64_t 
     }
 }
 
+// The moat. The Market Entrance has water only before its gate, a little lower than the field's; where the whole field
+// is drawn that draw takes the field's water instead, so that all of it is one surface that moves as the street's does.
+void JoinMoat(Oot3dPicaVulkanDrawPlan &plan, int scene) {
+    if (!kWholeField || (scene != 27 && scene != 29) || !plan.Indexed || !plan.IndicesAre16Bit || plan.VertexCount != 6U ||
+        plan.Textures.empty() || plan.Composition.NativeActorGeometry ||
+        plan.Textures.front().NativeContentHash != (scene == 27 ? 0xE4552DD3D8778B0FULL : 0x55B3FD6BC0DB2335ULL))
+        return;
+    struct Joined {
+        std::shared_ptr<const std::vector<uint8_t>> Positions, Normals, Colours, Uvs, Indices;
+        uint32_t Count = 0U;
+        float Finer = 1.0F;   // its texture coordinates are past 16 bits: held this many times coarser
+        float Low[3] = {1.0e9F, 1.0e9F, 1.0e9F}, High[3] = {-1.0e9F, -1.0e9F, -1.0e9F};
+    };
+    static std::map<int, Joined> made;
+    Oot3dNativeGame::Oot3dPicaVulkanVertexBinding *bindings[4];
+    auto &floats = plan.VertexShader.Uniforms.Floats;
+    if (floats.size() <= kUniformTexcoordScale || !TownLayout(plan, bindings, plan)) return;
+    auto found = made.find(scene);
+    if (found == made.end()) {
+        found = made.emplace(scene, Joined{}).first;
+        Joined &moat = found->second;
+        const auto *land = LoadTownScene(81);
+        const auto indices = plan.SharedIndexBytes != nullptr ? std::span<const uint8_t>(*plan.SharedIndexBytes)
+                                                              : std::span<const uint8_t>(plan.IndexBytes);
+        if (land == nullptr || indices.size() < 6U) return;
+        TownVertex own[3];
+        const size_t held = bindings[0]->ResolvedBytes().size() / 12U;
+        for (size_t v = 0; v < 3U; ++v) {
+            uint16_t index = 0U;
+            std::memcpy(&index, indices.data() + v * 2U, 2U);
+            const int64_t at = static_cast<int64_t>(index) + plan.BaseVertex;
+            if (at < 0 || static_cast<size_t>(at) >= held) return;
+            own[v] = ReadTownVertex(bindings, static_cast<size_t>(at));
+        }
+        // Its texture coordinates as they run over the ground, from one of its two triangles
+        const float ax = own[1].Position[0] - own[0].Position[0], az = own[1].Position[2] - own[0].Position[2];
+        const float bx = own[2].Position[0] - own[0].Position[0], bz = own[2].Position[2] - own[0].Position[2];
+        const float area = ax * bz - az * bx;
+        if (std::fabs(area) < 1.0F) return;
+        float alongX[2], alongZ[2];
+        for (int c = 0; c < 2; ++c) {
+            const float a = static_cast<float>(own[1].Uv[c] - own[0].Uv[c]), b = static_cast<float>(own[2].Uv[c] - own[0].Uv[c]);
+            alongX[c] = (a * bz - b * az) / area, alongZ[c] = (b * ax - a * bx) / area;
+        }
+        std::vector<std::array<float, 3>> water;
+        std::vector<std::array<float, 2>> coordinates;
+        float reach = 1.0F;
+        for (const auto &mesh : *land) {
+            const bool low = std::all_of(mesh.Vertices.begin(), mesh.Vertices.end(), [](const auto &v) { return v.Position[1] < -20.0F; });
+            if ((mesh.Class & 4U) != 0U || !low) continue;
+            for (const uint32_t index : mesh.Indices) {
+                const auto &from = mesh.Vertices[index].Position;
+                const std::array<float, 3> at{from[0], from[1], from[2] + kFieldShiftZ};
+                std::array<float, 2> uv;
+                for (int c = 0; c < 2; ++c) {
+                    uv[static_cast<size_t>(c)] = static_cast<float>(own[0].Uv[c]) + alongX[c] * (at[0] - own[0].Position[0]) +
+                                                 alongZ[c] * (at[2] - own[0].Position[2]);
+                    reach = std::max(reach, std::fabs(uv[static_cast<size_t>(c)]));
+                }
+                water.push_back(at), coordinates.push_back(uv);
+            }
+        }
+        if (water.empty() || water.size() > 60000U) return;
+        moat.Finer = std::max(1.0F, reach * 1.02F / 32767.0F);
+        auto positions = std::make_shared<std::vector<uint8_t>>(water.size() * 12U);
+        auto normals = std::make_shared<std::vector<uint8_t>>(water.size() * 3U);
+        auto colours = std::make_shared<std::vector<uint8_t>>(water.size() * 4U);
+        auto uvs = std::make_shared<std::vector<uint8_t>>(water.size() * 4U);
+        auto order = std::make_shared<std::vector<uint8_t>>(water.size() * 2U);
+        for (size_t v = 0; v < water.size(); ++v) {
+            std::memcpy(positions->data() + v * 12U, water[v].data(), 12U);
+            std::memcpy(normals->data() + v * 3U, own[0].Normal, 3U);
+            std::memcpy(colours->data() + v * 4U, own[0].Colour, 4U);
+            const int16_t raw[2] = {ClampUv(std::round(coordinates[v][0] / moat.Finer)), ClampUv(std::round(coordinates[v][1] / moat.Finer))};
+            std::memcpy(uvs->data() + v * 4U, raw, 4U);
+            const auto index = static_cast<uint16_t>(v);
+            std::memcpy(order->data() + v * 2U, &index, 2U);
+            for (size_t a = 0; a < 3U; ++a)
+                moat.Low[a] = std::min(moat.Low[a], water[v][a]), moat.High[a] = std::max(moat.High[a], water[v][a]);
+        }
+        moat.Positions = std::move(positions), moat.Normals = std::move(normals), moat.Colours = std::move(colours);
+        moat.Uvs = std::move(uvs), moat.Indices = std::move(order);
+        moat.Count = static_cast<uint32_t>(water.size());
+        std::fprintf(stderr, "TRIAEVUM_VR town: scene %d - the moat drawn with the field's water, %u triangles\n", scene, moat.Count / 3U);
+    }
+    const Joined &moat = found->second;
+    if (moat.Count == 0U) return;
+    const std::shared_ptr<const std::vector<uint8_t>> streams[4] = {moat.Positions, moat.Normals, moat.Colours, moat.Uvs};
+    for (int i = 0; i < 4; ++i) {
+        if (bindings[i] == nullptr) continue;
+        bindings[i]->SharedBytes = streams[i];
+        bindings[i]->Bytes.clear();
+        bindings[i]->ContentVersion = 0U;
+        bindings[i]->ContentVersionAvailable = false;
+    }
+    floats[kUniformTexcoordScale][0] *= moat.Finer;
+    plan.SharedIndexBytes = moat.Indices;
+    plan.IndexBytes.clear();
+    plan.BaseVertex = 0;
+    plan.VertexCount = moat.Count;
+    plan.State.CullMode = Oot3dNativeGame::Oot3dPicaCullMode::KeepAll;
+    const uint64_t kind = 0x4D4F4154ULL + static_cast<uint64_t>(scene);   // "MOAT"
+    plan.IndexContentVersion = TownGeometryId(reinterpret_cast<uintptr_t>(&moat), kind);
+    plan.GeometryIdentity = TownGeometryId(reinterpret_cast<uintptr_t>(&moat), kind, 1U);
+    plan.GeometryContentVersion = 1U;
+    plan.GeometryIdentityAvailable = plan.IndexContentVersionAvailable = TownGeometryIds();
+    plan.VrNothingDrawn = false;
+    plan.VrBoundsAvailable = true;
+    std::copy(moat.Low, moat.Low + 3, plan.VrBoundsMin);
+    std::copy(moat.High, moat.High + 3, plan.VrBoundsMax);
+    const FieldLight field = FieldLightNow(scene == 29);
+    SetHaze(plan, field.Near, field.Far);
+    for (size_t c = 0; c < 3U; ++c) plan.FragmentShader.Uniforms.FogColor[c] = field.Haze[c];
+    gMoatJoined.insert(scene);
+}
+
 } // namespace
 bool VrTownRebuild() { return TownRebuildOn(); }
+void StopVrTownModels() {
+#ifndef __ANDROID__
+    Oot3dVrSolid::StopBuilding();
+#endif
+}
 
 void ApplyVrTownSceneCommand(uint32_t pc, oot3d::recomp::a32::GuestState &state,
                              oot3d::recomp::a32::MemoryBus &memory) {
@@ -6268,6 +6735,39 @@ uint8_t VrTownCourtWallEye(oot3d::recomp::a32::MemoryBus &memory, float low[3], 
 
 // These single-room daytime scenes each own their actor list. Keep the original
 // actor variants and the two stall crowds distinct. Night and ruins are untouched.
+// The pair for the back alley leaves the square on the Quest only, to save draws there.
+// The PC leaves both where the game puts them.
+#if defined(__ANDROID__)
+static constexpr bool kAlleyResidents = true;
+#else
+static constexpr bool kAlleyResidents = false;
+#endif
+// The stall crowd is one animated model, and its seller stands in the middle of the wares. The seller's own bone is moved
+// back by as much as clears them through the whole of the animation, in this scene's loaded copy, before it is made.
+static void MoveSellerBack(oot3d::recomp::a32::MemoryBus &memory, uint32_t bank, unsigned count) {
+    constexpr uint32_t kMagic = 0x0152415AU, kTrack = 0x16320U, kHermite = 2U, kKeys = 23U;   // "ZAR", its z over the time
+    constexpr float kBack = 5500.0F, kForward = 3000.0F;   // (hundredths of a unit; as it is, never past kForward)
+    for (unsigned i = 0U; i < count; ++i) {
+        const uint32_t slot = bank + 4U + 0x80U * i;
+        uint16_t id = 0U;
+        uint32_t data = 0U, magic = 0U, kind = 0U, keys = 0U;
+        if (!memory.Read16(slot, &id) || id != 0x182U) continue;
+        if (!memory.Read32(slot + 4U, &data) || data == 0U || !memory.Read32(data, &magic) || magic != kMagic ||
+            !memory.Read32(data + kTrack, &kind) || kind != kHermite || !memory.Read32(data + kTrack + 4U, &keys) || keys != kKeys)
+            return;
+        for (uint32_t key = 0U; key < kKeys; ++key) {
+            const uint32_t at = data + kTrack + 0x14U + key * 0x10U;
+            uint32_t bits = 0U;
+            if (!memory.Read32(at, &bits)) return;
+            const float value = std::bit_cast<float>(bits);
+            if (!(value > 0.0F) || value > kForward) return;   // (moved already)
+            (void)memory.Write32(at, std::bit_cast<uint32_t>(value + kBack));
+        }
+        std::fprintf(stderr, "TRIAEVUM_VR town: the stall's seller moved back behind the wares\n");
+        return;
+    }
+}
+
 static void MarketResidents(Oot3dNativeGame::NativeA32Process &process) {
     struct Resident {
         uint16_t id, params, object;
@@ -6289,8 +6789,8 @@ static void MarketResidents(Oot3dNativeGame::NativeA32Process &process) {
     static bool settled = false;
     const int scene = VrCurrentScene(memory);
     uint32_t play = 0, player = 0;
-    if ((scene != 27 && scene != 30 && scene != 32) || !TownSeamlessOn() || !memory.Read32(0x005043E0U, &play) || !play ||
-        !memory.Read32(play + kPlayerPointer, &player) || !player) {
+    if ((scene != 27 && (scene != 30 || !kAlleyResidents) && scene != 32) || !TownSeamlessOn() ||
+        !memory.Read32(0x005043E0U, &play) || !play || !memory.Read32(play + kPlayerPointer, &player) || !player) {
         lastScene = -1;
         return;
     }
@@ -6319,10 +6819,13 @@ static void MarketResidents(Oot3dNativeGame::NativeA32Process &process) {
     std::string error;
     if (scene == 32) {
         if (!present[0] || !present[1]) return;
-        for (uint32_t member : present)
-            if (member && !process.InvokeFunction(0x00374428U, std::array<uint32_t, 1>{member}, 0x60000000U, &error)) return;
+        for (size_t i = 0; i < std::size(residents); ++i) {
+            if (!present[i] || (residents[i].destination == 30 && !kAlleyResidents)) continue;
+            if (!process.InvokeFunction(0x00374428U, std::array<uint32_t, 1>{present[i]}, 0x60000000U, &error)) return;
+        }
         settled = true;
-        std::fprintf(stderr, "TRIAEVUM_VR town: residents left the square for the drawbridge and alley\n");
+        std::fprintf(stderr, "TRIAEVUM_VR town: residents left the square for the %s\n",
+                     kAlleyResidents ? "drawbridge and alley" : "drawbridge");
         return;
     }
     if (scene == 27 && !guard) return;
@@ -6366,6 +6869,7 @@ static void MarketResidents(Oot3dNativeGame::NativeA32Process &process) {
     for (size_t i = 0; i < std::size(residents); ++i) {
         const auto &resident = residents[i];
         if (present[i] || resident.destination != scene) continue;
+        if (resident.id == 0x1ADU) MoveSellerBack(memory, bank, count);
         auto call = process.PrimaryThreadState();
         const uint32_t sp = (call.r[13] - 0x100U) & ~7U;
         call.r[13] = sp;
@@ -6388,6 +6892,96 @@ static void MarketResidents(Oot3dNativeGame::NativeA32Process &process) {
     std::fprintf(stderr, "TRIAEVUM_VR town: residents present in scene %d\n", scene);
 }
 
+// Where the whole field is drawn past the drawbridge (kWholeField): the game's own trees and signpost out there, and by
+// day the child's bridge its chains. Each where the field has it, and only those that can be seen from the gate.
+static void FieldActors(Oot3dNativeGame::NativeA32Process &process) {
+    struct Thing {
+        int scene;
+        uint16_t id, params, object;
+        float x, y, z;   // in the field's world
+        int yaw;
+    };
+    static constexpr uint16_t kTree = 0x77, kSign = 0x39, kBridge = 0x4A;
+    static constexpr Thing things[] = {
+        {27, kBridge, 0x0000, 0x02F, 158, 0, 1070, 0},   // (makes the other side's chain itself)
+        {27, kTree, 0x0B00, 0x07C, -2000, 60, 5280, 0},
+        {27, kTree, 0x0200, 0x07C, 3117, 280, 4238, 0},
+        {27, kTree, 0x0B00, 0x07C, 3276, -2, 971, 0},
+        {27, kTree, 0x0B87, 0x07C, -1448, 0, 620, 0},
+        {27, kTree, 0x0205, 0x07C, -1244, 0, 819, 0},
+        {27, kTree, 0x0205, 0x07C, -1041, 0, 1021, 0},
+        {27, kSign, 0x3A0A, 0x000, -130, 0, 2105, -16384},
+        {29, kTree, 0x0B00, 0x07C, -2000, 60, 5280, 0},
+        {29, kTree, 0x0700, 0x07C, 3117, 280, 4238, 0},
+        {29, kTree, 0x0B00, 0x07C, 3276, -2, 971, 0},
+        {29, kTree, 0x0B0A, 0x07C, -1448, 0, 620, 0},
+        {29, kTree, 0x0787, 0x07C, -1244, 0, 819, 0},
+        {29, kTree, 0x0787, 0x07C, -1041, 0, 1021, 0},
+        {29, kSign, 0x3A0A, 0x000, -130, 0, 2105, -16384},
+    };
+    if (!kWholeField) return;
+    auto &memory = process.Memory();
+    static uint32_t lastPlayer = 0U;
+    static int lastScene = -1;
+    static size_t next = 0U;
+    const int scene = VrCurrentScene(memory);
+    uint32_t play = 0U, player = 0U;
+    if ((scene != 27 && scene != 29) || !TownSeamlessOn() || !memory.Read32(0x005043E0U, &play) || play == 0U ||
+        !memory.Read32(play + kPlayerPointer, &player) || player == 0U) {
+        lastScene = -1;
+        return;
+    }
+    if (scene != lastScene || player != lastPlayer) lastScene = scene, lastPlayer = player, next = 0U;
+    while (next < std::size(things) && things[next].scene != scene) ++next;
+    if (next >= std::size(things)) return;
+    uint8_t phase = 0U, room = 0U, count = 0U;
+    const uint32_t bank = play + 0x3A58U;
+    if (!memory.Read8(play + 0x101U, &phase) || phase != 2U || !memory.Read8(play + 0x4C30U, &room) || room != 0U ||
+        VrModelFactoryBusy(memory) || !memory.Read8(bank, &count) || count == 0U || count > 19U)
+        return;
+    const Thing &thing = things[next];
+    // Its object, asked for as a room's are; nothing before every object asked for is in
+    bool ready = thing.object == 0U;
+    for (unsigned i = 0U; i < count; ++i) {
+        uint16_t id = 0U;
+        if (!memory.Read16(bank + 4U + 0x80U * i, &id) || static_cast<int16_t>(id) <= 0) return;
+        ready = ready || id == thing.object;
+    }
+    if (!ready) {
+        const uint32_t slot = bank + 0x80U * count;
+        if (count < 19U && memory.Write16(slot + 4U, static_cast<uint16_t>(-thing.object)) && memory.Write32(slot + 8U, 0U) &&
+            memory.Write32(slot + 0x10U, 0U))
+            (void)memory.Write8(bank, static_cast<uint8_t>(count + 1U));
+        return;
+    }
+    // A tree stands on the ground under it or is taken away, and the street has none out there: made on the street,
+    // then put in its place before it is ever drawn
+    std::string error;
+    auto call = process.PrimaryThreadState();
+    const uint32_t sp = (call.r[13] - 0x100U) & ~7U;
+    const bool tree = thing.id == kTree;
+    const float there[3] = {thing.x, thing.y, thing.z + kFieldShiftZ};
+    call.r[13] = sp;
+    call.r[0] = play + 0x208CU, call.r[1] = play, call.r[2] = thing.id, call.r[3] = 0U;
+    call.vfp[0] = std::bit_cast<uint32_t>(tree ? 0.0F : there[0]);
+    call.vfp[1] = std::bit_cast<uint32_t>(tree ? 0.0F : there[1]);
+    call.vfp[2] = std::bit_cast<uint32_t>(tree ? 2600.0F : there[2]);
+    const bool made = memory.Write32(sp, static_cast<uint32_t>(thing.yaw)) && memory.Write32(sp + 4U, 0U) &&
+                      memory.Write32(sp + 8U, thing.params) && memory.Write32(sp + 12U, 1U) &&
+                      process.InvokeFunctionWithState(0x003738D0U, call, 0x60000000U, &error) && call.r[0] != 0U;
+    if (made && tree) {
+        const uint32_t actor = call.r[0];
+        for (uint32_t a = 0U; a < 3U; ++a) {
+            const uint32_t bits = std::bit_cast<uint32_t>(there[a]);
+            (void)memory.Write32(actor + 0x08U + a * 4U, bits);
+            (void)memory.Write32(actor + 0x28U + a * 4U, bits);
+        }
+        (void)memory.Write32(actor + 0xFCU, std::bit_cast<uint32_t>(9000.0F));   // (drawn from this far)
+    }
+    std::fprintf(stderr, "TRIAEVUM_VR town: field %X:%04X %s at %.0f %.0f %.0f in scene %d %s\n", thing.id, thing.params,
+                 made ? "put" : "not made", there[0], there[1], there[2], scene, error.c_str());
+    ++next;
+}
 
 // The courtyard's people: its four Gossip Stones (En_Gs 0x1B9, object 0x188 - loaded with the Market's room,
 // above; the same four in all three of its scenes, its room's actor list), there only while Link is near the
@@ -6395,7 +6989,9 @@ static void MarketResidents(Oot3dNativeGame::NativeA32Process &process) {
 // only once its actor is checked to be still that stone (its id, where it was put)
 void VrTownCourtyardActors(Oot3dNativeGame::NativeA32Process &process) {
     MarketResidents(process);
+    FieldActors(process);
     auto &memory = process.Memory();
+    if (uint16_t now = 0U; memory.Read16(kSave + 0x0CU, &now)) gTownDayTime.store(now, std::memory_order_relaxed);
     struct Stone {
         float Z;
         uint16_t Params;
@@ -6535,6 +7131,493 @@ void SetVolumeScale(oot3d::recomp::a32::MemoryBus &memory, uint32_t player, uint
     (void)memory.Write8(kVolumeScalesDirty + player, 1U);
 }
 
+#ifndef __ANDROID__
+uint64_t HashBytes(std::span<const uint8_t> bytes, uint64_t hash = 0xCBF29CE484222325ULL) {
+    size_t i = 0U;
+    for (; i + 8U <= bytes.size(); i += 8U) {
+        uint64_t word = 0U;
+        std::memcpy(&word, bytes.data() + i, 8U);
+        hash = (hash ^ word) * 0x100000001B3ULL, hash ^= hash >> 31U;
+    }
+    for (; i < bytes.size(); ++i) hash = (hash ^ bytes[i]) * 0x100000001B3ULL;
+    return hash;
+}
+
+struct SolidJob {
+    uint64_t Name = 0U;   // by what it is made of
+    std::atomic<bool> Done{false};
+    Oot3dVrSolid::Model Made;
+};
+void MakeSolid(SolidJob &job, const Oot3dVrSolid::Known &known, const std::vector<Oot3dVrSolid::Triangle> &flat, const std::vector<uint32_t> &numbers,
+               const Oot3dVrSolid::Picture &picture, const Oot3dVrSolid::Picture &outline, const std::vector<Oot3dVrSolid::Surface> &room, bool twoSided) {
+    const auto started = std::chrono::steady_clock::now();
+    std::vector<Oot3dVrSolid::Result> made = MadeOf(known, flat, picture, outline);
+    if (known.Grows != nullptr) made.push_back(Oot3dVrSolid::Build(flat, *known.Grows, picture, outline, room, twoSided));
+    job.Made = Oot3dVrSolid::PackModel(std::move(made), flat, numbers);
+    job.Made.Milliseconds = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - started).count();
+    job.Done.store(true, std::memory_order_release);
+}
+
+// A picture as a texture of its own: no texture pack's picture takes its place
+struct OwnTexture {
+    std::shared_ptr<const std::vector<uint8_t>> Native;
+    uint64_t Hash = 0U;
+    uint32_t Address = 0U;
+    uint16_t Width = 0U, Height = 0U;
+    uint8_t Levels = 1U;
+};
+bool MakeOwnTexture(OwnTexture &own, const Oot3dVrSolid::Picture &picture) {
+    if (!picture.Valid() || picture.Width % 8 != 0 || picture.Height % 8 != 0 || !std::has_single_bit(static_cast<uint32_t>(picture.Width)) ||
+        !std::has_single_bit(static_cast<uint32_t>(picture.Height)))
+        return false;
+    own.Width = static_cast<uint16_t>(picture.Width), own.Height = static_cast<uint16_t>(picture.Height);
+    auto native = std::make_shared<std::vector<uint8_t>>();
+    std::vector<uint8_t> level = picture.Rgba;
+    level[0] ^= 1U;   // (never quite one of the game's)
+    auto w = static_cast<uint32_t>(picture.Width), h = static_cast<uint32_t>(picture.Height);
+    for (own.Levels = 0U;;) {
+        const size_t start = native->size();
+        native->resize(start + static_cast<size_t>(w) * h * 4U);
+        for (uint32_t y = 0; y < h; ++y)
+            for (uint32_t x = 0; x < w; ++x) {
+                const uint8_t *p = level.data() + (static_cast<size_t>(y) * w + x) * 4U;
+                uint8_t *q = native->data() + start + (static_cast<size_t>((y / 8U) * (w / 8U) + x / 8U) * 64U + Morton8(x % 8U, y % 8U)) * 4U;
+                q[0] = p[3], q[1] = p[2], q[2] = p[1], q[3] = p[0];
+            }
+        ++own.Levels;
+        if (w < 16U || h < 16U) break;
+        std::vector<uint8_t> half(static_cast<size_t>(w / 2U) * (h / 2U) * 4U);
+        for (uint32_t y = 0; y < h / 2U; ++y)
+            for (uint32_t x = 0; x < w / 2U; ++x)
+                for (uint32_t c = 0; c < 4U; ++c) {
+                    const auto at = [&](uint32_t dx, uint32_t dy) { return static_cast<uint32_t>(level[(static_cast<size_t>(2U * y + dy) * w + 2U * x + dx) * 4U + c]); };
+                    half[(static_cast<size_t>(y) * (w / 2U) + x) * 4U + c] = static_cast<uint8_t>((at(0U, 0U) + at(1U, 0U) + at(0U, 1U) + at(1U, 1U) + 2U) / 4U);
+                }
+        level = std::move(half), w /= 2U, h /= 2U;
+    }
+    static std::atomic<uint32_t> count{0U};
+    own.Hash = TownGeometryId(HashBytes(*native), 0x4C454146U);
+    own.Address = 0xE0000000U + count.fetch_add(1U) % 0xFFU * 0x00100000U;   // None of the 3DS's
+    own.Native = std::move(native);
+    return true;
+}
+
+// What a plant wears, made on the models' own thread: a sheet of leaves and bark painted in the colours of its picture
+// - the texture pack's where one is on -, or, for one that is all roots, the picture itself
+struct PlantTexture {
+    std::atomic<bool> Done{false};
+    bool Good = false;
+    OwnTexture Made;
+};
+std::shared_ptr<PlantTexture> PlantTextureOf(const Oot3dNativeGame::Oot3dPicaVulkanTextureBinding &texture, const Oot3dVrSolid::Plant &how, uint64_t pack) {
+    static std::map<std::pair<uint64_t, uint64_t>, std::shared_ptr<PlantTexture>> all;
+    const bool painted = Oot3dVrSolid::Detail::HasSheet(how);
+    auto &made = all[{texture.NativeBaseLevelContentHash, painted ? pack : 0U}];
+    if (made != nullptr) return made;
+    made = std::make_shared<PlantTexture>();
+    const auto native = texture.ResolvedNativeBytes();
+    Oot3dVrSolid::BuildLater([to = made, &how, painted, state = texture.State, hash = texture.NativeBaseLevelContentHash, bytes = std::vector<uint8_t>(native.begin(), native.end())] {
+        const auto picture = DecodedPicture(state, bytes);
+        to->Good = MakeOwnTexture(to->Made, painted ? Oot3dVrSolid::Detail::PaintSheet(how, picture, PackOutlineOf(state, bytes, hash, picture)) : picture);
+        to->Done.store(true, std::memory_order_release);
+    });
+    return made;
+}
+
+// A draw of the game's that a model stands in for
+struct SolidDraw {
+    const Oot3dVrSolid::Known *Known = nullptr;
+    std::vector<Oot3dVrSolid::Triangle> Flat;
+    std::vector<uint32_t> Numbers;
+    Oot3dVrSolid::Box Bounds;
+    bool TwoSided = false, Submitted = false, Reported = false, Again = false;
+    uint64_t PackFor = 0U;   // the texture pack it was made for, where that may give it another outline
+    int Seen = 0;
+    // A plant's: what is solid about it, from the room's own draws as they come by. It is made again as more of the
+    // room is seen, the one before drawn until then.
+    std::vector<Oot3dVrSolid::Surface> Room;
+    std::set<uint64_t> Read;
+    size_t RoomMade = 0U;
+    int Quiet = 0, Made = 0;   // sightings since the room last grew; how often it was made
+    std::shared_ptr<SolidJob> Job, Next;
+    std::shared_ptr<PlantTexture> Texture, NextTexture;   // a plant's
+    // Its picture coordinates for the draw's own scale and matrix
+    std::vector<std::shared_ptr<const std::vector<uint8_t>>> Uvs;
+    std::vector<std::shared_ptr<const std::vector<uint8_t>>> Colours;   // where the draw has one colour for all of it: that by each corner's
+    uint64_t UvKey = 0U, ColourKey = 0U;
+    float UvScale = 0.0F;
+    std::vector<bool> Near;
+    // The draw's indices less what the models stand in for, for each set of cells near by
+    struct Folded {
+        std::shared_ptr<const std::vector<uint8_t>> Indices;
+        uint64_t Identity = 0U;
+        bool Nothing = false;
+    };
+    std::map<uint64_t, Folded> Sets;
+    uint64_t SetsFor = 0U;
+};
+
+constexpr double kSolidNear = 800.0, kPlantNear = 1200.0, kSolidLeave = 1.15;   // units; and how much further off it goes again
+constexpr float kPlantReach = 240.0F;
+constexpr int kPlantLook = 20;    // sightings of a plant's draw while nothing new of the room about it comes by
+constexpr int kPlantWait = 600;   // sightings after which one with nothing solid about it is made as it is painted
+constexpr int kPlantMost = 12;    // times one plant is made
+
+// The draw's geometry, by the renderer's own name for it or else by what it holds
+uint64_t SolidDrawKey(const Oot3dPicaVulkanDrawPlan &plan, int scene, Oot3dNativeGame::Oot3dPicaVulkanVertexBinding *const (&bindings)[4]) {
+    uint64_t key = TownGeometryId(plan.Textures.front().NativeBaseLevelContentHash, static_cast<uint64_t>(scene), plan.VertexCount);
+    if (plan.GeometryIdentityAvailable) return TownGeometryId(key, plan.GeometryIdentity, plan.GeometryContentVersion);
+    for (const auto *binding : bindings)
+        if (binding != nullptr) key = HashBytes(binding->ResolvedBytes(), key);
+    return TownGeometryId(HashBytes(plan.ResolvedIndexBytes(), key), static_cast<uint64_t>(static_cast<int64_t>(plan.BaseVertex)));
+}
+
+std::vector<SolidDraw *> gPlantsLooking;      // those the room is still read for
+std::unordered_set<uint64_t> gPlantsOffered;   // the room's draws they all have been shown
+
+// The room's solid triangles near the plants that look for them
+void ReadRoomForPlants(Oot3dPicaVulkanDrawPlan &plan, int scene) {
+    if (gPlantsLooking.empty()) return;
+    // (known by its content alone, a draw is only looked at while a plant waits to be made)
+    if (!plan.GeometryIdentityAvailable && std::all_of(gPlantsLooking.begin(), gPlantsLooking.end(), [](const SolidDraw *draw) { return draw->Submitted; })) return;
+    Oot3dNativeGame::Oot3dPicaVulkanVertexBinding *bindings[4];
+    if (!TownLayout(plan, bindings, plan)) return;
+    const uint64_t key = SolidDrawKey(plan, scene, bindings);
+    if (gPlantsOffered.size() > 4096U || !gPlantsOffered.insert(key).second) return;
+    // What writes its depth and has no cut-out: the game's walls have blending set, too
+    if ((FragmentClass(plan) & 6U) != 4U) return;
+    const auto positions = bindings[0]->ResolvedBytes();
+    const auto indices = plan.ResolvedIndexBytes();
+    const size_t count = positions.size() / 12U;
+    for (SolidDraw *draw : gPlantsLooking) {
+        if (!draw->Read.insert(key).second) continue;
+        for (size_t i = 0; i + 6U <= indices.size() && i / 2U + 3U <= plan.VertexCount; i += 6U) {
+            uint16_t t[3];
+            std::memcpy(t, indices.data() + i, sizeof(t));
+            if (t[0] == t[1] || t[1] == t[2] || t[0] == t[2]) continue;
+            Oot3dVrSolid::Surface surface{};
+            float low[3] = {3.0e38F, 3.0e38F, 3.0e38F}, high[3] = {-3.0e38F, -3.0e38F, -3.0e38F};
+            bool valid = true;
+            for (size_t c = 0; c < 3U && valid; ++c) {
+                const int64_t at = static_cast<int64_t>(t[c]) + plan.BaseVertex;
+                valid = at >= 0 && static_cast<size_t>(at) < count;
+                if (!valid) break;
+                std::memcpy(surface[c].data(), positions.data() + static_cast<size_t>(at) * 12U, 12U);
+                for (size_t k = 0; k < 3U; ++k) low[k] = std::min(low[k], surface[c][k]), high[k] = std::max(high[k], surface[c][k]);
+            }
+            for (size_t k = 0; k < 3U && valid; ++k) valid = low[k] <= draw->Bounds.High[k] + kPlantReach && high[k] >= draw->Bounds.Low[k] - kPlantReach;
+            if (valid) draw->Room.push_back(surface), draw->Quiet = 0;
+        }
+    }
+}
+
+// The one colour a draw has for all its vertices, as its vertex program is given it
+bool SharedColour(const Oot3dPicaVulkanDrawPlan &plan, float (&colour)[4]) {
+    for (const auto &a : plan.VertexAttributes)
+        if (a.Location == 2U)
+            for (const auto &b : plan.VertexBindings) {
+                if (b.Binding != a.Binding || b.InputRate != Oot3dNativeGame::Oot3dPicaVertexInputRate::PerInstance) continue;
+                const auto bytes = b.ResolvedBytes();
+                if (a.Format != Oot3dPicaVertexFormat::Float || a.ComponentCount != 4U || static_cast<size_t>(a.ByteOffset) + 16U > bytes.size()) return false;
+                std::memcpy(colour, bytes.data() + a.ByteOffset, 16U);
+                return true;
+            }
+    return false;
+}
+
+void AddSolidModels(Oot3dPicaVulkanDrawPlan &plan, int scene, std::vector<Oot3dPicaVulkanDrawPlan> &extra) {
+    static std::unordered_map<uint64_t, SolidDraw> &draws = *new std::unordered_map<uint64_t, SolidDraw>;
+    static std::unordered_map<uint64_t, std::shared_ptr<SolidJob>> &jobs = *new std::unordered_map<uint64_t, std::shared_ptr<SolidJob>>;   // by what they are made of
+    static int lastScene = -1;
+    if (scene != lastScene || draws.size() > 512U) {
+        // (another area: the game may load its rooms where these were)
+        lastScene = scene;
+        gPlantsLooking.clear();
+        gPlantsOffered.clear();
+        draws.clear();
+    }
+    if (!Models3dOn() || scene == 107 || plan.VrNothingDrawn || !RoomDraw(plan)) return;
+    const auto &texture = plan.Textures.front();
+    const Oot3dVrSolid::Known *known = texture.NativeBaseLevelContentHashAvailable ? Oot3dVrSolid::Find(texture.NativeBaseLevelContentHash) : nullptr;
+    if (known == nullptr || !known->Any()) {
+        ReadRoomForPlants(plan, scene);
+        return;
+    }
+    if (known->Caps) {
+        plan.VrNothingDrawn = true;
+        return;
+    }
+    const bool onWall = known->Grows != nullptr && !known->Grows->Strands.empty();   // a plant painted on a wall, which holds others
+    if (onWall) ReadRoomForPlants(plan, scene);
+    Oot3dNativeGame::Oot3dPicaVulkanVertexBinding *bindings[4];
+    const auto &floats = plan.VertexShader.Uniforms.Floats;
+    if (!TownLayout(plan, bindings, plan) || floats.size() <= kUniformTexcoordScale) return;
+    // (many have one way of facing for all of it, some one colour)
+    float shared[4] = {1.0F, 1.0F, 1.0F, 1.0F};
+    if (bindings[2] == nullptr && !SharedColour(plan, shared)) return;
+    const float scale = floats[kUniformTexcoordScale][0];
+    const auto &rowS = floats[kUniformTexcoordRowS], &rowT = floats[kUniformTexcoordRowT];
+    const float determinant = rowS[0] * rowT[1] - rowS[1] * rowT[0];
+    if (!(scale > 0.0F) || std::fabs(determinant) < 1.0e-6F) return;
+
+    SolidDraw &draw = draws[SolidDrawKey(plan, scene, bindings)];
+    if (draw.Known == nullptr) {
+        draw.Known = known;
+        draw.TwoSided = plan.State.CullMode == Oot3dNativeGame::Oot3dPicaCullMode::KeepAll;
+        const auto indices = plan.ResolvedIndexBytes();
+        const size_t count = bindings[0]->ResolvedBytes().size() / 12U;
+        for (size_t i = 0; i + 6U <= indices.size() && i / 2U + 3U <= plan.VertexCount; i += 6U) {
+            uint16_t t[3];
+            std::memcpy(t, indices.data() + i, sizeof(t));
+            if (t[0] == t[1] || t[1] == t[2] || t[0] == t[2]) continue;   // (folded away)
+            Oot3dVrSolid::Triangle triangle{};
+            bool valid = true;
+            for (size_t c = 0; c < 3U && valid; ++c) {
+                const int64_t at = static_cast<int64_t>(t[c]) + plan.BaseVertex;
+                valid = at >= 0 && static_cast<size_t>(at) < count;
+                if (!valid) break;
+                const TownVertex v = ReadTownVertex(bindings, static_cast<size_t>(at));
+                std::copy(v.Position, v.Position + 3, triangle[c].Position);
+                std::copy(v.Normal, v.Normal + 3, triangle[c].Normal);
+                if (bindings[2] != nullptr) std::copy(v.Colour, v.Colour + 4, triangle[c].Colour);
+                else std::fill(triangle[c].Colour, triangle[c].Colour + 4, uint8_t{255U});
+                const float a = static_cast<float>(v.Uv[0]) * scale, b = static_cast<float>(v.Uv[1]) * scale;
+                triangle[c].St[0] = a * rowS[0] + b * rowS[1] + rowS[3];
+                triangle[c].St[1] = a * rowT[0] + b * rowT[1] + rowT[3];
+            }
+            if (!valid) continue;
+            if (!onWall || Oot3dVrSolid::Shows(known->Grows->Where, triangle))
+                for (const auto &corner : triangle) draw.Bounds.Add(corner.Position);
+            draw.Flat.push_back(triangle), draw.Numbers.push_back(static_cast<uint32_t>(i / 6U));
+        }
+        if (known->Grows != nullptr && !draw.Flat.empty()) gPlantsLooking.push_back(&draw), gPlantsOffered.clear();
+    }
+    const bool grows = known->Grows != nullptr;
+    if (draw.Next != nullptr && draw.Next->Done.load(std::memory_order_acquire)) {
+        draw.Job = std::move(draw.Next), draw.Next = nullptr;
+        draw.Uvs.clear(), draw.Colours.clear(), draw.Near.clear(), draw.Sets.clear();
+        draw.Reported = false;
+    }
+    if (grows) {
+        if (const uint64_t pack = PackNow(); draw.PackFor != pack) {
+            draw.PackFor = pack, draw.NextTexture = PlantTextureOf(texture, *known->Grows, pack);
+            if (Oot3dVrSolid::FollowsPack(*known->Grows)) draw.Again = draw.Submitted;
+        }
+        if (draw.NextTexture != nullptr && draw.NextTexture->Done.load(std::memory_order_acquire)) draw.Texture = std::move(draw.NextTexture), draw.NextTexture = nullptr;
+    }
+    bool make = !draw.Submitted && !draw.Flat.empty();
+    const bool cut = !grows, shaped = cut || Oot3dVrSolid::FollowsPack(*known->Grows);   // the texture pack's picture has a say in its shape
+    if (cut && !draw.Flat.empty() && draw.Next == nullptr)
+        if (const uint64_t pack = PackNow(); draw.PackFor != pack) draw.PackFor = pack, make = true;
+    if (grows && !draw.Flat.empty() && draw.Next == nullptr && draw.Made < kPlantMost) {
+        make = (!draw.Submitted || draw.Room.size() != draw.RoomMade) && ++draw.Quiet >= kPlantLook;
+        if (make && draw.Room.empty() && ++draw.Seen < kPlantWait) make = false;
+        make = make || draw.Again;
+        draw.Again = false;
+    }
+    if (make) {
+        draw.Submitted = true;
+        uint64_t content = HashBytes({reinterpret_cast<const uint8_t *>(draw.Flat.data()), draw.Flat.size() * sizeof(draw.Flat.front())},
+                                     texture.NativeBaseLevelContentHash);
+        content = HashBytes({reinterpret_cast<const uint8_t *>(draw.Numbers.data()), draw.Numbers.size() * sizeof(uint32_t)}, content);
+        uint64_t about = 0U;   // (the room's triangles come in any order)
+        for (const auto &surface : draw.Room) about += HashBytes({reinterpret_cast<const uint8_t *>(&surface), sizeof(surface)});
+        const uint64_t name = TownGeometryId(content, cut ? draw.PackFor : about, shaped && grows ? draw.PackFor : 0U);
+        auto &job = jobs[name];
+        auto picture = DecodedPicture(texture.State, texture.ResolvedNativeBytes());
+        if (job == nullptr) {
+            job = std::make_shared<SolidJob>();
+            job->Name = name;
+            Oot3dVrSolid::BuildLater([job, known, flat = draw.Flat, numbers = draw.Numbers, picture = std::move(picture), room = draw.Room,
+                                      twoSided = draw.TwoSided, shaped, state = texture.State, hash = texture.NativeBaseLevelContentHash,
+                                      bytes = shaped ? std::vector<uint8_t>(texture.ResolvedNativeBytes().begin(), texture.ResolvedNativeBytes().end()) : std::vector<uint8_t>{}] {
+                MakeSolid(*job, *known, flat, numbers, picture, shaped ? PackOutlineOf(state, bytes, hash, picture) : Oot3dVrSolid::Picture{}, room, twoSided);
+            });
+        }
+        (draw.Job == nullptr ? draw.Job : draw.Next) = job;
+        draw.RoomMade = draw.Room.size();
+        if ((!grows && !cut) || (grows && ++draw.Made >= kPlantMost)) {
+            std::erase(gPlantsLooking, &draw);
+            draw.Flat = {}, draw.Numbers = {}, draw.Room = {}, draw.Read = {};
+        }
+    }
+    if (draw.Job == nullptr || !draw.Job->Done.load(std::memory_order_acquire)) return;
+    const Oot3dVrSolid::Model &model = draw.Job->Made;
+    if (!draw.Reported) {
+        draw.Reported = true;
+        std::fprintf(stderr, "TRIAEVUM_VR 3D models: scene %d, texture 0x%016llX - %zu triangles in %zu draws, made in %.0f ms\n", scene,
+                     static_cast<unsigned long long>(texture.NativeBaseLevelContentHash), model.Triangles, model.Batches.size(), model.Milliseconds);
+    }
+    if (model.Empty() || (grows && (draw.Texture == nullptr || !draw.Texture->Good))) return;
+
+    // Its picture coordinates as this draw's vertex program reads them
+    uint64_t uvKey = 0xCBF29CE484222325ULL;
+    for (const float value : {scale, rowS[0], rowS[1], rowS[3], rowT[0], rowT[1], rowT[3]}) {
+        uint32_t bits = 0U;
+        std::memcpy(&bits, &value, 4U);
+        uvKey = (uvKey ^ bits) * 0x100000001B3ULL;
+    }
+    if (draw.Uvs.empty() || draw.UvKey != uvKey) {
+        const auto raw = [&](const std::array<float, 2> &st) {
+            const float s = st[0] - rowS[3], t = st[1] - rowT[3];
+            return std::array<float, 2>{(s * rowT[1] - t * rowS[1]) / determinant, (rowS[0] * t - rowT[0] * s) / determinant};
+        };
+        float most = 0.0F;
+        for (const auto &batch : model.Batches)
+            for (const auto &st : batch.St)
+                for (const float value : raw(st)) most = std::max(most, std::fabs(value));
+        draw.UvKey = uvKey;
+        draw.UvScale = most <= scale * 32767.0F ? scale : TexcoordRescalable(plan) ? most * 1.01F / 32767.0F : 0.0F;
+        draw.Uvs.clear();
+        for (const auto &batch : model.Batches) {
+            auto uvs = std::make_shared<std::vector<uint8_t>>(batch.St.size() * 4U);
+            for (size_t v = 0; v < batch.St.size() && draw.UvScale > 0.0F; ++v) {
+                const auto at = raw(batch.St[v]);
+                const int16_t value[2] = {ClampUv(std::round(at[0] / draw.UvScale)), ClampUv(std::round(at[1] / draw.UvScale))};
+                std::memcpy(uvs->data() + v * 4U, value, 4U);
+            }
+            draw.Uvs.push_back(std::move(uvs));
+        }
+    }
+    if (!(draw.UvScale > 0.0F)) return;
+    if (bindings[2] == nullptr) {
+        const uint64_t key = HashBytes({reinterpret_cast<const uint8_t *>(shared), sizeof(shared)});
+        if (draw.Colours.empty() || draw.ColourKey != key) {
+            draw.ColourKey = key, draw.Colours.clear();
+            for (const auto &batch : model.Batches) {
+                auto colours = std::make_shared<std::vector<uint8_t>>(batch.Colours->size() * 4U);
+                for (size_t i = 0; i < batch.Colours->size(); ++i) {
+                    const float value = shared[i % 4U] * static_cast<float>((*batch.Colours)[i]) / 255.0F;
+                    std::memcpy(colours->data() + i * 4U, &value, 4U);
+                }
+                draw.Colours.push_back(std::move(colours));
+            }
+        }
+    }
+
+    // Named by what it is, not by when it was made: the renderer still has it when Link comes back to the area
+    uint32_t uvScale = 0U;
+    std::memcpy(&uvScale, &draw.UvScale, 4U);
+    const uint64_t drawn = TownGeometryId(TownGeometryId(draw.Job->Name, draw.UvKey, uvScale), bindings[2] == nullptr ? draw.ColourKey : 0U);
+
+    // What is near by: a cell's fine parts from there on, its flat ones beyond
+    float eye[3] = {0.0F, 0.0F, 0.0F};
+    const bool known3 = Oot3dNativeGame::Oot3dPicaVulkanDrawCameraPosition(plan, eye);
+    const double reach = known->Grows != nullptr ? kPlantNear : kSolidNear;
+    draw.Near.resize(model.Cells.size(), false);
+    uint64_t set = 0U;
+    for (size_t c = 0; c < model.Cells.size(); ++c) {
+        const auto &cell = model.Cells[c];
+        if (cell.Bounds.Low[0] > cell.Bounds.High[0]) continue;
+        draw.Near[c] = !known3 || cell.Bounds.Away(eye) < (draw.Near[c] ? reach * kSolidLeave : reach);
+        if (draw.Near[c]) set |= uint64_t{1} << c;
+    }
+    size_t shown = 0U;
+    for (const auto &batch : model.Batches) shown += batch.Shown == Oot3dVrSolid::Batch::Kind::Always || draw.Near[batch.Cell] ? 1U : 0U;
+    uint64_t next = plan.SubmissionId + 1U;
+    for (const auto &other : extra)
+        if (other.SubmissionId >= next && other.SubmissionId < plan.SubmissionId + Oot3dNativeGame::kOot3dPicaSubmissionIdStep) next = other.SubmissionId + 1U;
+    if (next + shown > plan.SubmissionId + Oot3dNativeGame::kOot3dPicaSubmissionIdStep) return;   // (no numbers left for them: the flat one)
+
+    // As the game gave it, before its own triangles are folded away
+    Oot3dPicaVulkanDrawPlan shell = plan;
+    shell.IndexBytes.clear();
+    const uint64_t source = plan.IndexContentVersionAvailable ? plan.IndexContentVersion : 0U;
+    if (draw.SetsFor != source || draw.Sets.size() > 64U) draw.Sets.clear(), draw.SetsFor = source;
+    auto &folded = draw.Sets[set];
+    if (folded.Indices == nullptr) {
+        const auto indices = plan.ResolvedIndexBytes();
+        auto bytes = std::make_shared<std::vector<uint8_t>>(indices.begin(), indices.end());
+        const auto fold = [&](uint32_t number) {
+            const size_t at = static_cast<size_t>(number) * 6U;
+            if (at + 6U > bytes->size()) return;
+            std::memcpy(bytes->data() + at + 2U, bytes->data() + at, 2U);
+            std::memcpy(bytes->data() + at + 4U, bytes->data() + at, 2U);
+        };
+        for (const uint32_t number : model.Replaced) fold(number);
+        for (size_t c = 0; c < model.Cells.size(); ++c)
+            if (draw.Near[c])
+                for (const uint32_t number : model.Cells[c].Far) fold(number);
+        folded.Nothing = true;
+        for (size_t i = 0; i + 6U <= bytes->size() && i / 2U + 3U <= plan.VertexCount && folded.Nothing; i += 6U) {
+            uint16_t t[3];
+            std::memcpy(t, bytes->data() + i, sizeof(t));
+            folded.Nothing = t[0] == t[1] || t[1] == t[2] || t[0] == t[2];
+        }
+        folded.Identity = HashBytes(*bytes);
+        folded.Indices = std::move(bytes);
+    }
+    plan.IndexBytes.clear();
+    plan.SharedIndexBytes = folded.Indices;
+    if (plan.IndexContentVersionAvailable) plan.IndexContentVersion = TownGeometryId(folded.Identity, 11U);
+    if (plan.GeometryIdentityAvailable) plan.GeometryIdentity = TownGeometryId(plan.GeometryIdentity, folded.Identity, 11U);
+    plan.VrNothingDrawn = folded.Nothing;
+
+    for (size_t b = 0; b < model.Batches.size(); ++b) {
+        const auto &batch = model.Batches[b];
+        const bool backing = batch.Shown == Oot3dVrSolid::Batch::Kind::Backing;
+        if (batch.Shown != Oot3dVrSolid::Batch::Kind::Always && !draw.Near[batch.Cell]) continue;
+        Oot3dPicaVulkanDrawPlan copy = shell;
+        Oot3dNativeGame::Oot3dPicaVulkanVertexBinding *own[4];
+        if (!TownLayout(copy, own, copy)) return;
+        const Oot3dVrSolid::SharedBytes streams[4] = {batch.Positions, batch.Normals, batch.Colours, draw.Uvs[b]};
+        for (size_t k = 0; k < 4U; ++k) {
+            if (own[k] == nullptr) continue;
+            own[k]->Bytes.clear();
+            own[k]->SharedBytes = streams[k];
+            own[k]->ContentVersion = 0U;
+            own[k]->ContentVersionAvailable = false;
+        }
+        if (own[2] == nullptr) {   // the shared colour, each vertex with its own shade of it
+            uint8_t number = 0U;
+            for (const auto &binding : copy.VertexBindings) number = std::max(number, static_cast<uint8_t>(binding.Binding + 1U));
+            Oot3dNativeGame::Oot3dPicaVulkanVertexBinding colours;
+            colours.Binding = number, colours.ByteStride = 16U;
+            colours.SharedBytes = draw.Colours[b];
+            copy.VertexBindings.push_back(std::move(colours));
+            for (auto &attribute : copy.VertexAttributes)
+                if (attribute.Location == 2U) attribute.Binding = number, attribute.ByteOffset = 0U;
+        }
+        copy.VertexShader.Uniforms.Floats[kUniformTexcoordScale][0] = draw.UvScale;
+        copy.SharedIndexBytes = batch.Indices;
+        copy.IndicesAre16Bit = true;
+        copy.BaseVertex = 0;
+        copy.VertexCount = batch.IndexCount;
+        const uint64_t identity = TownGeometryId(drawn, b, 12U);
+        copy.IndexContentVersion = identity;
+        copy.GeometryIdentity = identity;
+        copy.GeometryContentVersion = 1U;
+        copy.IndexContentVersionAvailable = copy.GeometryIdentityAvailable = TownGeometryIds();
+        copy.SubmissionId = next++;
+        copy.Composition.TemporalIdentity = {};
+        copy.Composition.GrowsNoGrass = true;
+        copy.VrNothingDrawn = false;
+        copy.VrMarket.reset();
+        copy.VrBoundsAvailable = true;
+        std::copy(batch.Bounds.Low, batch.Bounds.Low + 3, copy.VrBoundsMin);
+        std::copy(batch.Bounds.High, batch.Bounds.High + 3, copy.VrBoundsMax);
+        if (!backing) {
+            copy.VrSolid = true;
+            if (known->Grows == nullptr) copy.State.CullMode = SolidCull(copy.State.CullMode);   // (a leaf is one sheet, seen from both sides)
+            if (draw.Texture != nullptr) {
+                auto &binding = copy.Textures.front();
+                const OwnTexture &made = draw.Texture->Made;
+                binding.State.Format = 0U;   // RGBA8
+                binding.State.Width = made.Width, binding.State.Height = made.Height;
+                binding.State.PhysicalAddress = made.Address;
+                binding.State.MinMipLevel = 0U, binding.State.MaxMipLevel = static_cast<uint8_t>(made.Levels - 1U);
+                binding.NativeBytes.clear();
+                binding.SharedNativeBytes = made.Native;
+                binding.NativeContentHash = binding.NativeBaseLevelContentHash = made.Hash;
+                binding.NativeContentHashAvailable = binding.NativeBaseLevelContentHashAvailable = true;
+                binding.CopyReferences.clear();
+            }
+        }
+        extra.push_back(std::move(copy));
+    }
+}
+#endif
+
 } // namespace
 
 void UpdateVrTownMusic(oot3d::recomp::a32::MemoryBus &memory) {
@@ -6618,8 +7701,30 @@ bool VrTownTestHidden(const Oot3dPicaVulkanDrawPlan &plan) {
            hidden.contains(plan.Composition.NativeActorIdentity >> 32U);
 }
 
+#ifndef __ANDROID__
+// The ruined Entrance's two garden fences are its edit's own, modelled in Blender. The game's - a panel each, seen from
+// one side only - would come back as a model of its own through them where its draw is left to the game (gTownUnhosted).
+void HideRuinedGardenFences(Oot3dPicaVulkanDrawPlan &plan, int scene) {
+    if (scene != 29 || plan.VertexCount != 24U || plan.Textures.empty() ||
+        plan.Textures.front().NativeContentHash != 0x8F5E1CC80E4BDE5CULL || !RoomDraw(plan) || !VrTownRebuild())
+        return;
+    for (const auto &link : TownLinks())
+        if (link.Host == scene && link.Override) plan.VrNothingDrawn = true;
+}
+#endif
+
 void VrTownMeshes(Oot3dPicaVulkanDrawPlan &plan, oot3d::recomp::a32::MemoryBus &memory,
                   std::vector<Oot3dPicaVulkanDrawPlan> &extra) {
+#ifndef __ANDROID__
+    // The fences' and ladders' texture packs' pictures: a model shows what lies under their clear texels
+    static const bool filled = [] {
+        std::unordered_set<uint64_t> textures;
+        for (const auto &recipe : Oot3dVrSolid::Recipes()) textures.insert(recipe.Texture);
+        ::Oot3d::Renderer::AzaharTexturePackRuntime::Instance().FillClearTexelsOf(std::move(textures));
+        return true;
+    }();
+    (void)filled;
+#endif
     static const char *const traceFolder = std::getenv("TRIAEVUM_VR_MESH_TRACE");
     // TRIAEVUM_VR_TOWN_WALLS=0: none added (comparisons)
     const bool walls = VrTownRebuild();
@@ -6635,6 +7740,7 @@ void VrTownMeshes(Oot3dPicaVulkanDrawPlan &plan, oot3d::recomp::a32::MemoryBus &
     static const bool dump = std::getenv("TRIAEVUM_VR_TOWN_DUMP") != nullptr;
     if (walls && Fast::Vr::CurrentSettings().View == Fast::Vr::ViewMode::FirstPerson) {
         if (!dump) {
+            JoinMoat(plan, scene);
             const uint64_t used = AddTownBackdrops(plan, scene, extra);
             AddTownNeighbours(plan, scene, used, extra);
         }
@@ -6650,6 +7756,12 @@ void VrTownMeshes(Oot3dPicaVulkanDrawPlan &plan, oot3d::recomp::a32::MemoryBus &
         else if (gTownOwnBoxes.contains(scene)) AddTownPieces(plan, scene, true);
         if (plan.VertexCount != before || plan.SharedIndexBytes.get() != beforeIndices) plan.VrNothingDrawn = false;
         if (!dump) TintFountainWater(plan, scene);
+#ifndef __ANDROID__
+        if (!dump) {
+            HideRuinedGardenFences(plan, scene);
+            AddSolidModels(plan, scene, extra);
+        }
+#endif
     }
     if (dump) DumpTownDraw(plan, scene);
 }

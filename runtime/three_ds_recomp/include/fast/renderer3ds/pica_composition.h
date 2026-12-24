@@ -136,6 +136,9 @@ struct PicaCompositionAttribution {
     // closed (no presentation FXAA), not by filtering the overlay anyway.
     bool ExcludeFromPresentationFxaa = false;
     bool PreserveNativeUiSampling = false;
+    // The title keeps this draw's ground bare even where its texture is one of the
+    // grass rules' sources.
+    bool GrowsNoGrass = false;
 
     bool operator==(const PicaCompositionAttribution&) const = default;
 };

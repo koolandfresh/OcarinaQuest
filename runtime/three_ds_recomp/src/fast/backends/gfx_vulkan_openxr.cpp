@@ -391,6 +391,10 @@ constexpr const char* kHdTexturesSettingsText =
     "# beside the game's program (the pack's own folder, or its whole archive unpacked), and the game is\n"
     "# drawn with the pack's textures. The folder is read as the game starts. 0: the game's own textures.\n"
     "hd_textures = 1\n";
+constexpr const char* kModels3dSettingsText =
+    "# Fences, ladders, railings, bars, wire and vines as 3D models, made from the game's own flat ones.\n"
+    "# 0: the game's flat ones.\n"
+    "models_3d = 1\n";
 #endif
 
 constexpr const char* kLightingSettingsText =
@@ -667,8 +671,10 @@ bool ApplySetting(Settings& config, const std::string& key, const std::string& v
 #if defined(__ANDROID__)
     // Never on the Quest: a texture pack's pictures are many times the memory it has for textures.
     else if (key == "hd_textures") config.HdTextures = false;
+    else if (key == "models_3d") config.Models3d = false;
 #else
     else if (key == "hd_textures") config.HdTextures = on;
+    else if (key == "models_3d") config.Models3d = on;
 #endif
     else if (key == "foveation") config.Foveation = static_cast<int>(integer(0, 3));
     else if (key == "vr_msaa") {
@@ -869,7 +875,7 @@ void ReadSettings() {
                 << kGrabCueText << kReverseReelText << kBloodText
                 << CanvasSettingsText() << kLowerScreenSettingsText << kRidingStaminaText << kWristMapSettingsText << kWristLiftSettingsText << kHandSteadinessSettingsText << kSoundSettingsText << kAreaNameSettingsText << kHudSettingsText << kLateHeadSettingsText << kSmoothnessSettingsText << FrameCapSettingsText() << kMenuSettingsText << kHeadSettingsText << kCinemaSettingsText << kTitleSettingsText << kDaySpeedSettingsText << kWorldScaleSettingsText << kClimbViewSettingsText << kHandsSettingsText << kHudShownSettingsText << kWheelSettingsText << kWheelHoldSettingsText << kCombatSettingsText << kClimbSettingsText << kRoomScaleSettingsText << kLockOnSettingsText << kHudLayerSettingsText << kLightingSettingsText << kFoveationSettingsText << kAdaptiveRateSettingsText << kQuestSettingsText;
 #if defined(_WIN32)
-            out << kHdTexturesSettingsText;
+            out << kHdTexturesSettingsText << kModels3dSettingsText;
 #endif
             Log("wrote the default settings to %s", path.c_str());
         }
@@ -924,11 +930,11 @@ void ReadSettings() {
                wristMapListed = listed("wrist_map"), wristLiftListed = listed("wrist_left_lift"), steadinessListed = listed("hand_smoothing"),
                soundListed = listed("sound_music"), areaNameListed = listed("area_name_size");
 #if defined(_WIN32)
-    const bool hdTexturesListed = listed("hd_textures");
+    const bool hdTexturesListed = listed("hd_textures"), models3dListed = listed("models_3d");
 #else
-    const bool hdTexturesListed = true;   // The PC's alone: no line in a standalone headset's file
+    const bool hdTexturesListed = true, models3dListed = true;   // The PC's alone: no line in a standalone headset's file
 #endif
-    if (!hdTexturesListed ||
+    if (!hdTexturesListed || !models3dListed ||
         !lowerScreenListed || !canvasListed || !hudListed || !lateListed || !smoothnessListed || !capListed || !menuListed || !headListed ||
         !cinemaListed || !handsListed || !hudShownListed || !combatListed || !vertexLightingListed ||
         !listed("market_culling") || !listed("motion_reuse") || !listed("riding_stamina") ||
@@ -984,6 +990,7 @@ void ReadSettings() {
         if (out && !areaNameListed) out << kAreaNameSettingsText;
 #if defined(_WIN32)
         if (out && !hdTexturesListed) out << kHdTexturesSettingsText;
+        if (out && !models3dListed) out << kModels3dSettingsText;
 #endif
     }
     if (const char* foveation = std::getenv("TRIAEVUM_VR_FOVEATION"))

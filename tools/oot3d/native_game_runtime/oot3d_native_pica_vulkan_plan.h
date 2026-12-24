@@ -149,6 +149,8 @@ struct Oot3dPicaVulkanDrawPlan {
     // VR: drawn in the Market joined with the Temple of Time's courtyard (oot3d_vr_court_wall.h): bit k for its wall k
     // checked whole in this scene - the eyes also leave the draw out when it lies wholly behind one of them from each eye
     uint8_t VrCourtWalls = 0U;
+    // VR: a solid piece the host added in place of the game's cut-out picture of it: its alpha test discards none of it
+    bool VrSolid = false;
 
     [[nodiscard]]
 

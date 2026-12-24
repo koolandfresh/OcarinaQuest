@@ -82,4 +82,37 @@ TEST(Oot3dPicaGeometryRegistry, ContentVersionUpdatesInPlaceAndCapacityEvictsByI
     EXPECT_EQ(registry.Stats().Entries, 1U);
 }
 
+TEST(Oot3dPicaGeometryRegistry, PastItsBudgetOnlyIdleGeometryIsLetGo) {
+    const std::array<float, 3> vertexValues{ 0.0F, 1.0F, 2.0F };
+    const auto vertexBytes =
+        std::span<const uint8_t>(reinterpret_cast<const uint8_t*>(vertexValues.data()), sizeof(vertexValues));
+    const std::array<uint8_t, 1> indices{ 0U };
+    const std::array<Fast::Extension::PicaNriSourceVertexStream, 1> streams{ {
+        { { 0U, 3U * sizeof(float), false }, vertexBytes },
+    } };
+    const std::array<Fast::Extension::PicaNriSourceVertexAttribute, 1> attributes{ {
+        { 0U, 0U, Fast::Extension::PicaNriVertexScalar::Float, 3U, 0U },
+    } };
+
+    Fast::Extension::PicaGeometryRegistry registry(16U, 1U);
+    auto request = BuildRequest(3U, 5U, indices, streams, attributes);
+    ASSERT_NE(registry.Resolve(request).Geometry, nullptr);
+    const size_t one = registry.Stats().PayloadBytes;
+    EXPECT_GT(one, 0U);
+
+    request.Identity = 4U;
+    ASSERT_NE(registry.Resolve(request).Geometry, nullptr);
+    EXPECT_TRUE(registry.TakeEvictedIdentities().empty());
+    EXPECT_EQ(registry.Stats().PayloadBytes, 2U * one);
+
+    request.FrameId += Fast::Extension::kPicaGeometryIdleFrames;
+    EXPECT_TRUE(registry.Resolve(request).CacheHit);
+    request.Identity = 5U;
+    ASSERT_NE(registry.Resolve(request).Geometry, nullptr);
+    const auto evicted = registry.TakeEvictedIdentities();
+    ASSERT_EQ(evicted.size(), 1U);
+    EXPECT_EQ(evicted[0], 3U);
+    EXPECT_EQ(registry.Stats().PayloadBytes, 2U * one);
+}
+
 } // namespace

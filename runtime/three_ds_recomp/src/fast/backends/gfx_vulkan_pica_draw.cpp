@@ -497,8 +497,16 @@ GfxRenderingAPIVulkan::NativePicaGeometryPlacement GfxRenderingAPIVulkan::PlaceN
                 mNriInterop.ForgetBuffer(buffer.Buffer);
             }
             DestroyBuffer(buffer);
-            buffer = CreateBuffer(payloadSize, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT,
-                                  VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT, true);
+            constexpr VkBufferUsageFlags kUsage = VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_INDEX_BUFFER_BIT;
+            constexpr VkMemoryPropertyFlags kWritten =
+                VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+#ifndef __ANDROID__
+            // Large geometry that stays as it is goes into the card's own memory where the host can write to it: read
+            // over the bus, for each eye of each picture, it costs far more than its triangles do.
+            constexpr VkDeviceSize kLarge = VkDeviceSize{256U} * 1024U;
+            if (payloadSize >= kLarge) buffer = CreateMappedDeviceBuffer(payloadSize, kUsage, kWritten);
+#endif
+            if (buffer.Buffer == VK_NULL_HANDLE) buffer = CreateBuffer(payloadSize, kUsage, kWritten, true);
             cached.ContentVersions[mCurrentFrame] = 0U;
             cached.StructuralSignatures[mCurrentFrame] = 0U;
         }
@@ -5634,6 +5642,7 @@ bool ResolveNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
     const bool configuredSource = texture != draw.Textures.end() &&
                                   Extension::GrassTwinRules::Instance().Configured(settings.Rules, observedTextureHash,
                                                                                texture->Width, texture->Height, 0U);
+    if (configuredSource && draw.Composition.GrowsNoGrass) return reject("grows_no_grass");
     if (diagnostics && texture != draw.Textures.end()) {
         static uint32_t sourceDrawReports = 0U;
         if (sourceDrawReports++ < 128U) {
@@ -6099,6 +6108,7 @@ bool PublishNativePicaGrassSurface(const GfxNativePicaDrawView& draw, uint64_t f
                                    Extension::GrassGeometryRegistry& geometryRegistry, Extension::GrassDrawMemo& memo,
                                    uint64_t sequenceId, uint64_t drawOrder, bool masksOnly) {
     using namespace Extension;
+    if (draw.PassedOverByGrass) return false;
     GrassStageTimer total(masksOnly ? GrassStage::Overlay : GrassStage::Source);
     static const bool bypass = [] {
         const auto* p = std::getenv("TRIAEVUM_GRASS_DRAW_MEMO");

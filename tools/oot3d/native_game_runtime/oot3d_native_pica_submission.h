@@ -128,8 +128,12 @@ struct Oot3dPicaResourceSnapshot {
 };
 
 // The game's draws are numbered in steps of this: the ids between two of them are free for draws
-// the host adds after the first (VR's town backdrops, oot3d_vr_town.cpp: up to 7 after one draw)
+// the host adds after the first (VR's town backdrops and the 3D models, oot3d_vr_town.cpp)
+#if defined(__ANDROID__)
 inline constexpr uint64_t kOot3dPicaSubmissionIdStep = 8U;
+#else
+inline constexpr uint64_t kOot3dPicaSubmissionIdStep = 64U;
+#endif
 
 struct Oot3dPicaDrawSubmission {
     Oot3dPicaDrawSubmission() = default;

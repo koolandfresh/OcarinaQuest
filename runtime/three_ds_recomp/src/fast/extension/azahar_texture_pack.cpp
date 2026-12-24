@@ -399,7 +399,55 @@ void EnsureDumpPack(const std::filesystem::path& dumpDirectory, bool useNewHash)
 struct IndexedTexture {
     std::filesystem::path Path;
     bool FlipPngFiles = true;
+    bool FillClear = false;
 };
+
+// Texels at least this opaque keep their colour and give it to the clear ones round them
+constexpr uint8_t kPaintedAlpha = 192U;
+
+// The clear texels in the colour of the painted ones nearest them: each smaller level holds the mean of the painted
+// texels of the one above, and what a level lacks it takes from the next. Alpha is left as it is.
+void FillClearTexels(std::vector<uint8_t>& rgba8, uint32_t width, uint32_t height) {
+    struct Level {
+        uint32_t Width, Height;
+        std::vector<uint8_t> Texels;   // colour, and whether there is one
+    };
+    std::vector<Level> levels;
+    const auto smaller = [](const uint8_t* texels, uint32_t w, uint32_t h, uint8_t painted) {
+        Level level{(w + 1U) / 2U, (h + 1U) / 2U, {}};
+        level.Texels.resize(static_cast<size_t>(level.Width) * level.Height * 4U);
+        for (uint32_t y = 0; y < level.Height; ++y)
+            for (uint32_t x = 0; x < level.Width; ++x) {
+                uint32_t sum[3]{}, count = 0U;
+                for (uint32_t sy = y * 2U; sy < std::min(h, y * 2U + 2U); ++sy)
+                    for (uint32_t sx = x * 2U; sx < std::min(w, x * 2U + 2U); ++sx) {
+                        const uint8_t* texel = texels + (static_cast<size_t>(sy) * w + sx) * 4U;
+                        if (texel[3] < painted) continue;
+                        for (size_t c = 0; c < 3U; ++c) sum[c] += texel[c];
+                        ++count;
+                    }
+                uint8_t* out = &level.Texels[(static_cast<size_t>(y) * level.Width + x) * 4U];
+                for (size_t c = 0; c < 3U && count != 0U; ++c) out[c] = static_cast<uint8_t>((sum[c] + count / 2U) / count);
+                out[3] = count != 0U ? 255U : 0U;
+            }
+        return level;
+    };
+    levels.push_back(smaller(rgba8.data(), width, height, kPaintedAlpha));
+    while (levels.back().Width > 1U || levels.back().Height > 1U)
+        levels.push_back(smaller(levels.back().Texels.data(), levels.back().Width, levels.back().Height, 1U));
+    if (levels.back().Texels[3] == 0U) return;   // nothing painted
+    const auto take = [](uint8_t* texels, uint32_t w, uint32_t h, const Level& from, uint8_t painted) {
+        for (uint32_t y = 0; y < h; ++y)
+            for (uint32_t x = 0; x < w; ++x) {
+                uint8_t* texel = texels + (static_cast<size_t>(y) * w + x) * 4U;
+                if (texel[3] >= painted) continue;
+                std::memcpy(texel, &from.Texels[(static_cast<size_t>(y / 2U) * from.Width + x / 2U) * 4U], 3U);
+            }
+    };
+    for (size_t level = levels.size() - 1U; level > 0U; --level)
+        take(levels[level - 1U].Texels.data(), levels[level - 1U].Width, levels[level - 1U].Height, levels[level], 1U);
+    take(rgba8.data(), width, height, levels.front(), kPaintedAlpha);
+}
 
 
 std::unordered_map<uint64_t, IndexedTexture> IndexTexturePack(const std::filesystem::path& loadDirectory,
@@ -492,6 +540,7 @@ std::shared_ptr<const AzaharTextureReplacement> DecodeReplacement(
     if (!indexed.FlipPngFiles) {
         FlipRows(*pixels, static_cast<uint32_t>(width), static_cast<uint32_t>(height), 4U);
     }
+    if (indexed.FillClear) FillClearTexels(*pixels, static_cast<uint32_t>(width), static_cast<uint32_t>(height));
 
     auto replacement = std::make_shared<AzaharTextureReplacement>();
     replacement->Width = static_cast<uint32_t>(width);
@@ -755,6 +804,11 @@ class AzaharTexturePackRuntime::Impl {
         if (mConfigured) ApplyRequestedLocked();
     }
 
+    void FillClearTexelsOf(std::unordered_set<uint64_t> contentHashes) {
+        std::scoped_lock lock(mMutex);
+        mClearFilled = std::move(contentHashes);
+    }
+
     void SetHostDefaults(AzaharTextureHostDefaults defaults) {
         if (!defaults.LoadDirectory.empty()) defaults.LoadDirectory = defaults.LoadDirectory.lexically_normal();
         if (!defaults.DumpDirectory.empty()) defaults.DumpDirectory = defaults.DumpDirectory.lexically_normal();
@@ -900,6 +954,7 @@ class AzaharTexturePackRuntime::Impl {
         if (generation != mGeneration || !LoadsTexturesLocked()) return {};
         const auto indexed = mIndex.find(hash);
         if (indexed == mIndex.end()) return {AzaharTextureResolveState::Missing, hash, nullptr, true, mPack.UseNewHash};
+        if (request.ContentHash != 0U && mClearFilled.contains(request.ContentHash)) indexed->second.FillClear = true;
         const auto cached = mReplacementCache.find(hash);
         if (cached == mReplacementCache.end() || cached->second->Generation != mGeneration)
             QueueLoadLocked(hash, indexed->second);
@@ -1401,6 +1456,7 @@ class AzaharTexturePackRuntime::Impl {
     PackState mPack;
     bool mDumpUsesNewHash = true;
     std::unordered_map<uint64_t, IndexedTexture> mIndex;
+    std::unordered_set<uint64_t> mClearFilled;
     std::unordered_map<uint64_t, IndexedAzaharPbrMaterial> mMaterialIndex;
     std::unordered_map<uint64_t, std::shared_ptr<const AzaharTextureReplacement>> mReplacementCache;
     // When each of mReplacementCache's pictures was last asked for, and what
@@ -1423,6 +1479,10 @@ AzaharTexturePackRuntime::AzaharTexturePackRuntime() : mImpl(std::make_unique<Im
 }
 
 AzaharTexturePackRuntime::~AzaharTexturePackRuntime() = default;
+
+void AzaharTexturePackRuntime::FillClearTexelsOf(std::unordered_set<uint64_t> contentHashes) {
+    mImpl->FillClearTexelsOf(std::move(contentHashes));
+}
 
 AzaharTexturePackRuntime& AzaharTexturePackRuntime::Instance() {
     static AzaharTexturePackRuntime runtime;

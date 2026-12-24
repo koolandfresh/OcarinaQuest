@@ -262,7 +262,7 @@ void PutInEffect(int file) {
         for (const auto &[key, value] : lines) {
 #if defined(_WIN32)
             // These settings belong to the PC, including when loading old Quest files.
-            if (key == "vr_grass" || key == "vr_reflections" || key == "hd_textures") continue;
+            if (key == "vr_grass" || key == "vr_reflections" || key == "hd_textures" || key == "models_3d") continue;
 #endif
             if (key == kAudioVolumeKey || key == kAudioMuteKey || !Fast::Vr::IsSettingKey(key)) continue;
             const auto now = config.find(key);

@@ -112,6 +112,9 @@ struct PicaDrawView {
     // Explicit producer proof of a stationary world surface. Unknown/moving
     // draws must not inherit camera-only history after a correspondence miss.
     bool TemporalCameraOnly = false;
+    // Scenery the host added that stands on the ground and is no part of it: the grass neither grows on it nor is
+    // held back by it, so its geometry is never read for either.
+    bool PassedOverByGrass = false;
 };
 
 // Projects the full transient draw facade into the compact ordered metadata

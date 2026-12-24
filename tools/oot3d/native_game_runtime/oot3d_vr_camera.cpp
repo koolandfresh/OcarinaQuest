@@ -4197,8 +4197,14 @@ float VrTownFarPlane(oot3d::recomp::a32::MemoryBus &memory, float gameFar) {
         const char *value = std::getenv("TRIAEVUM_VR_TOWN_FAR");
         return value != nullptr ? std::strtof(value, nullptr) : 8000.0F;
     }();
-    if (!(wanted > 0.0F) || !VrTownRebuild() || !Fast::Vr::Running() || !gFirstPerson.load() || !std::isfinite(gameFar) || gameFar >= wanted) return gameFar;
+    if (!(wanted > 0.0F) || !VrTownRebuild() || !Fast::Vr::Running() || !gFirstPerson.load() || !std::isfinite(gameFar)) return gameFar;
     const int scene = VrCurrentScene(memory);
+#if !defined(__ANDROID__)
+    // From the drawbridge all of Hyrule Field is drawn (oot3d_vr_town.cpp): out to its far hills
+    constexpr float kFieldFar = 28000.0F;
+    if ((scene == 27 || scene == 29) && gameFar < kFieldFar) return kFieldFar;
+#endif
+    if (gameFar >= wanted) return gameFar;
     static int traced = -1;
     if (scene != traced) {
         traced = scene;

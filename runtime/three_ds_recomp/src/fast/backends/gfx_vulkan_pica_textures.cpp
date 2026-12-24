@@ -761,6 +761,7 @@ GfxRenderingAPIVulkan::ResolveNativePicaTexture(
                             .NativeRgba8 =
                                 std::span<const uint8_t>(pixels)
                                     .first(baseDecodedBytes),
+                            .ContentHash = baseLevelContentHash.value_or(0U),
                         });
             if (baseLevelContentHash && replacementResult.NativeHashAvailable)
                 Extension::TextureCatalogRuntime::Instance().AssociateMaterial(

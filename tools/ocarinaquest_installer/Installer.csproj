@@ -8,7 +8,7 @@
     <AssemblyName>OcarinaQuest Installer</AssemblyName>
     <ApplicationIcon>art/installer.ico</ApplicationIcon>
     <RootNamespace>OcarinaQuest</RootNamespace>
-    <Version>1.1.0</Version>
+    <Version>1.2.0</Version>
     <DebugType>embedded</DebugType>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>true</SelfContained>
@@ -37,10 +37,10 @@
     <Resource Include="../oot3d/ui_menu/font/FiraSansCondensed-*.ttf" Link="Fonts/%(Filename)%(Extension)" />
     <Resource Include="../../ports/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png" Link="art/ocarina.png" />
     <Content Include="verify/target/release/oq-verify.exe" Link="oq-verify.exe" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
-    <Content Include="../../LICENSES/**/*" Link="Notices/LICENSES/%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
-    <Content Include="../../LICENSE" Link="Notices/LICENSE.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
-    <Content Include="../../NOTICE;../../THIRD_PARTY_NOTICES.md;../../LICENSE_SCOPE.md" Link="Notices/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
-    <Content Include="../../SOURCE_OFFER.md" Link="Notices/SOURCE_OFFER.md" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="../../LICENSES/**/*" Link="LICENSES/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="../../LICENSE" Link="LICENSES/LICENSE.txt" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="../../NOTICE;../../THIRD_PARTY_NOTICES.md;../../LICENSE_SCOPE.md" Link="LICENSES/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
+    <Content Include="../../SOURCE_OFFER.md" Link="LICENSES/SOURCE_OFFER.md" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
   </ItemGroup>
   <Target Name="CheckCartridgeInputs" BeforeTargets="PrepareForBuild"
           Condition="'$(PcSupport)$(PrivatePcInputs)$(PcCompiler)' != ''">
@@ -57,8 +57,8 @@
       </PackNotice>
     </ItemGroup>
     <Error Condition="'@(PackNotice)' == ''" Text="Missing .NET runtime notices." />
-    <Copy SourceFiles="@(PackNotice)" DestinationFolder="$(PublishDir)/Notices/%(PackNotice.Pack)" />
-    <Exec WorkingDirectory="$(MSBuildProjectDirectory)" Command="python package_notices.py &quot;$(PublishDir)/Notices/oq-verify.txt&quot; &quot;$(PcCompiler)&quot;" />
+    <Copy SourceFiles="@(PackNotice)" DestinationFiles="@(PackNotice->'$(PublishDir)/LICENSES/%(Pack)-%(Filename).txt')" />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)" Command="python package_notices.py &quot;$(PublishDir)/LICENSES/oq-verify.txt&quot; &quot;$(PcCompiler)&quot;" />
     <Exec Condition="'$(PcCompiler)' != ''" WorkingDirectory="$(MSBuildProjectDirectory)" Command="python check_pc_size.py &quot;$(PublishDir)/.&quot;" />
   </Target>
 </Project>

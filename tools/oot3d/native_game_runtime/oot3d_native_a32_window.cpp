@@ -2,6 +2,7 @@
 #include "oot3d_native_a32_window.h"
 #include "oot3d_native_a32_window_session.h"
 #include "oot3d_native_a32_window_summary.h"
+#include "oot3d_vr_town.h"
 #include "fast/vr/vr_head.h"
 
 namespace Oot3dA32Window {
@@ -305,5 +306,8 @@ void NativeA32WindowSession::Finish() {
 
 void RunOot3dNativeA32Window(const Oot3dNativeGameLaunch &launch) {
   Oot3dA32Window::NativeA32WindowSession session(launch);
+  struct ModelsThread {
+    ~ModelsThread() { Oot3dA32Window::StopVrTownModels(); }
+  } models;
   session.Run();
 }
