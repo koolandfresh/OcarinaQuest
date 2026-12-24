@@ -1,4 +1,8 @@
 <p align="center">
+  <img src="screenshots/banner.webp" width="100%" alt="OcarinaQuest banner">
+</p>
+
+<p align="center">
   <img src="ports/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="112" height="112" alt="OcarinaQuest blue ocarina">
 </p>
 
@@ -15,6 +19,13 @@
   <a href="#windows-pcvr">PCVR setup</a> &nbsp; · &nbsp;
   <a href="#controls">Controls</a> &nbsp; · &nbsp;
   <a href="#randomizer">Randomizer</a>
+</p>
+
+<p align="center">
+  <img src="screenshots/menu-map.webp" width="49%" alt="The VR menu's dungeon map in the Fire Temple">
+  <img src="screenshots/menu-settings.webp" width="49%" alt="The VR menu's graphics settings in Hyrule Field">
+  <img src="screenshots/randomizer-menu.webp" width="49%" alt="The randomizer's shuffle settings">
+  <img src="screenshots/gear-wheel.webp" width="49%" alt="The gear wheel around Link's hand in the Temple of Time">
 </p>
 
 OcarinaQuest is an unofficial VR adaptation of *Ocarina of Time 3D*. 
