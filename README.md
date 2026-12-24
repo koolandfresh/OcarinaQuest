@@ -2,10 +2,6 @@
   <img src="screenshots/banner.webp" width="100%" alt="OcarinaQuest banner">
 </p>
 
-<p align="center">
-  <img src="ports/android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png" width="112" height="112" alt="OcarinaQuest blue ocarina">
-</p>
-
 <h1 align="center">OcarinaQuest</h1>
 
 <p align="center">
