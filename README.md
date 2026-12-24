@@ -31,7 +31,9 @@ I heavily recommended using a usb c power bank while playing.
 
 - **120hz full speed** on the Quest 3 and PCVR
 
-- **Fully explorable market/town** The town/market in both eras is now in full first person view, with adjustments made to finish incomplete buildings. The temple of time courtyard/market is now seamless. I've had to move some NPCs to the back alley and drawbridge area to reduce the hit on framerate. The Castle Courtyard stealth area is now also in first person.
+- **Fully explorable market/town** The town/market in both eras is now in full first person view, with adjustments made to finish incomplete buildings. The temple of time courtyard/market is now seamless. I've had to move some NPCs to the back alley and drawbridge area to reduce the hit on framerate. On PCVR, the back alley pair are back in their original spots in the Market. The Castle Courtyard stealth area is now also in first person.
+
+- **3D fences, ladders and vines on PCVR** - the original's flat scenery now has real depth when you walk up to it. You can switch it off in the menu.
 
 - **Adjusted combat for VR** (shield parry, blocking, auto-turn lock-on)
 
@@ -65,6 +67,30 @@ From version 1.1, the Windows PCVR version can use your own HD texture pack. Put
 |---|---|
 | ![Ganon's Tower with an HD texture pack](screenshots/hd-textures-ganons-tower.webp) | ![Hyrule Field with an HD texture pack and grass](screenshots/hd-textures-hyrule-field.webp) |
 | ![The Hookshot in a dungeon with an HD texture pack](screenshots/hd-textures-hookshot.webp) | ![Stalfos in a dungeon with an HD texture pack](screenshots/hd-textures-stalfos.webp) |
+
+## 3D scenery on PCVR
+
+The original game draws its fences, ladders, railings, bars and vines as flat pictures, which stand out in VR. From version 1.2, the Windows PCVR version shows them as 3D models, built from your own copy of the game. They also work with HD texture packs. Turn them on or off under **Settings > Graphics > 3D models**.
+
+These comparison screenshots were taken on PCVR without a texture pack.
+
+| 3D models off | 3D models on |
+|---|---|
+| ![Castle Courtyard ivy, flat](screenshots/3d-models-ivy-off.webp) | ![Castle Courtyard ivy, in 3D](screenshots/3d-models-ivy-on.webp) |
+| ![Castle Courtyard railing, flat](screenshots/3d-models-railing-off.webp) | ![Castle Courtyard railing, in 3D](screenshots/3d-models-railing-on.webp) |
+
+The Forest Temple with an HD texture pack:
+
+![Vines in the Forest Temple in 3D, with an HD texture pack](screenshots/3d-models-forest-temple.webp)
+
+## The town on PCVR
+
+Version 1.2 also improves the first-person town on PCVR. From the drawbridge you now see the real Hyrule Field in both eras, with grass if you have **Grass** turned on.
+
+| Version 1.1 | Version 1.2 |
+|---|---|
+| ![Hyrule Field from the drawbridge in version 1.1](screenshots/town-hyrule-field-before.webp) | ![Hyrule Field from the drawbridge in version 1.2](screenshots/town-hyrule-field-after.webp) |
+| ![The corner by the Bombchu Bowling Alley in version 1.1](screenshots/town-bowling-alley-before.webp) | ![The corner by the Bombchu Bowling Alley in version 1.2](screenshots/town-bowling-alley-after.webp) |
 
 ## Notes on VR implementation
 
@@ -103,7 +129,7 @@ The standalone installer runs on the headset.
 ## Windows PCVR
 
 1. Connect your headset and set your preferred headset software as the active **OpenXR runtime**.
-2. Extract the entire ZIP into a folder. Keep `oq-verify.exe` and the `Notices` folder beside `OcarinaQuest Installer.exe`.
+2. Extract the entire ZIP into a folder. Keep `oq-verify.exe` and the `LICENSES` folder beside `OcarinaQuest Installer.exe`.
 3. Run **OcarinaQuest Installer.exe**, select **PC VR** and choose your game file or extracted folder.
 4. Review the system checks, choose an empty destination folder and select **Install PC VR**.
 5. Launch **OcarinaQuest-VR.exe** from the installed game folder. The default location is `%LOCALAPPDATA%\OcarinaQuest\PCVR`.
