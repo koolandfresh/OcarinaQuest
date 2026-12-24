@@ -4,7 +4,7 @@ The release uses `org.ocarinaquest.release`. It keeps its own settings,
 saves and cache. Older debug previews use `org.ocarinaquest.standalone`.
 Existing apps and their saves remain separate.
 
-The release build (version 1.0, build 137) has the shared VR scenes and recorded
+The release build (version 1.3, build 138) has the shared VR scenes and recorded
 shader combinations, and always prepares its shaders before play. It can upgrade
 build 110 in place and keeps its renderer cache. Android normally blocks downgrades.
 
