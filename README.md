@@ -38,7 +38,7 @@ I heavily recommended using a usb c power bank while playing.
 
 - **120hz full speed** on the Quest 3 and PCVR
 
-- **Fully explorable market/town** The town/market in both eras is now in full first person view, with adjustments made to finish incomplete buildings. The temple of time courtyard/market is now seamless. I've had to move some NPCs to the back alley and drawbridge area to reduce the hit on framerate. On PCVR, everyone is back in their original spots in the Market. The Castle Courtyard stealth area is now also in first person.
+- **Fully explorable market/town** The town/market in both eras is now in full first person view, with adjustments made to finish incomplete buildings. The temple of time courtyard/market is now seamless. On the Quest 3 version, I've had to move some NPCs to the back alley and drawbridge area to reduce the hit on framerate. On PCVR, everyone is in their original spots in the Market. The Castle Courtyard stealth area is now also in first person.
 
 - **3D fences, ladders and vines on PCVR** - the original's flat scenery now has real depth when you walk up to it. You can switch it off in the menu.
 
