@@ -743,9 +743,9 @@ void AddAlley(std::vector<TownPiece> &list, const AlleyVersion &alley) {
     front({{800.0F, 0.0F, 550.0F}, {0, 0, 1}, {-1, 0, 0}}, 580.0F, 330.0F);
     if (kClosedEnds) front({{400.0F, 0.0F, 375.0F}, {0, 0, -1}, {1, 0, 0}}, 405.0F, 330.0F);
 
-    // The west arm dressed as a lived-in alley: a service door with a lantern on the far wall, barrels
-    // and crates against the right wall, a shuttered window with a flower box up on the left wall,
-    // weeds and a drainage channel along the wall bases - the alley's own props, copied from the dog
+    // Props for the west arm. Far wall: a doorway and its lantern. Right wall: barrels and
+    // crates. Left wall: an upper window, shuttered, over a flower box. Along the wall bases:
+    // weeds and a gutter. All are the alley's own props, copied from the dog
     // house's wall (x 658.3, facing west: its doorway z 696..783, the lantern by it, its upper windows
     // with planters) and the barrels and crates by the west arm's houses
     const auto &p = alley.Prop;

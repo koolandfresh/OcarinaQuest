@@ -6,7 +6,6 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.*;
 import java.nio.channels.FileLock;
-import java.security.DigestInputStream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import org.json.JSONObject;
@@ -27,15 +26,23 @@ final class Standalone {
         session=null;held=null;
     }
     private static native boolean prepare(byte[] bytes);
+    /** The game's code: compiled on this headset, or the translating library when that could not be made. */
+    static String titleLibrary(Context c){
+        return TitleBuild.ready(c)?TitleBuild.library(c).getAbsolutePath():
+            new File(c.getApplicationInfo().nativeLibraryDir,"libtriaevum_title_aot.so").getAbsolutePath();
+    }
     static void initialize(android.app.Activity c){
-        System.loadLibrary("triaevum_title_aot");
+        boolean compiled=TitleBuild.ready(c);
+        if(!compiled)System.loadLibrary("triaevum_title_aot");
         try{
             boolean warm=c.getIntent().getBooleanExtra("warm",true);
             android.system.Os.setenv("TRIAEVUM_PIPELINE_WARM",warm?"1":"0",true);
             if (Boolean.parseBoolean("@CAPTURE_ENABLED@")) android.system.Os.setenv("OQ_SHADER_CAPTURE",new File(root(c),"data/shader-capture").getAbsolutePath(),true);
             android.util.Log.i("QuestSetup","Prepare pipelines before play = "+warm);
             Cartridge.require(reserve(c),"The launcher is still preparing files.");
-            if(!prepare(Cartridge.checkedCode(new File(root(c),"game"))))
+            android.util.Log.i("QuestSetup","Game code compiled on this headset = "+compiled);
+            byte[] code=Cartridge.checkedCode(new File(root(c),"game"));
+            if(!compiled && !prepare(code))
                 throw new IOException("The translation module could not prepare this game.");
         }catch(IOException|android.system.ErrnoException e){throw new IllegalStateException(e);}
     }
@@ -76,41 +83,56 @@ final class Standalone {
         File dest=new File(root,"data/cache/@CACHE_DIR@");
         if(dest.isDirectory())return;
         final long expected=Long.parseLong("@CACHE_LENGTH@");
-        Cartridge.require(root.getUsableSpace()>expected+64000000,"Free more space for the Quest graphics cache.");
-        File tmp=new File(root,"data/cache/@CACHE_DIR@.incoming");
+        Cartridge.require(root.getUsableSpace()>2*expected+64000000,"Free 600 MB for the Quest graphics cache.");
+        File tmp=new File(root,"data/cache/@CACHE_DIR@.incoming"),packed=new File(root,"data/cache/@CACHE_DIR@.part");
         if(!new File(tmp,"spirv-v2").isDirectory() && !new File(tmp,"spirv-v2").mkdirs())
             throw new IOException("Cannot prepare the graphics cache.");
         long total=0;
         int count=0;
         byte[] buf=new byte[262144];
-        java.security.MessageDigest md=Cartridge.digest();
-        try(DigestInputStream raw=new DigestInputStream(new BufferedInputStream(
-                    new ShaderStream(c.getAssets().open("quest.seed")),262144),md);
-            ZipInputStream zip=new ZipInputStream(raw)){
-            for(ZipEntry e;(e=zip.getNextEntry())!=null;){
-                String name=e.getName();
-                Cartridge.require(name.equals("pipeline_cache.bin") || name.equals("nri_pipeline_cache.bin") ||
-                    name.equals("vr-motion-pipelines.bin") || name.matches("spirv-v2/[0-9a-f]{1,16}_[0-9a-f]{1,16}[.]spvc"),
-                    "Unknown renderer file.");
-                try(OutputStream out=new BufferedOutputStream(new FileOutputStream(new File(tmp,name)),65536)){
-                    for(int n;(n=zip.read(buf))!=-1;){
-                        total+=n;
-                        Cartridge.require(total<=expected,"Invalid cache size.");
-                        out.write(buf,0,n);
+        progress.update("Installing Quest shaders",0);
+        try{
+            Packed.unpack(c,"quest.seed",packed,"@CACHE_SHA256@");
+            try(ZipInputStream zip=new ZipInputStream(new BufferedInputStream(new FileInputStream(packed),262144))){
+                for(ZipEntry e;(e=zip.getNextEntry())!=null;){
+                    String name=e.getName();
+                    Cartridge.require(name.equals("pipeline_cache.bin") || name.equals("nri_pipeline_cache.bin") ||
+                        name.equals("vr-motion-pipelines.bin") || name.matches("spirv-v2/[0-9a-f]{1,16}_[0-9a-f]{1,16}[.]spvc"),
+                        "Unknown renderer file.");
+                    try(OutputStream out=new BufferedOutputStream(new FileOutputStream(new File(tmp,name)),65536)){
+                        for(int n;(n=zip.read(buf))!=-1;){
+                            total+=n;
+                            Cartridge.require(total<=expected,"Invalid cache size.");
+                            out.write(buf,0,n);
+                        }
                     }
+                    if((++count%32)==0 || count<4)progress.update("Installing Quest shaders",(int)Math.min(99,total*100/expected));
                 }
-                if((++count%32)==0 || count<4)progress.update("Installing Quest shaders",(int)Math.min(99,total*100/expected));
             }
-            // ZipInputStream stops at the central directory. Hash the rest and
-            // force the decoder to verify that the frame ended cleanly.
-            while(raw.read(buf)!=-1){}
-        }
-        Cartridge.require(count==@CACHE_COUNT@ && total==expected &&
-                Cartridge.hex(md.digest()).equals("@CACHE_SHA256@"),"The graphics cache is incomplete.");
+        }finally{Files.deleteIfExists(packed.toPath());}
+        Cartridge.require(count==@CACHE_COUNT@ && total==expected,"The graphics cache is incomplete.");
         Files.move(tmp.toPath(),dest.toPath(),StandardCopyOption.ATOMIC_MOVE);
         android.util.Log.i("QuestSetup","Installed "+count+" renderer files, "+total+" bytes");
     }
+    // The game's own library travels packed and is restored to the app's internal folder, once for each version.
+    private static final String LIBRARY="@LIBRARY_SHA256@";
+    static File library(Context c){
+        return LIBRARY.length()==64?new File(c.getFilesDir(),"library/"+LIBRARY.substring(0,16)+"/libTriAevum.so"):
+            new File(c.getApplicationInfo().nativeLibraryDir,"libTriAevum.so");
+    }
+    private static void installLibrary(Context c,Cartridge.Progress progress)throws IOException{
+        File dest=library(c),dir=dest.getParentFile(),tmp=new File(dir,"library.part");
+        if(dest.isFile())return;
+        Cartridge.require(c.getFilesDir().getUsableSpace()>300000000,"Free 300 MB and try again.");
+        progress.update("Preparing the game engine",10);
+        TitleBuild.remove(dir.getParentFile());
+        if(!dir.mkdirs())throw new IOException("Could not create a setup folder.");
+        Packed.unpack(c,"library.seed",tmp,LIBRARY);
+        if(!tmp.setReadOnly())throw new IOException("Could not prepare the game engine.");
+        Files.move(tmp.toPath(),dest.toPath(),StandardCopyOption.ATOMIC_MOVE);
+    }
     static void resources(Context c,File root,File game,Cartridge.Progress progress,boolean verify)throws IOException{
+        installLibrary(c,progress);
         if (Boolean.parseBoolean("@VR_SCENES@"))
             VrScenes.install(c.getAssets()::open, root, game, progress);
         copyAssets(c.getAssets(),"setup",root);
@@ -128,23 +150,9 @@ final class Standalone {
             }
         }
         Cartridge.require(root.getUsableSpace()>SIZE+64000000,"Free 620 MB to prepare graphics and try again.");
-        java.security.MessageDigest md=Cartridge.digest();
+        progress.update("Preparing VR graphics",10);
         try{
-            try(InputStream in=new ShaderStream(c.getAssets().open("renderer.seed"));
-                FileOutputStream out=new FileOutputStream(tmp)){
-                byte[] data=new byte[524288];
-                long sum=0;
-                int last=-1;
-                for(int n;(n=in.read(data))!=-1;){
-                    sum+=n;
-                    Cartridge.require(sum<=SIZE,"Invalid graphics package.");
-                    md.update(data,0,n);out.write(data,0,n);
-                    int percent=(int)(sum*100/SIZE);
-                    if(percent!=last)progress.update("Preparing VR graphics",last=percent);
-                }
-                out.getFD().sync();
-                Cartridge.require(sum==SIZE && Cartridge.hex(md.digest()).equals(SEED),"The graphics package failed verification.");
-            }
+            Packed.unpack(c,"renderer.seed",tmp,SEED);
             Files.move(tmp.toPath(),dest.toPath(),StandardCopyOption.ATOMIC_MOVE,StandardCopyOption.REPLACE_EXISTING);
             Cartridge.save(dir,SEED+".ready",new byte[]{1});
         }finally{Files.deleteIfExists(tmp.toPath());}

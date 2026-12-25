@@ -1,11 +1,18 @@
-// Reversible SPIR-V filter for the offline Windows installer. No shader is
+// Reversible SPIR-V filter for the PC installer and the Quest app. No shader is
 // recompiled, optimised or dropped. All unrecognised bytes pass through as-is.
 #include <cstdint>
 #include <cstring>
 #include <vector>
 #include <unordered_map>
 #include <stdexcept>
+#include <algorithm>
 #include <zstd.h>
+
+#ifdef _WIN32
+#define OQ_API extern "C" __declspec(dllexport)
+#else
+#define OQ_API extern "C" __attribute__((visibility("default")))
+#endif
 
 namespace {
 using U = uint32_t;
@@ -172,12 +179,12 @@ void restore(Cursor input, Writer out) {
 }
 }
 
-extern "C" __declspec(dllexport) int oq_filter(const Byte* src, int n, Byte* dest, int capacity) {
+OQ_API int oq_filter(const Byte* src, int n, Byte* dest, int capacity) {
     try { return int(filter(src, n, {dest, size_t(capacity)})); }
     catch (...) { return 0; }
 }
 
-extern "C" __declspec(dllexport) int oq_unpack(const Byte* src, int n, Byte* dest, int size, int filtered) {
+OQ_API int oq_unpack(const Byte* src, int n, Byte* dest, int size, int filtered) {
     try {
         if (!filtered) return ZSTD_decompress(dest, size, src, n) == size_t(size);
         if (filtered < 0 || filtered > (1 << 30)) return 0;

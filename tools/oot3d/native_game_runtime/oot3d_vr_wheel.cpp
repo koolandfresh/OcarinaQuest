@@ -714,8 +714,8 @@ void UpdateVrWheel(bool allowed, oot3d::recomp::a32::MemoryBus& memory) {
     if (grip < 0.25F && !gGrip.Down) gArmed = true;
     if (grip > 0.7F && gArmed && !gGrip.Down) {
         gArmed = false;
-        // While an arrow is being drawn the grip is the arrows' change, not the wheel: the arrow type can
-        // change only while an arrow is drawn, and the wheel cannot come up then. The grip's press is
+        // With an arrow on the string the grip belongs to the bow, where it steps through the arrow types,
+        // so the wheel does not open. The grip's press is
         // handed to the bow (VrTakeWheelTap) and the wheel stays shut until the grip is let go.
         if (VrBowDrawing()) {
             gWheelTap = true;

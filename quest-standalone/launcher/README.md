@@ -4,21 +4,22 @@ The release uses `org.ocarinaquest.release`. It keeps its own settings,
 saves and cache. Older debug previews use `org.ocarinaquest.standalone`.
 Existing apps and their saves remain separate.
 
-The release build (version 1.3.1, build 139) has the shared VR scenes and recorded
-shader combinations, and always prepares its shaders before play. As the game starts it asks GitHub for the
-latest release. If there is a newer one, the file select offers it, and the headset asks to confirm the
-installation. The release keeps only the two permissions this needs, for the internet and for installing
-updates. It can upgrade
-build 110 in place and keeps its renderer cache. Android normally blocks downgrades.
+The release build (version 1.3.2, build 140) has the shared VR scenes and recorded
+shader combinations. It compiles the game's code on the headset, and always prepares its shaders before play.
+As the game starts it asks GitHub for the latest release. If there is a newer one, the file select offers it,
+and the headset asks to confirm the installation. Updating needs the permissions for the internet and for
+installing updates. Compiling with the headset off needs a foreground service and a wake lock. The release
+can upgrade build 110 in place and keeps its renderer cache. Android normally blocks downgrades.
 
 ## Using the launcher
 
-1. Install the signed APK using a supported APK installation method. Keep at least 2 GiB free after installation for setup, plus room for caches and saves.
+1. Install the signed APK using a supported APK installation method. Keep at least 4 GiB free after installation for setup, plus room for caches and saves. Part of that is only needed while the game is compiled.
 2. Open **OcarinaQuest**. Choose **Choose file** for your own already-decrypted European .3ds or .cci, or **Choose folder** for the directory containing code.bin, exheader.bin and romfs.bin. The Android system picker needs access to the chosen file or folder. No game data download is provided.
-3. Wait for verification, then select **Play in VR**. The release build always prepares its shaders before play; there is no setting for it. The first start takes the longest.
-4. **Verify files** checks all three installed files and any bundled portable shader pack. **Replace** stages and verifies a fresh copy before switching the game directory. It leaves saves and settings in place. Uninstalling the standalone application can remove its local data.
+3. Wait for verification. The launcher then compiles the game, once, in about 40 minutes. Put the headset on charge; it can be taken off. **Stop for now** keeps the finished part for the next time. After an update that needs it, choose **Compile game** on the first screen.
+4. Select **Play in VR**. The release build always prepares its shaders before play; there is no setting for it. The first start takes the longest.
+5. **Verify files** checks all three installed files and any bundled portable shader pack. **Replace** stages and verifies a fresh copy before switching the game directory. It leaves saves and settings in place. Uninstalling the standalone application can remove its local data.
 
-Setup checks the headset first. On a Quest 2 or Quest Pro it stops there and says why: the renderer needs Vulkan 1.2, and their graphics driver offers 1.1. `HeadsetTest.java` covers which models are turned away.
+Setup checks the headset first. Quest 2 and Quest Pro are turned away with the reason: the renderer needs Vulkan 1.2, and their graphics driver offers 1.1. `HeadsetTest.java` covers which models are turned away.
 
 Only the catalogue code and filesystem hashes and two corresponding European header hashes in Cartridge.java are accepted. Other regions, modified game files and encrypted images are unsupported.
 
@@ -26,7 +27,9 @@ Only the catalogue code and filesystem hashes and two corresponding European hea
 
 The launcher streams the selected input into an incoming directory, checks file sizes and SHA-256 digests and prepares a relative-path process manifest. Setup and VR share an exclusive file lock. On a launch after an interrupted replacement, the previous game directory is recovered if needed.
 
-The APK includes a block boundary table for the supported revision. It contains offsets and lengths only. The actual instructions come from the player's verified copy at launch. The ARM64 module translates 162,766 blocks into 22,552,576 bytes of page-aligned memory on the tested Quest. It changes writable pages to executable and dispatches only to registered entries. System calls exit through the existing runtime ABI. Native helper callbacks can handle a call or return control to the original function. Memory faults, execution budgets and unsupported destinations return to the host.
+After the import, `TitleBuild.java` compiles the game's code on the headset, from the player's own copy. `assets/title.kit` has the translator, its address tables and the support sources and headers. The compiler and Python are in the app's library folder. [The module build](../title/README.md) describes them. The finished library stays in the app's internal storage until an update changes the kit. An interrupted build continues from its finished parts, and `TitleBuildService` keeps it going while the screen is off.
+
+If compiling fails, the game starts with a translating module instead and runs slower. For that module the APK includes a block boundary table for the supported revision. It contains offsets and lengths only. The actual instructions come from the player's verified copy at launch. The ARM64 module translates 162,766 blocks into 22,552,576 bytes of page-aligned memory on the tested Quest. It changes writable pages to executable and dispatches only to registered entries. System calls exit through the existing runtime ABI. Native helper callbacks can handle a call or return control to the original function. Memory faults, execution budgets and unsupported destinations return to the host.
 
 The release build uses
 the portable pack, matching driver cache and recorded recipes in a separate
@@ -36,7 +39,9 @@ cache directory. The renderer checks compatibility before loading driver data.
 
 See the [build guide](../../BUILDING.md). For the release build, set
 `OQ_VR_PACK` to the Quest VR input ZIP and supply the Quest renderer
-recording in `quest-standalone/launcher/quest-cache.private/`. The build
+recording in `quest-standalone/launcher/quest-cache.private/`. Set
+`OQ_TITLE_KIT` to the folder with `title.kit`, `title.id`, `licenses` and
+`libs/arm64-v8a` from [the module build](../title/README.md). The build
 checks the portable pack and four recipe lists against `QuestVrData.json`.
 The launcher rebuilds edited geometry from the selected game's RomFS and
 checks each output against the same manifest before replacing a file.
@@ -57,11 +62,11 @@ Revalidate the recorded data, program IDs and manifest counts before updating it
 - For host import tests compile Cartridge.java and ImportTest.java with `javac -d <classes>` and run `java -cp <classes> org.triaevum.android.ImportTest <image> <folder>`. Tests cover valid file and folder imports, verification, invalid and truncated input, cancellation and incomplete files.
 - Optional QA only. `bash qa.sh` builds separate Android instrumentation. Run.java exercises the launcher with a test copy called probe.3ds in its own external files directory, or verifies an existing installation. Its Play result records the button invocation and waiting period. Check the QuestStandalone logs and native-stderr.log for actual runtime progress. Do not distribute the test runner.
 
-## Compressed shader installation
+## Packed files
 
-The offline build encodes the portable pack and a deterministic uncompressed ZIP of the cache files as two level-19 Zstandard frames. The build reuses compressed frames by SHA-256 and checks the decoded bytes on every build. A first encode can take several minutes on the build machine. The APK includes the ARM64 decoder and its licence. Setup streams each asset into staging, verifies SHA-256, sizes and file counts and then publishes the files. The installed shader formats and sizes are unchanged. An existing verified portable pack can be reused on upgrade.
+Three files travel packed in the APK's assets: the portable shader pack, a deterministic uncompressed ZIP of the Quest cache files and the game's own library. The format is the Windows installer's ([compress_pc.py](../../tools/ocarinaquest_installer/compress_pc.py)): a reversible SPIR-V filter, then Zstandard level 19. The build names packed files by the SHA-256 of their contents, reuses them and checks the restored bytes every time. A first pack takes a few minutes on the build machine. On the headset `Packed.java` and `seed_decoder.cpp` restore each file and compare its SHA-256 before it is put in place. The library goes to the app's internal storage, once for each version. An existing verified portable pack can be reused on upgrade.
 
-After packaging, run `bash test_decoder.sh` in WSL with the host libzstd.so.1. Run `python3 compare_seeds.py standalone-105.private/OcarinaQuest-Standalone.apk OcarinaQuest-Standalone.apk` to compare the two package formats, manifests, native libraries and each cache file. Keep the reference APK outside source control. QA mode `shaders` decodes the entire bundled portable pack and hashes it on the device, including when setup has reused an existing pack.
+QA mode `shaders` restores the bundled portable pack and hashes it on the device, including when setup has reused an existing pack.
 
 ## Refreshing the Quest shader snapshot
 

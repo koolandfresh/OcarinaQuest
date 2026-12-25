@@ -34,22 +34,20 @@ public class Run extends Instrumentation {
             // the APK's first-install decoder anyway without touching saves or caches.
             if(mode.equals("shaders")){
                 ClassLoader loader=ctx.getClassLoader();
-                Constructor<?> open=loader.loadClass("org.triaevum.android.ShaderStream")
-                    .getDeclaredConstructor(InputStream.class);
-                open.setAccessible(true);
+                Method unpack=loader.loadClass("org.triaevum.android.Packed")
+                    .getDeclaredMethod("unpack",Context.class,String.class,File.class,String.class);
+                unpack.setAccessible(true);
                 Class<?> launcher=loader.loadClass("org.triaevum.android.Standalone");
                 Field seed=launcher.getDeclaredField("SEED"), size=launcher.getDeclaredField("SIZE");
                 seed.setAccessible(true); size.setAccessible(true);
-                java.security.MessageDigest md=java.security.MessageDigest.getInstance("SHA-256");
-                long total=0, start=android.os.SystemClock.elapsedRealtime();
-                try(InputStream in=(InputStream)open.newInstance(ctx.getAssets().open("renderer.seed"))){
-                    byte[] data=new byte[524288];
-                    for(int n;(n=in.read(data))!=-1;){total+=n;md.update(data,0,n);}
-                }
-                String hex=String.format("%064x",new java.math.BigInteger(1,md.digest()));
-                if(total!=size.getLong(null)||!hex.equals(seed.get(null)))throw new IOException("Shader mismatch");
-                b.putLong("decodeAndHashMs",android.os.SystemClock.elapsedRealtime()-start);
-                b.putString("portable",hex);
+                File copy=new File(ctx.getCacheDir(),"portable.test");
+                long start=android.os.SystemClock.elapsedRealtime();
+                try{
+                    unpack.invoke(null,ctx,"renderer.seed",copy,seed.get(null));
+                    if(copy.length()!=size.getLong(null))throw new IOException("Shader mismatch");
+                }finally{copy.delete();}
+                b.putLong("unpackAndHashMs",android.os.SystemClock.elapsedRealtime()-start);
+                b.putString("portable",(String)seed.get(null));
                 b.putString("result","PASS shaders");
                 finish(-1,b);
                 return;

@@ -1543,7 +1543,7 @@ void ApplyVrViewSubmission(uint32_t pc, oot3d::recomp::a32::GuestState &state,
             // his feet, so the eyes stand at his standing height from the first picture.
             // After an arrival (or while he is hidden) his head is not followed until it is back at his standing
             // height: on the first pictures he is drawn the game has not yet moved it from his feet, and his
-            // arrival's own animation may hold it low - either would dip the eyes to a crouch for a moment. Ends
+            // arrival's own animation may hold it low - either would lower the eyes briefly. Ends
             // when his head is within 6 units of his standing height, or after 3 s; later crouches are his own.
             // Riding needs no hold: in the saddle the eye is his standing height either way.
             uint32_t drawFunction = 0U;

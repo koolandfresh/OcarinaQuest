@@ -125,7 +125,7 @@ mmvr::Matrix SwordHandCalibration(int controller) { return HandCalibration(0, co
 // TRIAEVUM_VR_CHILD_SHIELD="bone,rx,ry,rz,x,y,z,scale" (degrees, centimetres) overrides it for tests.
 struct ChildShield {
     int Bone = 21;
-    // Held as the adult holds his own Hylian Shield (the child never holds it in the game): its length along the
+    // Held as the adult holds his own Hylian Shield (the game only straps it to the child's back): its length along the
     // forearm, its point to the elbow, its back against the fist, and its strap's handle running level through the curl
     // of the fingers, through the middle of the fist's depth. Move is in centimetres in the controller's axes, set at
     // the child hand size 0.7. Scale 1.5 makes it half as big again as the adult's, so that it is impractical for the
@@ -416,8 +416,8 @@ bool Inverse34(const float m[12], float out[12]) {
     return true;
 }
 
-// The Biggoron Sword's weight (Majora's Mask VR has no two-handed weapon): it is heavy and hard to lift unless gripped
-// with both hands; it still hurts enemies, but is cumbersome. Held in one hand it follows a lagging copy of the hand
+// The Biggoron Sword's weight (Majora's Mask VR has no two-handed weapon): one hand can only drag it along, and a
+// second hand on the grip frees it. With a single hand it follows a lagging copy of the hand
 // (0.15 s) that sags 30 degrees, and a swing - judged on that copy - needs a longer, faster stroke and recovers slower
 // (its damage is the game's). The other hand on it (within 25 cm of the sword hand, its grip held) takes the weight
 // off, eased over a fifth of a second. Its shield is never in the hand (the game's own rule with the Biggoron Sword or
@@ -522,7 +522,7 @@ bool HandTarget(const mmvr::Matrix& calibration, int controller, float target[12
         float turned[4];
         QuatMultiply(about, sample.Grip.Orientation, turned);
         for (int axis = 0; axis < 4; ++axis) sample.Grip.Orientation[axis] = turned[axis];
-        // The other hand is the mirror image of the hand that holds the weapon, below it on the handle (the Megaton
+        // The second hand mirrors the holding hand and sits lower on the grip (the Megaton
         // Hammer and the Biggoron Sword alike). The two hand meshes and their calibrations are each other's mirror, so
         // the holding hand's own turn (its weighted pose, as below) given to the other hand is that image: round the
         // handle from the other side. The hand's wrist is put straight below the holding hand's along the handle: the
@@ -1104,7 +1104,7 @@ double gSolvedAt = -1.0, gBlockedSince = -1.0, gLooseUntil = -1.0;
 bool gSwordGhost = false;   // Let go (too far behind, or held too long): it passes through, until the controller's blade is clear
 
 // ---------------------------------------------------------------------------------------------------------------
-// Feel. The blade stops at and rebounds from solid things (walls, solid objects, shields and enemy blocks); flesh is a
+// Feel. The blade stops at hard surfaces and bounces off them (walls, props, shields, an enemy's guard); flesh is a
 // felt hit only, with no rebound.
 // - Rebound, off hard things only: sized by the hand's speed (its peak in the swing, with the tip's share - the swing
 // gate's own measure) times how square the blow was (the blade's travel against the surface's facing: a square blow
@@ -1431,7 +1431,7 @@ double Now() {
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// One hit per target per contact: a swung blade passes through enemies' bodies, with one felt hit per target per
+// One hit per target per contact: a swing cuts on through a body, and the hand feels each target once for each
 // contact.
 // The game's collision pass has no memory: while a swing's window is open the sword's quads are tested against every
 // target every frame, so a blade left in a Gossip Stone, a crystal switch or an enemy whose hurt state has ended would
@@ -5828,7 +5828,7 @@ void ApplyVrCombatHook(uint32_t pc, oot3d::recomp::a32::GuestState& state, oot3d
             c.ShieldInHand = gripped && !hookshot && freeHand && shieldMesh < count && !gBiggoronEquipped &&
                              !(held == 7U && gHeavy.TwoHanded) &&
                              (gFlags1 & 0x800000U) == 0U && !(child && shieldMesh == 9U && held >= 3U && held <= 7U);
-            // The Hylian Shield as a child: too big for him, the game straps it to his back (mesh 9, on his sheath's
+            // The child's Hylian Shield: too big for him, the game straps it to his back (mesh 9, on his sheath's
             // bone) and has him crouch under it, unable to move. Here the off grip holds it in his hand as the others,
             // large and cumbersome: that mesh is shown and its bone put at the hand (below, after his last bone), his
             // fist under it; his sword is put away and kept away while it is up (UpdateVrCombat).
@@ -10348,8 +10348,8 @@ void UpdateClimb(bool firstPerson) {
     constexpr float kGain = 1.5F, kDead = 0.05F;
     const bool moving = std::abs(up) > kDead || std::abs(side) > kDead;
     if (moving) {
-        // One way at a time, the pull's larger part, so that a hand can grab to the side and pull Link across as well
-        // as up: the game's wall climb goes sideways only while its stick has no up or down at all, and a hand's pull
+        // One way at a time, the pull's larger part, so that reaching sideways moves Link along the wall as readily
+        // as up it: the game's wall climb goes sideways only while its stick has no up or down at all, and a hand's pull
         // across always has a little of both. Across counts a little less than up or down, so a climb up does not turn
         // into a side step by a hand's drift.
         const bool across = std::abs(side) > std::abs(up) * 1.25F;
@@ -10625,8 +10625,8 @@ void UpdateShoulder(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
     // The grip there is the holster's, not the item wheel's, until let go (runtime.cpp).
     if (grip < 0.25F) gShoulderGripClaimed = false;
     else if (zone || bowZone) gShoulderGripClaimed = true;
-    // Allowed whatever item is in hand: the sword drawn from the shoulder always has priority and is not blocked by any
-    // other item. What is in hand is put away first (gSwordDraw). A bomb or Bombchu lit in the hand (the game's carry,
+    // Allowed whatever is in hand: reaching over the shoulder for the sword comes before every
+    // item. What is in hand is put away first (gSwordDraw). A bomb or Bombchu lit in the hand (the game's carry,
     // stateFlags1 0x800) cannot be put away - the game itself has no way to: it is let go where the hand is first, as
     // a still hand's let-go drops it (AskRelease with no throw), and the weapon is drawn once the hand is empty. Not
     // while anything else is carried (a pot, a rock, a bomb flower), nor with a text box or menu (Holster.cpp's Allowed).
@@ -11337,7 +11337,7 @@ bool ExecuteVrGuestPatchUnaudited(uint32_t pc, oot3d::recomp::a32::GuestState& s
             *result = {oot3d::recomp::a32::ExitKind::Branch, from, oot3d::recomp::a32::FallbackReason::None, pc};
             return true;
         }
-        // The Biggoron Sword held in both hands keeps the game's own jump attack when locked onto an enemy with
+        // Held in both hands, the Biggoron Sword still does the game's own jump attack during
         // Z-targeting.
         if (gHeldAction == 5U && gHeavy.TwoHanded) {
             Trace("TRIAEVUM_VR the Biggoron Sword's jump attack (both hands): the game's own%s\n", "");
@@ -11902,8 +11902,8 @@ void UpdateVrCombat(oot3d::recomp::a32::MemoryBus &memory) {
     const float trigger = haveControls ? (hand == Fast::Vr::kRightHand ? controls.RightTrigger : controls.LeftTrigger) : 0.0F;
     Fast::Vr::HeadState head;
     const bool haveHead = Fast::Vr::LatestHead(&head);
-    // The Biggoron Sword in hand (held action 5): one hand or two (HeavySword). The Megaton Hammer (7) has the same
-    // heavy behaviour and two-handed grip.
+    // The Biggoron Sword in hand (held action 5): one hand or two (HeavySword). The Megaton Hammer (7) shares
+    // HeavySword's weight and its second-hand grip.
     const bool biggoron = gHeldAction == 5U || gHeldAction == 7U;
     {
         auto& h = gHeavy;

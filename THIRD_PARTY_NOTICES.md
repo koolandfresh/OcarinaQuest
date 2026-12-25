@@ -574,6 +574,27 @@ retained in source and the license is copied at
 `ports/switch_vulkan_probe/COPYING`. The probe is isolated from current product
 targets.
 
+## Zig, CPython and Capstone (on-headset compiler)
+
+The Quest app compiles the game's code on the headset, from the player's own
+copy. It carries these tools for that:
+
+- [Zig](https://ziglang.org/) 0.17.0 under the MIT License. It contains
+  Clang, LLD and LLVM 22 under the Apache License 2.0 with LLVM Exceptions.
+  Its unmodified `zig` program is included as `libzig.so`.
+- [CPython](https://www.python.org/) 3.14.8 for Android under the Python
+  Software Foundation License Version 2.
+- [Capstone](https://github.com/capstone-engine/capstone) 5.0.7, with its
+  ARM decoder only, under the BSD 3-Clause License. Parts come from LLVM
+  under the University of Illinois/NCSA license.
+- [JSON for Modern C++](https://github.com/nlohmann/json) 3.12.0 headers under
+  the MIT License.
+- Android NDK r29 C and C++ headers and link stubs under the licenses in their
+  own notices.
+
+The license texts are in the app's `LICENSES` assets and in its compiler
+package, `title.kit`. The scripts in `quest-standalone/title` make that package.
+
 ## Other dependencies
 
 Dependencies obtained through CMake, vcpkg or platform SDKs retain their own

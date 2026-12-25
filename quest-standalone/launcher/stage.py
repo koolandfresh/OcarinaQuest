@@ -7,7 +7,7 @@ if variant not in ('preview','device','seeded') or len(sys.argv) > 2:
     raise SystemExit('Expected preview, device or seeded')
 release = variant != 'preview'
 seeded = variant != 'device'
-version = {'device': 109, 'seeded': 139, 'preview': 110}[variant]
+version = {'device': 109, 'seeded': 140, 'preview': 110}[variant]
 src=lab.parents[1]
 root=src.parent
 build=Path.cwd()
@@ -36,12 +36,15 @@ if release:
     # This staged project uses the Quest sources with the public identity.
     # The base project's developer identity must still have no release variant.
     change(gradle,'    beforeVariants(selector().withFlavor("title" to "dev").withBuildType("release")) { it.enable = false }','')
+if seeded:
+    # The game's own library is packed with the shaders instead (Standalone.installLibrary).
+    change(gradle,'"SDL2", "TriAevum", ','"SDL2", ')
 change(gradle,'versionCode = 1\n',f'versionCode = {version}\n')
 # The release carries the game's own version (oot3d_ocarinaquest_version.h); other builds keep a name that tells them apart.
 game_version = re.search(r'#define OCARINAQUEST_VERSION "([^"]+)"', (src/'tools/oot3d/native_game_runtime/oot3d_ocarinaquest_version.h').read_text()).group(1)
 name = game_version if variant == 'seeded' else ('1.0-rc-'+variant if release else '1.0-standalone-preview')
 change(gradle,'versionName = ocarinaQuestVersion',f'versionName = "{name}"')
-change(gradle,'    compileSdk = 35','    compileSdk = 35\n    androidResources { noCompress += "seed" }')
+change(gradle,'    compileSdk = 35','    compileSdk = 35\n    androidResources { noCompress += listOf("seed", "kit") }')
 dev=app/'src/dev'
 manifest=dev/'AndroidManifest.xml'
 if not release:
@@ -57,11 +60,13 @@ change(manifest,'    </application>','''        <activity android:name=".SetupAc
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
+        <service android:name=".TitleBuildService" android:exported="false" android:foregroundServiceType="dataSync"/>
     </application>''')
 main=app/'src/main/AndroidManifest.xml'
-# The release updates itself from the project's GitHub releases (Updater.java). It keeps the two permissions that
-# needs and no others; the other builds keep none.
-kept = ('android.permission.INTERNET', 'android.permission.REQUEST_INSTALL_PACKAGES') if seeded else ()
+# The release updates itself from the project's GitHub releases (Updater.java) and keeps compiling the game while the
+# headset's screen is off (TitleBuildService.java). It keeps the permissions those two need and no others.
+building = ['android.permission.'+n for n in ('WAKE_LOCK', 'FOREGROUND_SERVICE', 'FOREGROUND_SERVICE_DATA_SYNC')]
+kept = ['android.permission.INTERNET', 'android.permission.REQUEST_INSTALL_PACKAGES'] + building if seeded else building
 main.write_text(re.sub(r'\s*<uses-permission android:name="([^"]+)"[^>]*/>',
                        lambda m: m.group(0) if m.group(1) in kept else '',
                        main.read_text()).replace('android:exported="true"','android:exported="false"'))
@@ -69,16 +74,19 @@ java=dev/'java/org/triaevum/android'
 vr=java/'TriAevumVrActivity.java'
 change(vr,'    @Override protected String launchProfileName()', '''    @Override public void loadLibraries() {
         super.loadLibraries();
+        System.load(getMainSharedObject());
         Standalone.initialize(this);
     }
+    @Override protected String getMainSharedObject() { return Standalone.library(this).getAbsolutePath(); }
     @Override protected String launchProfileName()''')
+change(vr,'"triaevum_title_bootstrap", "TriAevum" }','"triaevum_title_bootstrap" }')
 activity=app/'src/main/java/org/triaevum/android/TriAevumActivity.java'
 if not seeded:
     change(activity,'Updater.start(this);','// Only the release updates itself.')
 change(activity,'applyDeveloperEnvironment();','// No developer environment input in standalone.')
-change(activity,'titleLibrary(root)','"libtriaevum_title_aot.so"')
+change(activity,'new File(getApplicationInfo().nativeLibraryDir, titleLibrary(root)).getAbsolutePath()','Standalone.titleLibrary(this)')
 change(activity,'org.triaevum.android.forge.InstallerActivity.class','SetupActivity.class')
-for name in ('Cartridge','Headset','Standalone','SetupActivity','ShaderStream','VrScenes'):copy(lab/(name+'.java'),java/(name+'.java'))
+for name in ('Cartridge','Headset','Packed','Standalone','SetupActivity','TitleBuild','TitleBuildService','VrScenes'):copy(lab/(name+'.java'),java/(name+'.java'))
 assets=dev/'assets'
 copy(lab/'art.private/stone.gz',assets/'stone.gz')
 for weight in ['Bold','Regular']:
@@ -103,14 +111,17 @@ if seeded:
     change(java/'Standalone.java','@CACHE_LENGTH@',cache_length)
     change(java/'Standalone.java','@CACHE_COUNT@',cache_count)
     change(java/'Standalone.java','@CACHE_SHA256@',cache_hash)
-    copy(build/f'seed19-{digest}.zst',assets/'renderer.seed')
-    copy(build/f'seed19-{cache_hash}.zst',assets/'quest.seed')
+    library_hash=(build/'library.info').read_text().split()[0]
+    change(java/'Standalone.java','@LIBRARY_SHA256@',library_hash)
+    copy(build/f'packed-{digest}.oqp',assets/'renderer.seed')
+    copy(build/f'packed-{cache_hash}.oqp',assets/'quest.seed')
+    copy(build/f'packed-{library_hash}.oqp',assets/'library.seed')
     if not os.environ.get('OQ_VR_PACK'):
         copy(lab/'quest-cache.private/pipelines-learned.json',assets/'setup/data/shaders/pipelines-quest.json')
         for file in (root/'OcarinaQuest-inputs/forge/shader-corpus').glob('pipelines-*.json'):
             copy(file,assets/'setup/data/shaders'/file.name)
 else:
-    for token in ('SEED_SHA256','SEED_LENGTH','CACHE_LENGTH','CACHE_COUNT','CACHE_SHA256'):
+    for token in ('SEED_SHA256','SEED_LENGTH','CACHE_LENGTH','CACHE_COUNT','CACHE_SHA256','LIBRARY_SHA256'):
         change(java/'Standalone.java','@'+token+'@','0')
 data=root/'OcarinaQuest-inputs/data'
 metadata=Path(os.environ['OQ_METADATA']) if os.environ.get('OQ_METADATA') else None
@@ -135,6 +146,15 @@ manifest=json.loads(process_file.read_text())
 for field,name in [('code_bin_path','code.bin'),('exheader_path','exheader.bin'),('romfs_image_path','romfs.bin')]:
     manifest['source'][field]=name
 (assets/'process.json').write_text(json.dumps(manifest))
+# The compiler that turns the player's own copy into the game's code on the headset (../title/README.md)
+title_kit=os.environ.get('OQ_TITLE_KIT')
+if seeded and not title_kit:
+    raise SystemExit('A seeded build needs OQ_TITLE_KIT, the folder written by quest-standalone/title/make_kit.py')
+change(java/'TitleBuild.java','@TITLE_ID@',(Path(title_kit)/'title.id').read_text().strip() if title_kit else '')
+if title_kit:
+    copy(Path(title_kit)/'title.kit',assets/'title.kit')
+    for notice in (Path(title_kit)/'licenses').rglob('*'):
+        if notice.is_file():copy(notice,assets/'LICENSES'/notice.name)
 args=['--a32-process-manifest','game/process-manifest.json','--resource-root','resources','--renderer','nri',
     '--ui-profile','topscreen','--config','data/config/TriAevum.android.json','--save-data','data/savedata',
     '--renderer-cache-directory','data/cache/'+cache_dir,'--output','data/runtime-state.json',
@@ -162,7 +182,7 @@ args.append('--vr')
 (setup/'TriAevum.android.vr.launch.json').write_text(json.dumps(dict(format='oot3d_native_game_launch_profile_v1',arguments=args,path_scopes=scopes)))
 (build/'android-project.path').write_text(str(port))
 if release:
-    for name in ('SDL2','TriAevum','c++_shared','openxr_loader','triaevum_title_bootstrap','triaevum_title_aot','oqseed'):
+    for name in (('SDL2',) if seeded else ('SDL2','TriAevum'))+('c++_shared','openxr_loader','triaevum_title_bootstrap','triaevum_title_aot','oqseed'):
         filename=f'lib{name}.so'
         copy(build/'libs/arm64-v8a'/filename, tree/'libs/arm64-v8a'/filename)
 print('Standalone project staged',package,variant,version)

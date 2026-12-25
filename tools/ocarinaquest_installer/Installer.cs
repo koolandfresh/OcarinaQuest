@@ -36,7 +36,7 @@ sealed partial class Installer : Window
     CancellationTokenSource? pending;
     string message="";
     bool busy=>pending!=null;
-    const string Release="1.3.1";
+    const string Release="1.3.2";
     const string Project="github.com/koolandfresh/OcarinaQuest";
 
     public Installer()

@@ -1,23 +1,16 @@
-"""Pack portable shaders and a separately validated Quest driver snapshot."""
+"""Pack portable shaders, a separately validated Quest driver snapshot and the game's own library."""
 from pathlib import Path
-from compression import zstd
-import hashlib, json, re, zipfile, struct
+import ctypes, hashlib, json, re, sys, zipfile, struct
 lab=Path(__file__).resolve().parent
+sys.path.insert(0,str(lab.parents[1]/'tools/ocarinaquest_installer'))
+from compress_pc import pack
 
 def compress(path):
-    # Cache expensive release encodes by uncompressed content. Check every reuse.
+    # Named after the uncompressed content. pack() checks an earlier result with the decoder before reusing it.
     with path.open('rb') as stream:
         digest=hashlib.file_digest(stream,'sha256').hexdigest()
-    dest=path.parent/f'seed19-{digest}.zst'
-    candidate=dest if dest.exists() else dest.with_suffix('.partial')
-    if candidate!=dest:
-        candidate.write_bytes(zstd.compress(path.read_bytes(), level=19))
-    with zstd.open(candidate,'rb') as stream:
-        if hashlib.file_digest(stream,'sha256').hexdigest()!=digest:
-            raise ValueError(f'Compressed shader data mismatch: {candidate}')
-    if candidate!=dest:
-        candidate.replace(dest)
-    print(path.name, digest, dest.stat().st_size, 'bytes compressed')
+    codec=ctypes.CDLL(str(Path('seed-codec.so').resolve()))
+    pack(codec,Path(f'packed-{digest}.oqp'),path.read_bytes(),True)
     return digest
 
 def pack_snapshot(cache, archive, want, warm_dir=None):
@@ -87,3 +80,5 @@ if __name__ == '__main__':
         raise ValueError('Portable pack changed during compression')
     Path('portable.info').write_text(f'{want} {source.stat().st_size}')
     Path('cache.info').write_text(f'{cache_hash} {length} {count}')
+    library=Path('libs/arm64-v8a/libTriAevum.so')
+    Path('library.info').write_text(f'{compress(library)} {library.stat().st_size}')

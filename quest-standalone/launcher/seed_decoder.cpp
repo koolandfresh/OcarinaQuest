@@ -1,49 +1,60 @@
+// Restores a file packed by tools/ocarinaquest_installer/compress_pc.py from the app's assets.
 #include <jni.h>
-#include <zstd.h>
 #include <cstdint>
+#include <cstring>
+#include <fcntl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#include "../../tools/ocarinaquest_installer/pack_streams.cpp"
 
 namespace {
-jlong fail(JNIEnv* env, const char* message) {
-    env->ThrowNew(env->FindClass("java/io/IOException"), message);
-    return 0;
-}
-}
+constexpr uint32_t kMaxPart = 1u << 30;
+constexpr size_t kHeader = 44; // magic, size, filtered size, SHA-256 of the original
 
-extern "C" JNIEXPORT jlong JNICALL
-Java_org_triaevum_android_ShaderStream_create(JNIEnv* env, jclass) {
-    auto* ctx = ZSTD_createDCtx();
-    // The level-19 frames use an 8 MiB window. Bound allocations on malformed input.
-    if (!ctx || ZSTD_isError(ZSTD_DCtx_setParameter(ctx, ZSTD_d_windowLogMax, 24))) {
-        ZSTD_freeDCtx(ctx);
-        return fail(env, "Cannot initialise the shader decoder");
-    }
-    return reinterpret_cast<jlong>(ctx);
-}
+struct Mapping {
+    void* data;
+    size_t size;
+    Mapping(size_t length, int protection, int flags, int file, off_t offset)
+        : data(mmap(nullptr, length, protection, flags, file, offset)), size(length) {}
+    ~Mapping() { if (data != MAP_FAILED) munmap(data, size); }
+    explicit operator bool() const { return data != MAP_FAILED; }
+};
 
-extern "C" JNIEXPORT jlong JNICALL
-Java_org_triaevum_android_ShaderStream_decode(JNIEnv* env, jclass, jlong context,
-        jbyteArray source, jint pos, jint size, jbyteArray target, jint offset, jint capacity) {
-    if (!context || pos < 0 || size < 0 || size > env->GetArrayLength(source) - pos ||
-        offset < 0 || capacity < 1 || capacity > env->GetArrayLength(target) - offset)
-        return fail(env, "Invalid shader buffer");
-    auto* src = env->GetByteArrayElements(source, nullptr);
-    if (!src) return 0;
-    auto* dst = env->GetByteArrayElements(target, nullptr);
-    if (!dst) {
-        env->ReleaseByteArrayElements(source, src, JNI_ABORT);
-        return 0;
+const char* unpackFile(int file, uint64_t offset, uint64_t length, const char* target) {
+    if (length <= kHeader || length > 250000000) return "Invalid packed file";
+    const uint64_t start = offset & ~uint64_t(sysconf(_SC_PAGESIZE) - 1);
+    Mapping input(length + (offset - start), PROT_READ, MAP_PRIVATE, file, off_t(start));
+    if (!input) return "A packed file cannot be read";
+    const auto* packed = static_cast<const unsigned char*>(input.data) + (offset - start);
+    uint32_t size, filtered;
+    std::memcpy(&size, packed + 4, 4);
+    std::memcpy(&filtered, packed + 8, 4);
+    if (std::memcmp(packed, "OQP1", 4) != 0 || !size || size > kMaxPart || filtered > kMaxPart)
+        return "Invalid packed file";
+    Mapping output(size, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (!output) return "Not enough memory. Close other apps and try again";
+    if (oq_unpack(packed + kHeader, int(length - kHeader), static_cast<unsigned char*>(output.data), int(size),
+                  int(filtered)) != 1)
+        return "A packed file cannot be restored. Close other apps and try again";
+    const int out = open(target, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    if (out < 0) return "Cannot write to the headset's storage";
+    const char* problem = nullptr;
+    for (size_t done = 0; done < size && !problem;) {
+        const ssize_t n = write(out, static_cast<char*>(output.data) + done, std::min<size_t>(size - done, 8u << 20));
+        if (n > 0) done += size_t(n);
+        else problem = "The headset's storage is full";
     }
-    ZSTD_inBuffer input{src + pos, static_cast<size_t>(size), 0};
-    ZSTD_outBuffer output{dst + offset, static_cast<size_t>(capacity), 0};
-    const auto status = ZSTD_decompressStream(reinterpret_cast<ZSTD_DCtx*>(context), &output, &input);
-    env->ReleaseByteArrayElements(target, dst, 0);
-    env->ReleaseByteArrayElements(source, src, JNI_ABORT);
-    if (ZSTD_isError(status)) return fail(env, ZSTD_getErrorName(status));
-    // Sign bit marks frame end. The other fields contain consumed and produced bytes.
-    return static_cast<jlong>((uint64_t(status == 0) << 63) | (uint64_t(input.pos) << 32) | output.pos);
+    if (!problem && fsync(out) != 0) problem = "Cannot write to the headset's storage";
+    close(out);
+    return problem;
+}
 }
 
 extern "C" JNIEXPORT void JNICALL
-Java_org_triaevum_android_ShaderStream_destroy(JNIEnv*, jclass, jlong context) {
-    ZSTD_freeDCtx(reinterpret_cast<ZSTD_DCtx*>(context));
+Java_org_triaevum_android_Packed_unpack(JNIEnv* env, jclass, jint file, jlong offset, jlong length, jstring target) {
+    const char* path = env->GetStringUTFChars(target, nullptr);
+    if (!path) return;
+    const char* problem = unpackFile(file, uint64_t(offset), uint64_t(length), path);
+    env->ReleaseStringUTFChars(target, path);
+    if (problem) env->ThrowNew(env->FindClass("java/io/IOException"), problem);
 }

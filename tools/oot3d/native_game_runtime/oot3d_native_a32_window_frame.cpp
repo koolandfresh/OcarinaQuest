@@ -2533,7 +2533,7 @@ bool NativeA32WindowSession::RunFrame() {
     return false;
   }
   // The shader screen (oot3d_native_preparation_screen.h) in a headset: the notice and its bar and nothing else,
-  // and the game does not start until the compilation is done. The game is held (guestHeld, above) from the end
+  // and play begins once every pipeline is built. The game is held (guestHeld, above) from the end
   // of its first frames; the headset shows no picture of it (Fast::Vr::SetPreparationCover), its sound is muted
   // and it is given no input at all. The game's own soft reset (L + R + START) is not usable for a game run on
   // beneath the screen: at the title it is only START, which brings up the mode select.

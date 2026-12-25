@@ -16,6 +16,7 @@ The packaging scripts use these absolute locations in an isolated environment.
 | `/root/triaevum-android-build/runtime` | Ninja build from `ports/android/runtime` |
 | `/root/oq-standalone-lab` | New private packaging workspace |
 | `/root/oq-game` | Builder's verified European `code.bin`, `exheader.bin`, `romfs.bin` |
+| `/root/oq-title-kit` | The [on-headset compiler](quest-standalone/title/README.md) |
 
 Install Java 17 at `/usr/lib/jvm/java-17-openjdk-amd64`, Python 3.14 with
 Capstone 5.0.7, CMake, Ninja, Git, zip and a C++20 host compiler. Use
@@ -28,6 +29,7 @@ cd /root/oot3d/src
 export ANDROID_HOME=/root/triaevum-android-tools/sdk
 export ANDROID_NDK_HOME=/root/triaevum-android-tools/android-ndk-r29
 export OQ_GAME=/root/oq-game OQ_METADATA=/root/oq-standalone-lab/metadata
+export OQ_TITLE_KIT=/root/oq-title-kit
 build=/root/triaevum-android-build/runtime
 mkdir -p /root/oq-standalone-lab
 cmake -S ports/android/runtime -B "$build" -G Ninja \

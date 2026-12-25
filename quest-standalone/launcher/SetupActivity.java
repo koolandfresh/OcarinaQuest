@@ -108,6 +108,8 @@ public final class SetupActivity extends Activity {
                 action("Close",0,this::finish);
                 return;
             }
+            // This screen can be made again while the game is being compiled
+            if(TitleBuild.running()){compile();return;}
             if(!Standalone.reserve(this)){
                 heading.setText("Game already running");detail.setText("Return to the game or close it before changing files.");
                 progress.setVisibility(View.GONE);
@@ -129,18 +131,45 @@ public final class SetupActivity extends Activity {
     }
     private void showHome(String msg){
         installed=Standalone.ready(root);
+        boolean due=installed && TitleBuild.due(this);
         busy=false;getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         progress.setVisibility(View.GONE);buttons.removeAllViews();
-        heading.setText(installed?"Ready to play":"Set up your game");
+        heading.setText(due?"One step left":installed?"Ready to play":"Set up your game");
         detail.setText(msg!=null?msg:installed?"European edition   •   Touch controllers\nGame saves and settings stay in this standalone app.":
             "Choose your own decrypted European .3ds or .cci file, or the folder containing code.bin, exheader.bin and romfs.bin.");
         if(installed && msg==null && Standalone.SIZE==0)
             detail.setText("Shaders are cached on this headset as you play. Some effects may pause briefly the first time.");
+        if(due)detail.setText((msg!=null?msg+"\n":"")+COMPILE);
         if(installed){
-            action("Play in VR",2,this::play);
+            if(due)action("Compile game",2,this::compile);
+            else action("Play in VR",2,this::play);
             action("Verify files",0,()->start(null,0));
             action("Replace",4,()->{buttons.removeAllViews();select();});
         }else select();
+    }
+    private static final String COMPILE="Your game is compiled on this headset, from your own copy. This happens once and takes about 40 minutes. "+
+        "Put the headset on charge. You can take it off.";
+    private void compile(){
+        busy=true;cancelled=false;getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        buttons.removeAllViews();action("Stop for now",1,TitleBuild::stop);
+        heading.setText("Compiling your game");progress.setProgress(0);progress.setVisibility(View.VISIBLE);
+        TitleBuild.attach(this::compiling);
+        TitleBuild.start(this,root);
+        compiling();
+    }
+    // On the main thread, whenever the build has moved on or ended
+    private void compiling(){
+        if(isFinishing()||isDestroyed())return;
+        if(TitleBuild.running()){
+            progress.setProgress(TitleBuild.percent());
+            detail.setText(TitleBuild.status()+"\nPut the headset on charge. You can take it off.");
+            return;
+        }
+        TitleBuild.attach(null);
+        String why=TitleBuild.outcome();
+        if(why==null)showHome("Your game is compiled.\nSelect Play in VR to begin.");
+        else if(TitleBuild.due(this))showHome(why);
+        else showHome("The game could not be compiled: "+why+"\nYou can still play, but it will run slower.");
     }
     private void select(){
         heading.setText(installed?"Replace game files":"Set up your game");
@@ -215,7 +244,12 @@ public final class SetupActivity extends Activity {
                 if(cancelled)throw new InterruptedIOException();
                 if(mode!=0)Standalone.commit(root);
                 android.util.Log.i("QuestSetup","Completed mode="+mode+" elapsedMs="+(android.os.SystemClock.elapsedRealtime()-began));
-                runOnUiThread(()->showHome("All three game files verified.\nSelect Play in VR to begin."));
+                // Compiling reserves the files again for itself
+                Standalone.release();reserved=false;
+                runOnUiThread(()->{
+                    if(mode!=0 && TitleBuild.due(this))compile();
+                    else showHome(TitleBuild.due(this)?"All three game files verified.":"All three game files verified.\nSelect Play in VR to begin.");
+                });
             }catch(Exception e){
                 android.util.Log.e("QuestSetup","Setup failed",e);
                 if(reserved)try{Standalone.clean(tmp);}catch(IOException ignored){}
@@ -244,5 +278,9 @@ public final class SetupActivity extends Activity {
             }catch(Exception e){runOnUiThread(()->showHome(message(e)));}
         },"Play").start();
     }
-    @Override public void onBackPressed(){if(busy){cancelled=true;return;}super.onBackPressed();}
+    @Override public void onBackPressed(){
+        if(TitleBuild.running()){moveTaskToBack(true);return;}
+        if(busy){cancelled=true;return;}
+        super.onBackPressed();
+    }
 }

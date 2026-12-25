@@ -15,11 +15,15 @@ Z=/root/triaevum-android-build/dep-cache/zstd-src
 if [[ ! -f "$Z/LICENSE" ]]; then Z=/root/triaevum-android-build/runtime/_deps/zstd-src; fi
 ZLIB=/root/triaevum-android-build/runtime/_deps/zstd-build/lib/libzstd.a
 "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android29-clang++" \
-    -std=c++17 -Os -shared -fPIC -fvisibility=hidden -fno-exceptions -fno-rtti -nostdlib++ \
+    -std=c++20 -O2 -shared -fPIC -fvisibility=hidden \
     -Wl,-z,defs,-z,relro,-z,now,--gc-sections,--exclude-libs,ALL,-s,-soname,liboqseed.so \
     -I"$Z/lib" "$root/seed_decoder.cpp" "$ZLIB" -o libs/arm64-v8a/liboqseed.so
 cp "$Z/LICENSE" Zstandard-LICENSE.txt
-if [[ "$variant" != device ]]; then python3 "$root/shader.py"; fi
+# The same packer for this computer: the files are packed and checked here, and restored on the headset.
+cc -O3 -DNDEBUG -DZSTD_DISABLE_ASM -fPIC -shared -I"$Z/lib" "$Z"/lib/common/*.c "$Z"/lib/decompress/*.c -o libseed-zstd.so
+c++ -std=c++20 -O3 -DNDEBUG -fPIC -shared -I"$Z/lib" "$root/../../tools/ocarinaquest_installer/pack_streams.cpp" \
+    ./libseed-zstd.so -Wl,-rpath,'$ORIGIN' -o seed-codec.so
+if [[ "$variant" != device ]]; then python3 -B "$root/shader.py"; fi
 grep -aFq 'OQ_SHADER_CAPTURE' libs/arm64-v8a/libTriAevum.so || { echo 'Rebuild the standalone capture library first'; exit 1; }
 python3 "$root/make_stone.py"
 python3 "$root/stage.py" "$variant"
@@ -31,7 +35,9 @@ if [[ "$variant" != preview ]]; then
     stage="$(dirname "$(dirname "$port")")/libs"
     "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip" --strip-all \
         "$stage/arm64-v8a/libtriaevum_title_aot.so"
-    python3 -B "$root/../../tools/android/android_elf_checks.py" "$stage/arm64-v8a"
+    python3 -B "$root/../../tools/android/android_elf_checks.py" "$PWD/libs/arm64-v8a"
+    # The compiler's programs. Android only starts programs from an app's library folder.
+    if [[ -n "${OQ_TITLE_KIT:-}" ]]; then cp "$OQ_TITLE_KIT"/libs/arm64-v8a/lib{zig,python3.14,capstone,pyexec}.so "$stage/arm64-v8a/"; fi
     flags+=(-PtriaevumUnsignedReleaseCandidate=true)
 fi
 "$T/gradle-8.13/bin/gradle" -p "$port" :app:clean ":app:$task" "${flags[@]}" --no-daemon --max-workers=4 -q \
@@ -60,10 +66,13 @@ with ZipFile(sys.argv[1]) as apk:
     elif not {'assets/renderer.seed','assets/quest.seed','assets/setup/data/shaders/pipelines-quest.json'} <= bundled:
         raise SystemExit('Missing shader inputs')
     if sys.argv[2] != 'device':
-        renderer = apk.read('lib/arm64-v8a/libTriAevum.so')
+        renderer = Path('libs/arm64-v8a/libTriAevum.so').read_bytes()
         if b'OQ_SHADER_CAPTURE' not in renderer or b'Standalone eye skip' not in renderer:
             raise SystemExit('Missing standalone shader capture or lighting support')
     if sys.argv[2] == 'seeded':
+        if not {'assets/library.seed', 'assets/title.kit', 'lib/arm64-v8a/libzig.so', 'lib/arm64-v8a/libpython3.14.so',
+                'lib/arm64-v8a/libcapstone.so', 'lib/arm64-v8a/libpyexec.so'} <= set(apk.namelist()):
+            raise SystemExit('Missing the compiler')
         if 'assets/vr-scenes.txt' not in apk.namelist() or not any(
                 n.endswith('.twn.recipe') for n in apk.namelist()):
             raise SystemExit('Missing VR scene data')

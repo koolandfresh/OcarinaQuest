@@ -1541,8 +1541,8 @@ void DrawMap(std::vector<UiPrimitive>& out, const std::optional<oot3d::ui::UiTex
     Text(out, remainingX, ly, 5.0F, kMute, remaining);
 }
 
-// ---- the song demo (Quest Status): a song chosen plays, as on the 3DS screen - its notes shown on the staff one
-// at a time as they sound. Its notes' times are the game's own playback table (kSongPlayback: 20 entries of 8
+// ---- the song demo (Quest Status): a song chosen plays, as on the 3DS screen - each note appears on the staff
+// with its sound. Its notes' times are the game's own playback table (kSongPlayback: 20 entries of 8
 // bytes a song - the note in semitones over middle C (2 D, 5 F, 9 A, 11 B, 14 the high D; 0xFF a rest), its length
 // in sixtieths of a second, its volume - in the songs' table order). Its sound is the game's own Ocarina
 // instrument (NA_SE_OC_OCARINA's: BANK_ITEM program 12, read from the sound archive at start by
@@ -1662,8 +1662,8 @@ float Fitted(float size, const std::string& text, float width, bool heading = tr
     return std::min(size, size * width / std::max(1.0F, Measure(size, text, heading)));
 }
 
-// Quest Status: one Quest Items box (the medallions on top; the stones, the treasures, the Gold Skulltulas' count and
-// the heart pieces beneath), Equipment (what is worn in a gold frame), Upgrades; the songs and, under them, the card
+// Quest Status: the quest items in one card (medallions above; the stones, the treasures, the Gold Skulltulas' count and
+// the heart pieces beneath), Equipment (a gold frame marks what is worn), Upgrades; the songs and, under them, the card
 // of what is pointed at or chosen - a song's notes, an item's own text
 void DrawQuest(std::vector<UiPrimitive>& out, const std::optional<oot3d::ui::UiTextureIdentity>& icons, float x0, float y0,
                float w, float h) {
@@ -1693,7 +1693,7 @@ void DrawQuest(std::vector<UiPrimitive>& out, const std::optional<oot3d::ui::UiT
     slot(0x71, x0 + 110.0F, ry2, 15.0F, QuestBit(23) || s.Skulltulas > 0, text);
     std::snprintf(text, sizeof text, "%u/4", (s.Quest >> 28) & 0xFU);
     slot(0x73, x0 + 138.0F, ry2, 15.0F, true, text);
-    // Equipment: swords, shields, tunics, boots - what is worn in a clear gold frame
+    // Equipment: swords, shields, tunics, boots - a gold frame marks what is worn
     y += 83.0F + gap;
     const float equipH = 45.25F;
     Card(out, x0, y, leftW, equipH, "Equipment");
@@ -2092,7 +2092,7 @@ void DrawGameOver(std::vector<UiPrimitive>& out, float W) {
            false, !ready);
 }
 
-// ---- How to play: a rail of eight topics; each a few tiles (a title and a line or two - a picture only where the
+// ---- How to play: eight topics down the left; each a few tiles (a title and a line or two - a picture only where the
 // game has an icon for the thing, never a made-up one) and under them the buttons that matter there. The wording
 // follows the hands' own code as it stands (oot3d_vr_input.cpp, oot3d_vr_combat.cpp, oot3d_vr_wheel.cpp);
 // riding is the game's own controls. In the keys "{D}" is the sword hand's side (R; L when left-handed) and "{O}"
@@ -2414,8 +2414,8 @@ void DrawHelp(std::vector<UiPrimitive>& out, const std::optional<oot3d::ui::UiTe
 // ---- Settings: the VR settings in the panel's stone - a rail of the six
 // categories on the left (the in-game menu's own VR pages and rows, SetVrPauseSettingsMenu, read and written through
 // their callbacks), the open category's rows in the middle (a choice as buttons side by side, a number as a slider
-// between - and +), "About this setting" on the right: the row pointed at, its description, default and when it
-// takes effect. The rows for experts are behind "Show advanced settings". ------------------------------------------
+// between - and +), "About this setting" on the right: what the row pointed at does, its default value and whether it
+// needs a restart. The rows for experts are behind "Show advanced settings". ------------------------------------------
 Menu::Tab* SettingsTab() {
     if (gSettingsMenu == nullptr) return nullptr;
     auto& tabs = gSettingsMenu->Doc().Tabs;

@@ -147,7 +147,7 @@ The installer verifies your game before setup. Encrypted images, other regions, 
 |---|---|---|
 | Package | `OcarinaQuest-Quest.apk` | `OcarinaQuest-PCVR.zip` |
 | Hardware | Meta Quest 3 and Touch controllers | VR-ready Windows x64 PC, OpenXR headset and tracked controllers |
-| Free space | At least 2 GiB after installing the APK, plus room for saves and cache | At least 5 GiB on the destination drive |
+| Free space | At least 4 GiB after installing the APK, plus room for saves and cache | At least 5 GiB on the destination drive |
 
 ## Quest 3
 
@@ -156,7 +156,8 @@ The standalone installer runs on the headset.
 1. Sideload `OcarinaQuest-Quest.apk` onto your Quest 3. Put your game file somewhere the headset’s file picker can access, such as **Downloads**.
 2. Open **OcarinaQuest**. Select **Choose file** for a cartridge image or **Choose folder** for the three extracted files.
 3. Wait for verification and setup to finish. 
-4. Select **Play in VR**. The game will compile shaders on first boot - this will take a few minutes on first launch but will only take seconds in subsequent launches.
+4. Your game is then compiled on the headset, from your own copy. This happens once and takes about 40 minutes. Put the headset on charge. You can take it off.
+5. Select **Play in VR**. The game will compile shaders on first boot - this will take a few minutes on first launch but will only take seconds in subsequent launches.
 
 ## Windows PCVR
 
@@ -198,7 +199,7 @@ To play the same adventure as a friend, send them your **share code**. It includ
 
 ## Updates and saves
 
-- **Quest 3** — Install the newer APK over the existing app. Uninstalling can erase local saves and settings. Use **Verify files** to check an installation or **Replace** to import the game again while keeping your progress.
+- **Quest 3** — Install the newer APK over the existing app. Uninstalling can erase local saves and settings. Use **Verify files** to check an installation or **Replace** to import the game again while keeping your progress. After updating to version 1.3.2, choose **Compile game** once.
 - **Windows PCVR** — Close the game. Open the new installer, select **Choose folder** and point it to the installed folder containing `OcarinaQuest.install.json`. Choose **Update PC VR**. Keep the receipt file in place.
 
 Back up your saves before changing devices or removing an installation.
