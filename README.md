@@ -36,7 +36,7 @@ I heavily recommended using a usb c power bank while playing.
 
 - **Ocarina of Time in full VR.** A VR port that's designed carefully for the best possible experience, using the updated 3DS version rather than the comparatively dated N64 original.
 
-- **120hz full speed** on the Quest 3 and PCVR
+- **Up to 120hz** on the Quest 3 and PCVR. On the Quest 3, the game draws up to 60 frames a second and Meta's SpaceWarp generates the rest
 
 - **Fully explorable market/town** The town/market in both eras is now in full first person view, with adjustments made to finish incomplete buildings. The temple of time courtyard/market is now seamless. On the Quest 3 version, I've had to move some NPCs to the back alley and drawbridge area to reduce the hit on framerate. On PCVR, everyone is in their original spots in the Market. The Castle Courtyard stealth area is now also in first person.
 
