@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/koolandfresh/OcarinaQuest/releases/latest">Latest release</a> &nbsp; · &nbsp;
   <a href="#before-you-start">Requirements</a> &nbsp; · &nbsp;
   <a href="#quest-3">Quest setup</a> &nbsp; · &nbsp;
   <a href="#windows-pcvr">PCVR setup</a> &nbsp; · &nbsp;
