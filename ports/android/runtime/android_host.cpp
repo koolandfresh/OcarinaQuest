@@ -22,11 +22,12 @@ std::atomic<bool> pauseRequested{false};
 // loader finds the class), then called from any thread SDL attaches.
 jclass diagnosticsClass = nullptr;
 jmethodID nativeStageMethod = nullptr;
-// org.triaevum.android.Updater (the about bar's update): status() and install(), resolved with the
+// org.triaevum.android.Updater (the about bar's update): status(), notes() and install(), resolved with the
 // diagnostics class, called from the game's thread
 jclass updaterClass = nullptr;
 jmethodID updaterStatusMethod = nullptr;
 jmethodID updaterInstallMethod = nullptr;
+jmethodID updaterNotesMethod = nullptr;
 
 void ReportStartupStage(const char* stage) noexcept {
     if (diagnosticsClass == nullptr || nativeStageMethod == nullptr) return;
@@ -54,7 +55,8 @@ void InstallStartupCheckpoints() {
     if (jclass updater = env->FindClass("org/triaevum/android/Updater")) {
         updaterStatusMethod = env->GetStaticMethodID(updater, "status", "()Ljava/lang/String;");
         updaterInstallMethod = env->GetStaticMethodID(updater, "install", "()Z");
-        if (updaterStatusMethod != nullptr && updaterInstallMethod != nullptr)
+        updaterNotesMethod = env->GetStaticMethodID(updater, "notes", "()[B");
+        if (updaterStatusMethod != nullptr && updaterInstallMethod != nullptr && updaterNotesMethod != nullptr)
             updaterClass = static_cast<jclass>(env->NewGlobalRef(updater));
         env->DeleteLocalRef(updater);
     }
@@ -132,6 +134,20 @@ std::string AndroidUpdaterStatus() {
         env->DeleteLocalRef(said);
     }
     if (env->ExceptionCheck()) env->ExceptionClear(), text = "unavailable|";
+    return text;
+}
+
+std::string AndroidUpdaterNotes() {
+    if (updaterClass == nullptr) return {};
+    auto* env = static_cast<JNIEnv*>(SDL_AndroidGetJNIEnv());
+    if (env == nullptr) return {};
+    std::string text;
+    if (auto bytes = static_cast<jbyteArray>(env->CallStaticObjectMethod(updaterClass, updaterNotesMethod))) {
+        text.resize(static_cast<size_t>(env->GetArrayLength(bytes)));
+        env->GetByteArrayRegion(bytes, 0, static_cast<jsize>(text.size()), reinterpret_cast<jbyte*>(text.data()));
+        env->DeleteLocalRef(bytes);
+    }
+    if (env->ExceptionCheck()) env->ExceptionClear(), text.clear();
     return text;
 }
 

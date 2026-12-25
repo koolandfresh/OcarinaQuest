@@ -267,7 +267,7 @@ struct Hit {
     int Id;
 };
 enum : int { kHitSlot = 10, kHitBack = 20, kHitStart = 21, kHitCopy = 22, kHitErase = 23, kHitKeep = 24, kHitDo = 25,
-             kHitOk = 26, kHitOptions = 27, kHitDetails = 28, kHitSpoiler = 29, kHitTarget = 30, kHitDetailsPage = 33,
+             kHitOk = 26, kHitOptions = 27, kHitDetails = 28, kHitSpoiler = 29, kHitTarget = 30, kHitDetailsPage = 33, kHitNotesBefore = 34, kHitNotesAfter = 35,
              // The name entry: its keys (+ the key's place in the page's list), backspace, Caps, Shift, the two
              // pages' tabs, OK, Cancel; the version choice's cards (+ 0 normal, + 1 Master Quest)
              kHitBackspace = 40, kHitCaps, kHitShift, kHitTabLetters, kHitTabAccents, kHitNameOk, kHitNameCancel,
@@ -392,6 +392,7 @@ struct State {
     Randomizer::Placement Placed;   // The full item pool of Seed and Rule
     unsigned DetailsPage = 0;       // Of the settings of an existing file
     std::string DetailsNotice;
+    unsigned NotesPage = 0;         // Of the newer release's notes
     int PresetIndex = -1, PresetAction = 0;
     unsigned PresetPage = 0;
     std::string PresetNotice;
@@ -1584,7 +1585,7 @@ void WriteName(oot3d::recomp::a32::MemoryBus& memory) {
 
 // ---- the about bar (the file list's foot): the build, the project, the disclaimer, the update line --------------
 // Two columns on a blue stone along the bottom of the 400 x 240 upper picture, under Back, Options and the game's
-// description box; the update line is pointed at and pressed when a newer release can be installed (Android)
+// description box; the update line is pointed at and pressed when a newer release is out: its page opens
 constexpr float kAboutX = 8.0F, kAboutY = 212.0F, kAboutW = 384.0F, kAboutH = 26.0F;
 
 void DrawAboutBar(std::vector<UiPrimitive>& out, bool active) {
@@ -1602,35 +1603,15 @@ void DrawAboutBar(std::vector<UiPrimitive>& out, bool active) {
     Text(out, rightX, line1, Fitted(5.6F, fan, columnW, false), kLight, fan);
     const std::string update = VrUpdateLine(status);
     if (update.empty()) return;
-    const bool installable = VrUpdateInstallable(status);
+    const bool newer = status.State == VrUpdateState::Available;
     const float size = Fitted(5.8F, update, columnW - 4.0F, false);
-    if (installable && active) {
+    if (newer && active) {
         const float w = Measure(size, update) + 6.0F;
         if (Hovered(kHitUpdate)) Round(out, rightX - 3.0F, line2 - 5.5F, w, 11.0F, 3.0F, Hex(0xFFF2B0, 0.9F), kLCard - 1U);
         Round(out, rightX - 2.0F, line2 - 4.8F, w - 2.0F, 9.6F, 3.0F, Hex(0xC98A2E, 0.95F), kLIcon);
         g.Hits.push_back({rightX - 3.0F, line2 - 5.5F, w, 11.0F, kHitUpdate});
     }
-    Text(out, rightX, line2, size, installable ? 0xFFFFFF : kLight, update);
-}
-
-// The update's confirm card, over the version screen: what is fetched and what follows
-void DrawUpdateAsk(std::vector<UiPrimitive>& out) {
-    const auto status = VrUpdate();
-    // Short enough to end above the game's description box (its top at canvas y 173)
-    const Rect back = Board({8.0F, 6.0F, 304.0F, 168.0F});
-    Stone(out, VrStone::Cream, back.X, back.Y, back.W, back.H, kLPanel, 8.0F);
-    Heading(out, kWideHeading, "Install OcarinaQuest v" + status.Version + "?");
-    const Rect n = Board({16.0F, 56.0F, 288.0F, 56.0F});
-    Stone(out, VrStone::Cream, n.X, n.Y, n.W, n.H, kLCard, 5.0F);
-    const std::string lines[3] = {"Downloads the release from github.com/koolandfresh/OcarinaQuest,",
-                                  "installs it over this one and starts the game again.",
-                                  "Your saves and settings stay. The headset asks to confirm the install."};
-    for (int line = 0; line < 3; ++line)
-        Text(out, n.X + n.W * 0.5F, n.Y + n.H * (0.25F + 0.25F * static_cast<float>(line)),
-             Fitted(5.6F, lines[line], n.W - 10.0F, false), kText, lines[line], Menu::TextAlign::Center);
-    const bool ready = g.ScreenFrames >= 18;
-    Button(out, kAnswerLeftDrawn, kHitKeep, VrStone::Blue, "Not now", 9.0F, ready);
-    Button(out, kAnswerRightDrawn, kHitDo, VrStone::Green, "Install", 9.0F, ready);
+    Text(out, rightX, line2, size, newer ? 0xFFFFFF : kLight, update);
 }
 
 // ---- the version choice's cards on panels of their own (Vr::SideCards) ------------------------------------------
@@ -2341,6 +2322,86 @@ void DrawDetails(std::vector<UiPrimitive>& out) {
         PanelButton(out, {mid - 78, 192, 156, 27}, kHitSpoiler, VrStone::Violet, busy ? "Saving..." : "Save Spoiler Log", 9, ready);
     const std::string note = !g.DetailsNotice.empty() ? g.DetailsNotice : rules.Rules.Full() ? "The spoiler log is a JSON file which tells where everything is." : "";
     if (!note.empty()) SlabText(out, mid, 186, Fitted(7, note, 320, false), note, Menu::TextAlign::Center, false);
+}
+
+// The newer release's page, over the whole picture: its notes from the project's page on GitHub, a page at a time, and
+// Install where the release can be installed from here (Android)
+constexpr float kNotesTop = 36.0F, kNotesH = 150.0F, kNotesW = 372.0F;
+
+struct NotesRow {
+    VrNoteLine::Kind What;
+    bool First;         // Of its line: a bullet has its dot there
+    std::string Text;
+    float Y;            // From the page's top, the row's middle
+};
+
+// The notes in rows as wide as the page, by page; made once for each release's notes
+const std::vector<std::vector<NotesRow>>& NotesPages(const std::shared_ptr<const VrNotes>& notes) {
+    static std::shared_ptr<const VrNotes> made;
+    static std::vector<std::vector<NotesRow>> pages;
+    if (made == notes && !pages.empty()) return pages;
+    made = notes;
+    pages.assign(1, {});
+    float y = 0.0F;
+    constexpr float kRoom = kNotesH - 12.0F;
+    const auto height = [](VrNoteLine::Kind what) { return what == VrNoteLine::Kind::Heading ? 11.5F : 9.4F; };
+    for (size_t at = 0; notes != nullptr && at < notes->size(); ++at) {
+        const auto& note = (*notes)[at];
+        const bool heading = note.What == VrNoteLine::Kind::Heading;
+        const float size = heading ? 8.2F : 7.0F, step = height(note.What);
+        const float width = kNotesW - 20.0F - (note.What == VrNoteLine::Kind::Bullet ? 9.0F : 0.0F);
+        std::vector<std::string> rows(1);
+        for (size_t from = 0; from < note.Text.size();) {
+            const size_t end = std::min(note.Text.find(' ', from), note.Text.size());
+            std::string word = note.Text.substr(from, end - from);
+            from = end + 1;
+            if (word.empty()) continue;
+            const std::string longer = rows.back().empty() ? word : rows.back() + " " + word;
+            if (rows.back().empty() || Measure(size, longer, heading) <= width) rows.back() = longer;
+            else rows.push_back(std::move(word));
+        }
+        if (y > 0.0F) y += heading ? 5.0F : 1.8F;
+        // A heading stays with the first row of what follows it
+        const float needed = step * static_cast<float>(heading ? rows.size() : 1) + (heading && at + 1 < notes->size() ? 11.2F : 0.0F);
+        if (y > 0.0F && y + needed > kRoom) pages.emplace_back(), y = 0.0F;
+        for (size_t row = 0; row < rows.size(); ++row) {
+            if (y + step > kRoom) pages.emplace_back(), y = 0.0F;
+            pages.back().push_back({note.What, row == 0U, std::move(rows[row]), y + step * 0.5F});
+            y += step;
+        }
+    }
+    return pages;
+}
+
+void DrawUpdateNotes(std::vector<UiPrimitive>& out) {
+    const auto status = VrUpdate();
+    const auto notes = VrUpdateNotes();
+    const bool installable = VrUpdateInstallable(status), ready = g.ScreenFrames >= 18;
+    const float mid = gCanvasW * 0.5F, left = mid - kNotesW * 0.5F;
+    PanelHeading(out, {left, 7.0F, kNotesW, 24.0F}, "What's new in OcarinaQuest v" + status.Version, 10.0F);
+    Stone(out, VrStone::Cream, left, kNotesTop, kNotesW, kNotesH, kLCard, 5.0F);
+    if (notes == nullptr || notes->empty())
+        Text(out, mid, kNotesTop + kNotesH * 0.5F, 7.5F, kText, "The release notes could not be read.", Menu::TextAlign::Center);
+    const auto& pages = NotesPages(notes);
+    const unsigned count = static_cast<unsigned>(pages.size()), page = std::min(g.NotesPage, count - 1U);
+    for (const auto& row : pages[page]) {
+        const bool heading = row.What == VrNoteLine::Kind::Heading, bullet = row.What == VrNoteLine::Kind::Bullet;
+        const float y = kNotesTop + 6.0F + row.Y, size = heading ? 8.2F : 7.0F;
+        if (bullet && row.First) Round(out, left + 11.5F, y - 1.1F, 2.6F, 2.6F, 1.3F, Hex(kText), kLIcon);
+        // One word wider than the page (an address) is made to fit
+        Text(out, left + 10.0F + (bullet ? 9.0F : 0.0F), y,
+             Fitted(size, row.Text, kNotesW - 20.0F - (bullet ? 9.0F : 0.0F), heading), kText, row.Text, Menu::TextAlign::Left, heading);
+    }
+    const std::string foot = installable ? "Your saves and settings stay. The headset asks to confirm the install."
+                                         : std::string("Download it from ") + OcarinaQuestRepoUrl();
+    SlabText(out, mid, 194.0F, Fitted(7.0F, foot, kNotesW, false), foot, Menu::TextAlign::Center, false);
+    PanelButton(out, {left, 204.0F, 92.0F, 27.0F}, kHitKeep, VrStone::Blue, installable ? "Not now" : "Back", 9.0F, ready);
+    if (count > 1U) {
+        PanelButton(out, {mid - 72.0F, 204.0F, 36.0F, 27.0F}, kHitNotesBefore, page > 0U ? VrStone::Violet : VrStone::Cream, "<", 10.0F, ready && page > 0U);
+        SlabText(out, mid, 217.5F, 8.0F, std::to_string(page + 1U) + " / " + std::to_string(count));
+        PanelButton(out, {mid + 36.0F, 204.0F, 36.0F, 27.0F}, kHitNotesAfter, page + 1U < count ? VrStone::Violet : VrStone::Cream, ">", 10.0F, ready && page + 1U < count);
+    }
+    if (installable) PanelButton(out, {left + kNotesW - 92.0F, 204.0F, 92.0F, 27.0F}, kHitDo, VrStone::Green, "Install", 9.0F, ready);
 }
 
 // The panel's question (its own, before the game is given anything): the file it is about, Keep on the left, the
@@ -3066,6 +3127,11 @@ void UpdateVrFileSelectPanel(const VrPauseInput& realInput, float canvasWidth) {
             }
         }
     }
+    if (g.Asking == Ask::Update && (chosen == kHitNotesBefore || chosen == kHitNotesAfter)) {
+        const unsigned last = static_cast<unsigned>(NotesPages(VrUpdateNotes()).size()) - 1U;
+        g.NotesPage = chosen == kHitNotesAfter ? std::min(g.NotesPage + 1U, last) : g.NotesPage - std::min(g.NotesPage, 1U);
+        return;
+    }
     // The panel's own question
     if (g.Asking != Ask::None) {
         if (chosen == kHitKeep) {
@@ -3117,8 +3183,8 @@ void UpdateVrFileSelectPanel(const VrPauseInput& realInput, float canvasWidth) {
             Begin({{3U, Input::B, {}, "back to the title"}});
         else if (chosen == kHitQuit && CanQuitFromFiles())
             g.Asking = Ask::Quit, g.ScreenFrames = 0, ++g.Visit;
-        else if (chosen == kHitUpdate && VrUpdateInstallable(VrUpdate()))
-            g.Asking = Ask::Update, g.ScreenFrames = 0, ++g.Visit;
+        else if (chosen == kHitUpdate && VrUpdate().State == VrUpdateState::Available)
+            g.Asking = Ask::Update, g.NotesPage = 0, g.ScreenFrames = 0, ++g.Visit;
         break;
     case Screen::Actions:
         if (Randomizer::Enabled && (chosen == kHitStart || chosen == kHitCopy) &&
@@ -3283,10 +3349,10 @@ std::vector<UiPrimitive> BuildVrFileSelectPresentation(float canvasWidth) {
     // a slab of its own over him, the sky around it. A randomizer file's own page
     // has a wider one, which covers the game's description of the file as well.
     if (g.Game.Naming) Stone(out, VrStone::Grey, Ox() + 20.0F, 1.0F, 360.0F, 238.0F, kLPanel, 7.0F);
-    else if (g.Asking == Ask::Details && active) Stone(out, VrStone::Grey, Ox() + 4.0F, 1.0F, 392.0F, 238.0F, kLPanel, 7.0F);
+    else if ((g.Asking == Ask::Details || g.Asking == Ask::Update) && active) Stone(out, VrStone::Grey, Ox() + 4.0F, 1.0F, 392.0F, 238.0F, kLPanel, 7.0F);
     static const bool ghost = std::getenv("TRIAEVUM_VR_FILESELECT_GHOST") != nullptr;
     if (g.Asking == Ask::Update && active) {
-        DrawUpdateAsk(out);
+        DrawUpdateNotes(out);
         if (ghost) out.clear();
         return out;
     }

@@ -10,9 +10,14 @@
 // On Android a newer release's APK can be installed from the bar (TS2 VR's flow, Updater.java): downloaded into the
 // app's files folder (updates/), handed to the system's PackageInstaller in a session, the system asking to confirm;
 // the app is replaced (its data, the saves, stays: the same package and signing key) and started again by
-// UpdateRelaunchReceiver (MY_PACKAGE_REPLACED). The PC build only shows the line.
+// UpdateRelaunchReceiver (MY_PACKAGE_REPLACED). The PC build shows the release and where to get it.
+//
+// The same answer carries the release's notes (its "body", Markdown). They are turned into plain lines here, for the
+// page the update line opens.
 
+#include <memory>
 #include <string>
+#include <vector>
 
 namespace Oot3dA32Window {
 
@@ -26,6 +31,14 @@ struct VrUpdateStatus {
     std::string Detail;    // Failed: why
 };
 
+// The newer release's notes, a line of the text each: pictures, links' addresses and markup taken out
+struct VrNoteLine {
+    enum class Kind { Heading, Bullet, Body } What = Kind::Body;
+    std::string Text;
+};
+using VrNotes = std::vector<VrNoteLine>;
+VrNotes PlainNotes(const std::string& markdown);
+
 const char* OcarinaQuestVersion();
 const char* OcarinaQuestRepoUrl();   // "github.com/<owner>/<repo>"
 
@@ -35,6 +48,8 @@ void StartVrUpdateCheck();
 VrUpdateStatus VrUpdate();
 // The update line's text ("" when there is nothing to say)
 std::string VrUpdateLine(const VrUpdateStatus& status);
+// The newer release's notes; null until they are known
+std::shared_ptr<const VrNotes> VrUpdateNotes();
 // A newer release can be installed from here (Android, Available)
 bool VrUpdateInstallable(const VrUpdateStatus& status);
 // Downloads and installs the newer release (Android); false when it cannot start

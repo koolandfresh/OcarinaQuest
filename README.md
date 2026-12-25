@@ -200,7 +200,7 @@ To play the same adventure as a friend, send them your **share code**. It includ
 
 ## Updates and saves
 
-- **Quest 3** — Install the newer APK over the existing app. Uninstalling can erase local saves and settings. Use **Verify files** to check an installation or **Replace** to import the game again while keeping your progress. After updating to version 1.3.2, choose **Compile game** once.
+- **Quest 3** — Install the newer APK over the existing app. Uninstalling can erase local saves and settings. Use **Verify files** to check an installation or **Replace** to import the game again while keeping your progress. After updating from version 1.3.1 or earlier, choose **Compile game** once.
 - **Windows PCVR** — Close the game. Open the new installer, select **Choose folder** and point it to the installed folder containing `OcarinaQuest.install.json`. Choose **Update PC VR**. Keep the receipt file in place.
 
 Back up your saves before changing devices or removing an installation.

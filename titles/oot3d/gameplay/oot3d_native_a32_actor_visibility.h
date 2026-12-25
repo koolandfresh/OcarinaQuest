@@ -96,8 +96,8 @@ struct NativeActorVisibilityState {
     // title's own culling (behind Link: neither drawn nor, unless it always updates, updated)
     bool VrHeadValid = false;
     float VrHeadForward[3] = {0.0F, 0.0F, 1.0F};
-    float VrHeadConeCos = 0.17F;
-    float VrHeadConeDegrees = 80.0F;   // The cone's angle now, widened as the head turns: traces
+    float VrHeadConeCos = 0.42F;
+    float VrHeadConeDegrees = 65.0F;   // The cone's angle now, widened as the head turns: traces
     // VR: enemies and bosses keep running whichever way the head is turned. The title runs an actor (without
     // its always-update flag) only while its last draw found it inside the culling volume - on the 3DS what the
     // camera behind Link shows, so an Octorok, a Keese or a Deku Baba out of the picture stands still until the

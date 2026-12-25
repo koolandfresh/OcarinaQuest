@@ -22,6 +22,7 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
 
 /*
  * The about bar's update line (tools/oot3d/native_game_runtime/oot3d_vr_about.cpp, through
@@ -40,7 +41,7 @@ import java.net.UnknownHostException;
  * refuses the release's APK as an update for it, so there the line stays "unavailable".
  *
  * Only api.github.com/repos/<REPO>/releases/latest and the APK asset it names are fetched; no token
- * is sent. status() is what the line shows: "<state>|<value>".
+ * is sent. status() is what the line shows: "<state>|<value>"; notes() is the newer release's notes.
  */
 public final class Updater {
     private static final String TAG = "OcarinaQuest";
@@ -51,6 +52,7 @@ public final class Updater {
     private static volatile String said = "unavailable|";
     private static volatile boolean busy, started;
     private static volatile String version, url, file;   // the newer release found
+    private static volatile String notes = "";           // its notes, as written on its page (Markdown)
     private static volatile long size;
     private static Context app;
     private static BroadcastReceiver receiver;
@@ -60,6 +62,11 @@ public final class Updater {
     /* The line's state now. */
     public static String status() {
         return said;
+    }
+
+    /* The newer release's notes in UTF-8, empty when there is none. */
+    public static byte[] notes() {
+        return notes.getBytes(StandardCharsets.UTF_8);
     }
 
     /* The check, once per process: the activity's start. */
@@ -182,6 +189,7 @@ public final class Updater {
                 file = name;
                 size = a.optLong("size");
                 url = where;
+                notes = r.isNull("body") ? "" : r.optString("body");
                 said = "available|" + v;
                 return;
             }

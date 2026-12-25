@@ -2397,22 +2397,22 @@ void NativeA32WindowSession::UpdateScenePresentation() {
   visibility.VrWide = Fast::Vr::Running() && !Fast::Vr::GameCinema();
   // Within the head's view only (oot3d_native_a32_actor_visibility.h): where it looks as turned from the
   // recentre - in first person the game's camera faces Link's way, level, as the recentre does. A cone of
-  // 80 degrees round it (TRIAEVUM_VR_ACTOR_CONE=<degrees>; 0: all round)
+  // 65 degrees round it, just past the corners of the eyes' view (TRIAEVUM_VR_ACTOR_CONE=<degrees>; 0: all round)
   {
     static const float coneDegrees = [] {
       const char *text = std::getenv("TRIAEVUM_VR_ACTOR_CONE");
-      const float degrees = text != nullptr ? std::strtof(text, nullptr) : 80.0F;
+      const float degrees = text != nullptr ? std::strtof(text, nullptr) : 65.0F;
       return degrees > 0.0F && degrees < 180.0F ? degrees : 0.0F;
     }();
     // The cone is widened as the head turns: the game frame's pose (the culling camera's) is predicted for when its pictures
     // show, the eyes' each for its own, so in a turn - and most as it reverses, the prediction running on the old way -
     // the eyes look past the cone's edge, and what is there is missing till the game frame catches up (trees
-    // would pop in as the head turns to and fro). The turn's rate times a fifth of a second is added,
+    // would pop in as the head turns to and fro). The turn's rate times a tenth of a second is added,
     // easing off over a few frames, up to 60 degrees more (TRIAEVUM_VR_ACTOR_CONE_LEAD=<seconds>; 0: none)
     static const float coneLead = [] {
       const char *text = std::getenv("TRIAEVUM_VR_ACTOR_CONE_LEAD");
-      const float seconds = text != nullptr ? std::strtof(text, nullptr) : 0.2F;
-      return std::isfinite(seconds) ? std::clamp(seconds, 0.0F, 1.0F) : 0.2F;
+      const float seconds = text != nullptr ? std::strtof(text, nullptr) : 0.1F;
+      return std::isfinite(seconds) ? std::clamp(seconds, 0.0F, 1.0F) : 0.1F;
     }();
     static float turnDegrees = 0.0F, lastTurn[4] = {0.0F, 0.0F, 0.0F, 1.0F};
     static bool haveTurn = false;
