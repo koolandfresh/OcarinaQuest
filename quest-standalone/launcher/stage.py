@@ -7,7 +7,7 @@ if variant not in ('preview','device','seeded') or len(sys.argv) > 2:
     raise SystemExit('Expected preview, device or seeded')
 release = variant != 'preview'
 seeded = variant != 'device'
-version = {'device': 109, 'seeded': 138, 'preview': 110}[variant]
+version = {'device': 109, 'seeded': 139, 'preview': 110}[variant]
 src=lab.parents[1]
 root=src.parent
 build=Path.cwd()
@@ -59,7 +59,12 @@ change(manifest,'    </application>','''        <activity android:name=".SetupAc
         </activity>
     </application>''')
 main=app/'src/main/AndroidManifest.xml'
-main.write_text(re.sub(r'\s*<uses-permission [^>]+/>','',main.read_text()).replace('android:exported="true"','android:exported="false"'))
+# The release updates itself from the project's GitHub releases (Updater.java). It keeps the two permissions that
+# needs and no others; the other builds keep none.
+kept = ('android.permission.INTERNET', 'android.permission.REQUEST_INSTALL_PACKAGES') if seeded else ()
+main.write_text(re.sub(r'\s*<uses-permission android:name="([^"]+)"[^>]*/>',
+                       lambda m: m.group(0) if m.group(1) in kept else '',
+                       main.read_text()).replace('android:exported="true"','android:exported="false"'))
 java=dev/'java/org/triaevum/android'
 vr=java/'TriAevumVrActivity.java'
 change(vr,'    @Override protected String launchProfileName()', '''    @Override public void loadLibraries() {
@@ -68,7 +73,8 @@ change(vr,'    @Override protected String launchProfileName()', '''    @Override
     }
     @Override protected String launchProfileName()''')
 activity=app/'src/main/java/org/triaevum/android/TriAevumActivity.java'
-change(activity,'Updater.start(this);','// Standalone updates are installed under a separate identity.')
+if not seeded:
+    change(activity,'Updater.start(this);','// Only the release updates itself.')
 change(activity,'applyDeveloperEnvironment();','// No developer environment input in standalone.')
 change(activity,'titleLibrary(root)','"libtriaevum_title_aot.so"')
 change(activity,'org.triaevum.android.forge.InstallerActivity.class','SetupActivity.class')

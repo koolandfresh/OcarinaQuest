@@ -34,7 +34,10 @@ import java.net.UnknownHostException;
  * the system's installer in a PackageInstaller session; the system asks to confirm. The release is
  * signed with the same key, so it installs over this one and the app's data (the saves, the
  * settings) stays; UpdateRelaunchReceiver starts the app again once it has been replaced. If the
- * install does not go through, the APK stays in updates/.
+ * install does not go through, the APK stays in updates/; it is removed once the app is up to date.
+ *
+ * Only the release app asks. A build with another package name is a separate app to the system, which
+ * refuses the release's APK as an update for it, so there the line stays "unavailable".
  *
  * Only api.github.com/repos/<REPO>/releases/latest and the APK asset it names are fetched; no token
  * is sent. status() is what the line shows: "<state>|<value>".
@@ -42,6 +45,7 @@ import java.net.UnknownHostException;
 public final class Updater {
     private static final String TAG = "OcarinaQuest";
     private static final String REPO = "koolandfresh/OcarinaQuest";
+    private static final String RELEASE_PACKAGE = "org.ocarinaquest.release";
     private static final String ACTION = "org.triaevum.android.UPDATE_STATUS";
 
     private static volatile String said = "unavailable|";
@@ -64,6 +68,8 @@ public final class Updater {
             return;
         started = true;
         app = ctx.getApplicationContext();
+        if (!RELEASE_PACKAGE.equals(app.getPackageName()))
+            return;
         said = "checking|";
         Thread t = new Thread(new Runnable() {
             @Override
@@ -160,6 +166,7 @@ public final class Updater {
         if (mine != null && compare(v, mine) <= 0) {
             Log.i(TAG, "update check: latest release " + tag + ", this build " + mine + ": up to date");
             said = "uptodate|";
+            removeDownloads();
             return;
         }
         JSONArray assets = r.getJSONArray("assets");
@@ -181,6 +188,16 @@ public final class Updater {
         }
         Log.i(TAG, "update check: latest release " + tag + " has no APK");
         said = "unavailable|";
+    }
+
+    /* The APK of an update that has been installed, or a download that was cut short. */
+    private static void removeDownloads() {
+        File[] left = new File(app.getExternalFilesDir(null), "updates").listFiles();
+        if (left == null)
+            return;
+        for (File f : left)
+            if (f.getName().endsWith(".apk") || f.getName().endsWith(".part"))
+                f.delete();
     }
 
     private static void fetchAndInstall() throws Exception {
