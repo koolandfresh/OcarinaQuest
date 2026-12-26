@@ -172,6 +172,47 @@ private:
   uint32_t mDelay = 2U;
 };
 
+// How many of the refreshes due one host frame runs before its picture. A host frame that fell behind has two or
+// three due, and the game's update - every second refresh - is nearly all of their cost: run together they make this
+// picture late too, which is as many refreshes due again, and the game stays at 20 to 30 pictures a second although
+// its work would fit in 60. So while the refreshes left are few, one that does not fit in this picture's period waits
+// for the next picture; the game may be kOneAPicture refreshes behind that way, and makes up for them, one more a
+// picture, once it is ahead of the render thread again. Further behind, only a second update waits, and beyond
+// kMostBehind nothing does: the game's sound would run dry.
+class VrRefreshBatch {
+public:
+  static constexpr uint32_t kOneAPicture = 2U;
+  static constexpr uint32_t kMostBehind = 4U;
+  static constexpr double kPeriods = 1.5;   // what a second update may take the picture to, in picture periods
+  // `ahead`: the host frame before waited for the render thread, so there are pictures ready to spare
+  void Begin(bool ahead) {
+    mAhead = ahead;
+    mSpent = 0.0;
+    mRan = mUpdates = 0U;
+  }
+  // A refresh ran: its seconds, and whether the game's update was in it
+  void Ran(double seconds, bool updated) {
+    mSpent += seconds;
+    ++mRan;
+    mLastUpdated = updated;
+    if (updated) ++mUpdates, mUpdateSeconds = seconds;
+    else mOtherSeconds = seconds;
+  }
+  // Before the next refresh; `due`: it and all the others not run yet
+  [[nodiscard]] bool StopHere(uint32_t due, double period) const {
+    if (due == 0U || due > kMostBehind || mRan == 0U || !(period > 0.0)) return false;
+    if (due <= kOneAPicture)
+      return !(mAhead && mRan == 1U) && mSpent + (mLastUpdated ? mOtherSeconds : mUpdateSeconds) > period;
+    return mUpdates != 0U && !mLastUpdated && mSpent + mUpdateSeconds > kPeriods * period;
+  }
+
+private:
+  double mSpent = 0.0;
+  double mUpdateSeconds = 0.0, mOtherSeconds = 0.0;   // the latest update's, and the latest other refresh's
+  uint32_t mRan = 0U, mUpdates = 0U;
+  bool mLastUpdated = false, mAhead = false;
+};
+
 // The pacing diagnostics. Host frames are noted by the game thread, pictures by the render thread;
 // the render thread prints the 10-second line.
 class VrPacingMonitor {
@@ -230,7 +271,10 @@ public:
     if (frame.Resynchronised) ++mClockResyncs;
     mClockErrorSum += std::abs(frame.ClockError);
     mClockErrorNow = frame.ClockError;
-    if (frame.Period > 0.0 && frame.Gap > 0.025 && frame.Gap > 1.6 * frame.Period && frame.Gap < 1.0) ++mHostLate;
+    if (frame.Period > 0.0 && frame.Gap > 0.025 && frame.Gap > 1.6 * frame.Period && frame.Gap < 1.0) {
+      ++mHostLate;
+      for (size_t stage = 0; stage < mLateStages.size(); ++stage) mLateStages[stage] += frame.Stages[stage];
+    }
     if (frame.Gap > mWorstHost.Gap && frame.Gap < 1.0) mWorstHost = frame;
     mWallStepDeviation += std::abs(frame.WallElapsed - frame.Period);
     mClockStepDeviation += std::abs(frame.ClockElapsed - frame.Period);
@@ -317,11 +361,14 @@ public:
 private:
   void Print(double elapsed) {
     HostFrame worstHost;
+    std::array<double, kStageCount> lateStages{};
     uint64_t hostFrames = 0U, hostLate = 0U, clockSlots = 0U, clockResyncs = 0U;
     double clockErrorSum = 0.0, clockErrorNow = 0.0, wallDeviation = 0.0, clockDeviation = 0.0;
     {
       std::scoped_lock lock(mMutex);
       worstHost = mWorstHost;
+      lateStages = mLateStages;
+      mLateStages = {};
       hostFrames = mHostFrames, hostLate = mHostLate, clockSlots = mClockSlots, clockResyncs = mClockResyncs;
       clockErrorSum = mClockErrorSum, clockErrorNow = mClockErrorNow;
       wallDeviation = mWallStepDeviation, clockDeviation = mClockStepDeviation;
@@ -372,6 +419,16 @@ private:
                  hostFrames ? clockErrorSum * 1000.0 / hostFrames : 0.0, static_cast<unsigned long long>(clockSlots),
                  static_cast<unsigned long long>(clockResyncs), mPictureClockOn ? "on" : "off",
                  mSampleClockOn ? "on" : "off");
+    // Where the time of the late host frames went: the longest's stages, and all of them on average
+    if (hostLate != 0U) {
+      std::array<char, 512> parts{};
+      size_t used = 0U;
+      for (size_t stage = 0; stage < lateStages.size() && used < parts.size(); ++stage)
+        used += static_cast<size_t>(std::max(0, std::snprintf(
+            parts.data() + used, parts.size() - used, "%s %s %.1f / %.1f", stage != 0U ? "," : "", kStageNames[stage],
+            worstHost.Stages[stage] * 1000.0, lateStages[stage] * 1000.0 / static_cast<double>(hostLate))));
+      std::fprintf(stderr, "TRIAEVUM_VR late host frames, ms in the longest / on average:%s\n", parts.data());
+    }
     mSlotsAtStart = mHasLast ? mLast.MissedSlots : mSlotsAtStart;
     mPictures = mSpaced = mDeviationOver2 = mRenderLate = 0U;
     mStepSum = mExpectedSum = mDeviationSum = mDeviationMax = mWorstRenderBusy = 0.0;
@@ -383,6 +440,7 @@ private:
   uint64_t mHostFrames = 0U, mHostLate = 0U, mClockSlots = 0U, mClockResyncs = 0U;
   double mClockErrorSum = 0.0, mClockErrorNow = 0.0, mWallStepDeviation = 0.0, mClockStepDeviation = 0.0;
   HostFrame mWorstHost;
+  std::array<double, kStageCount> mLateStages{};
   // The render thread's
   Picture mPending, mLast, mWorstRender;
   bool mHasPending = false, mHasLast = false;

@@ -396,6 +396,31 @@ void RunNativeFrameRateTests() {
             a.InterpolationAlpha != b.InterpolationAlpha)
             throw std::runtime_error("fixed-delta scheduler identity changed");
     }
+    {
+        // Refreshes put off to the next picture: none lost, none run twice,
+        // and the place on the refresh timeline unchanged.
+        Oot3dNativeGame::NativePresentationScheduler whole(30U,
+            Oot3dNativeGame::NativeSimulationCatchUpPolicy::PreserveBoundedDebt,
+            Oot3dNativeGame::NativeAudioRefreshBatchLimit(true));
+        auto partly = whole;
+        uint64_t ranWhole = whole.Advance(1.0 / 60.0).GuestRefreshesDue;
+        uint64_t ranPartly = partly.Advance(1.0 / 60.0).GuestRefreshesDue;
+        for (unsigned frame = 0; frame < 600; ++frame) {
+            const double elapsed = (frame % 5U == 0U ? 3.0 : 1.0) / 60.0;
+            const auto a = whole.Advance(elapsed);
+            const auto b = partly.Advance(elapsed);
+            const uint32_t putOff = b.GuestRefreshesDue > 2U ? 1U : 0U;
+            partly.ReturnRefreshes(putOff);
+            ranWhole += a.GuestRefreshesDue;
+            ranPartly += b.GuestRefreshesDue - putOff;
+            const double placeWhole = static_cast<double>(ranWhole) + whole.CaptureState().GuestRefreshPhase;
+            const double placePartly = static_cast<double>(ranPartly) + partly.CaptureState().GuestRefreshPhase;
+            if (std::abs(placeWhole - placePartly) > 1.0e-6 || b.DroppedGuestRefreshes != 0U)
+                throw std::runtime_error("refreshes put off to the next picture were lost");
+        }
+        if (ranWhole != ranPartly || partly.Stats().GuestRefreshes != ranPartly)
+            throw std::runtime_error("refreshes put off to the next picture were not run");
+    }
     try {
         presentationScheduler.Advance(-0.001);
         throw std::runtime_error(

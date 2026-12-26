@@ -217,8 +217,8 @@ struct Settings {
     // (Vulkan's, the image's rows)
     int SpaceWarpMotion = 1;
     // A standalone headset's (Quest's) clocks (XR_EXT_performance_settings): 0 power savings,
-    // 1 sustained low, 2 sustained high (the default), 3 boost (the most, while the headset stays
-    // cool enough: it heats and drains the battery sooner)
+    // 1 sustained low, 2 sustained high, 3 boost (the most, while the headset stays cool enough: it
+    // heats and drains the battery sooner; the CPU's only while the game is short of time)
     int CpuLevel = 2;
     int GpuLevel = 2;
     // The headset's compositor on the game's picture (XR_FB_composition_layer_settings, Quest):
@@ -657,6 +657,15 @@ struct PerformanceReadout {
 void RequestIssuePictures(const std::string& folder);
 // The game logic's time running (the frame loop, each guest run): for the readout
 void NoteGuestSeconds(double seconds);
+// How busy the game's and the render thread are, a frame at a time: the seconds at work and since the frame before
+// (its waits for the other thread, the GPU and the headset are not work). What a standalone headset's CPU boost is
+// asked for by (vr_cpu_boost.h). `held`: the game does not run (a menu, the headset away).
+void NoteGameThreadTime(double busy, double gap, bool held);
+void NoteRenderThreadTime(double busy, double gap);
+// True, a few seconds apart: a picture has just taken the GPU longer than pictures are apart (its milliseconds), and
+// the next one's draws are worth a line in the log. A standalone headset's; TRIAEVUM_VR_HEAVY_PICTURES=1 a PC's too,
+// =test every few seconds whatever the GPU took, =0 never.
+bool TakeHeavyPicture(float* gpuMs);
 // A scene change - an arrival after a load or warp, or a frame that is not gameplay (a transition,
 // a fade, a cutscene): even pacing does not judge the next few seconds by the pictures' share
 void NoteSceneChange();
@@ -694,8 +703,8 @@ enum class Headset : uint8_t { Pc, Quest3, Quest3S, Quest2, QuestPro, OtherQuest
 [[nodiscard]] const char* HeadsetName(Headset headset);
 // The Quest 3 class (Quest 3, 3S): a 120 Hz target; the rest of the Quests 90 Hz
 [[nodiscard]] inline bool Headset120(Headset headset) { return headset == Headset::Quest3 || headset == Headset::Quest3S; }
-// The defaults for this headset: Settings{} with the refresh rate, SpaceWarp, dynamic resolution and eye
-// resolution chosen to hold its target rate (a key vr.cfg does not list takes these; a file is never rewritten)
+// The defaults for this headset: Settings{} with the refresh rate, SpaceWarp, dynamic resolution, eye resolution
+// and clocks chosen for its target rate (a key vr.cfg does not list takes these; a file is never rewritten)
 [[nodiscard]] Settings DefaultSettings();
 // The eye resolution (resolution_scale) recommended for this headset at its target rate, with dynamic resolution
 // on below it; 0 on the PC (none recommended)

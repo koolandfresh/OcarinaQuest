@@ -403,11 +403,13 @@ namespace {
 // From the Quest 3's measured GPU time per eyes' picture (resolution test, 545 MHz; the same at any rate): SpaceWarp
 // at 120 Hz allows 12.2 ms, at 90 Hz 16.9, at 72 Hz 21.5. Lake Hylia: 11.0 ms (p95 12.0) at 0.80, 13.4 (p95 15.4)
 // at 1.00. Kakariko: 16.5 (p95 17.2 to 18.4) at 0.70. The Market (child): 18.3 (p95 20.0 to 20.4) at 0.70. So 72 Hz
-// at 0.75 holds every place measured, 90 Hz at 1.00 and 120 Hz at 0.80 only the open areas. The Quest 2 rows are
-// not measured. The PC keeps its own.
+// at 0.75 holds every place measured, 90 Hz at 1.00 and 120 Hz at 0.80 only the open areas; 120 Hz starts from 1.00
+// and dynamic resolution takes it down where a picture nears its time. The Quest 2 rows are not measured. The PC
+// keeps its own.
 struct VrQuestPreset {
   const char *Name;
   int ScalePercent;
+  const char *Floor;   // dynamic_resolution_min, a part of ScalePercent
   std::uint32_t FrameRate;
   std::uint32_t SpaceWarpHz;   // 0: SpaceWarp off
   int Foveation;
@@ -416,23 +418,23 @@ struct VrQuestPreset {
 };
 using VrPresetSet = std::array<VrQuestPreset, 3>;
 // Quest 3 and 3S: Performance holds 72 Hz in every place measured, Balanced (the defaults) 120 Hz in open areas,
-// Quality 90 Hz with a sharper picture in open areas
+// Quality 90 Hz with the whole resolution held for longer
 constexpr VrPresetSet kVrPresetsQuest3{{
-    {"Performance", 75, 72U, 72U, 0, 2, 2, 0, 0},
-    {"Balanced", 80, 120U, 120U, 0, 2, 2, 0, 0},
-    {"Quality", 100, 90U, 90U, 0, 3, 3, 0, 0},
+    {"Performance", 75, "0.85", 72U, 72U, 0, 2, 2, 0, 0},
+    {"Balanced", 100, "0.75", 120U, 120U, 0, 3, 3, 0, 0},
+    {"Quality", 100, "0.85", 90U, 90U, 0, 3, 3, 0, 0},
 }};
 // Quest 2, Quest Pro and other Quests (not measured): 72 Hz, then the 90 Hz target at the smallest sizes
 constexpr VrPresetSet kVrPresetsQuest2{{
-    {"Performance", 75, 72U, 72U, 0, 2, 2, 0, 0},
-    {"Balanced", 75, 90U, 90U, 0, 2, 2, 0, 0},
-    {"Quality", 80, 90U, 90U, 0, 3, 3, 0, 0},
+    {"Performance", 75, "0.85", 72U, 72U, 0, 2, 2, 0, 0},
+    {"Balanced", 75, "0.85", 90U, 90U, 0, 2, 2, 0, 0},
+    {"Quality", 80, "0.85", 90U, 90U, 0, 3, 3, 0, 0},
 }};
 // The PC: without SpaceWarp
 constexpr VrPresetSet kVrPresetsPc{{
-    {"Performance", 90, 72U, 0U, 0, 2, 2, 0, 0},
-    {"Balanced", 100, 90U, 0U, 0, 2, 2, 0, 0},
-    {"Quality", 120, 72U, 0U, 0, 3, 3, 0, 1},
+    {"Performance", 90, "0.85", 72U, 0U, 0, 2, 2, 0, 0},
+    {"Balanced", 100, "0.85", 90U, 0U, 0, 2, 2, 0, 0},
+    {"Quality", 120, "0.85", 72U, 0U, 0, 3, 3, 0, 1},
 }};
 const VrPresetSet &VrPresets() {
   const auto headset = Fast::Vr::DetectedHeadset();
@@ -907,6 +909,7 @@ void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
       std::array<char, 16> scale{};
       std::snprintf(scale.data(), scale.size(), "%g", static_cast<double>(p.ScalePercent) / 100.0);
       bool ok = VrFileWrite("resolution_scale", scale.data());
+      if (Fast::Vr::DetectedHeadset() != Fast::Vr::Headset::Pc) ok = VrFileWrite("dynamic_resolution_min", p.Floor) && ok;
       ok = VrFileWrite("frame_rate_cap", std::to_string(p.FrameRate)) && ok;
       ok = VrFileWrite("foveation", std::to_string(p.Foveation)) && ok;
       ok = VrFileWrite("spacewarp", std::to_string(p.SpaceWarpHz)) && ok;

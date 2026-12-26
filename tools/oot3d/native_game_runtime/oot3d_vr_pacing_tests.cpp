@@ -10,6 +10,7 @@
 #include <vector>
 
 using Oot3dNativeGame::VrPictureClock;
+using Oot3dNativeGame::VrRefreshBatch;
 using Oot3dNativeGame::VrSampleClock;
 
 namespace {
@@ -121,7 +122,113 @@ void Report(const char *name, const Result &r) {
 }
 } // namespace
 
+// A heavy scene over both threads and the headset's picture slots: every second refresh an update of `update`
+// seconds, the others `rest`, `host` seconds a host frame besides; the render thread draws each picture in `draw`
+// once the game thread has ended it, at most two waiting, and hands it over at the next slot. The game thread is held
+// up once by `hitch` seconds. Counts the pictures, the longest time without a new one, and at the end the refreshes
+// still not run.
+struct Heavy {
+  double Rate = 0.0, RateAfter = 0.0, Longest = 0.0;
+  uint32_t MostBehind = 0U, BehindAtEnd = 0U;
+};
+Heavy SimulateHeavy(bool limited, double update, double rest, double host, double draw, double hitch, double seconds) {
+  const double period = 1.0 / 60.0;
+  VrPictureClock clock;
+  VrRefreshBatch batch;
+  std::vector<double> shown{0.0};
+  double now = 0.0, last = 0.0, phase = 0.0;
+  uint64_t slot = 0U, missed = 0U;
+  bool updateNext = true, ahead = false;
+  Heavy result;
+  while (now < seconds) {
+    phase = std::min(phase + clock.Advance(now - last, period, missed, true).Elapsed / period, 8.999);
+    last = now;
+    const uint32_t due = static_cast<uint32_t>(std::floor(phase + 1e-9));
+    uint32_t ran = 0U;
+    batch.Begin(ahead);
+    while (ran < std::min(due, 3U)) {
+      if (limited && ran != 0U && batch.StopHere(due - ran, period)) break;
+      const double cost = updateNext ? update : rest;
+      now += cost;
+      batch.Ran(cost, updateNext);
+      updateNext = !updateNext;
+      ++ran;
+    }
+    phase -= ran;
+    result.BehindAtEnd = static_cast<uint32_t>(std::floor(phase + 1e-9));
+    result.MostBehind = std::max(result.MostBehind, result.BehindAtEnd);
+    now += host + (shown.size() == 30U ? hitch : 0.0);
+    // Two pictures wait at most: the game thread is held until the one before the last is handed over
+    const double free = shown.size() >= 2U ? shown[shown.size() - 2U] : 0.0;
+    ahead = free > now + 0.002;
+    now = std::max(now, free);
+    const double drawn = std::max(now, shown.back()) + draw;
+    const uint64_t at = static_cast<uint64_t>(std::floor(drawn / period));
+    if (at > slot + 1U) missed += at - slot - 1U;
+    shown.push_back(at > slot ? drawn : static_cast<double>(slot + 1U) * period);
+    slot = std::max(at, slot + 1U);
+  }
+  size_t late = 0U;
+  for (size_t k = 1U; k < shown.size(); ++k) {
+    if (k > 30U) result.Longest = std::max(result.Longest, k == 31U ? 0.0 : shown[k] - shown[k - 1U]);
+    if (shown[k] > seconds - 1.0) ++late;
+  }
+  result.Rate = static_cast<double>(shown.size() - 1U) / shown.back();
+  result.RateAfter = static_cast<double>(late) / (shown.back() - (seconds - 1.0));
+  return result;
+}
+
+void CheckRefreshBatch() {
+  const double period = 1.0 / 60.0;
+  VrRefreshBatch batch;
+  batch.Begin(false);
+  Check(!batch.StopHere(2U, period), "the first refresh always runs");
+  batch.Ran(0.021, true);
+  Check(batch.StopHere(1U, period), "the refresh after an update longer than a picture waits");
+  batch.Begin(false);
+  batch.Ran(0.003, false);
+  Check(batch.StopHere(1U, period), "and so does an update that does not fit after another refresh");
+  Check(!batch.StopHere(3U, period), "further behind, one update runs with it");
+  batch.Ran(0.021, true);
+  batch.Ran(0.003, false);
+  Check(batch.StopHere(3U, period), "but a second update waits");
+  Check(!batch.StopHere(VrRefreshBatch::kMostBehind + 1U, period), "beyond that the sound comes first");
+  Check(!batch.StopHere(0U, period) && !batch.StopHere(1U, 0.0), "nothing due, or no picture rate: nothing to stop");
+  batch.Begin(true);
+  batch.Ran(0.021, true);
+  Check(!batch.StopHere(2U, period), "with pictures to spare it makes up for one");
+  batch.Ran(0.003, false);
+  Check(batch.StopHere(1U, period), "one a picture");
+  batch.Begin(false);
+  batch.Ran(0.006, true);
+  batch.Ran(0.001, false);
+  Check(!batch.StopHere(1U, period), "refreshes that fit in the picture run together as before");
+
+  std::printf("a heavy scene and a 60 ms hitch (update / other refresh / host frame / drawing, ms):\n");
+  struct Case {
+    const char *Name;
+    double Update, Rest, Host, Draw;
+    bool Fits;
+  };
+  const Case cases[] = {{"a Light Arrow hit, 1.92 GHz", 0.026, 0.003, 0.0045, 0.012, false},
+                        {"a Light Arrow hit, boosted", 0.0211, 0.0024, 0.0037, 0.0098, true},
+                        {"the fight between, 1.92 GHz", 0.018, 0.0025, 0.004, 0.011, true},
+                        {"a light area", 0.006, 0.001, 0.002, 0.006, true}};
+  for (const auto &c : cases) {
+    const Heavy before = SimulateHeavy(false, c.Update, c.Rest, c.Host, c.Draw, 0.060, 4.0);
+    const Heavy after = SimulateHeavy(true, c.Update, c.Rest, c.Host, c.Draw, 0.060, 4.0);
+    std::printf("  %-30s before %4.1f a second (%4.1f in the last), longest gap %5.1f ms | now %4.1f (%4.1f), %5.1f ms, "
+                "%u behind at most, %u at the end\n",
+                c.Name, before.Rate, before.RateAfter, before.Longest * 1000.0, after.Rate, after.RateAfter,
+                after.Longest * 1000.0, after.MostBehind, after.BehindAtEnd);
+    Check(after.Longest <= before.Longest + 1e-6, "no longer a gap than before");
+    Check(after.Rate >= before.Rate - 0.5, "no fewer pictures than before");
+    if (c.Fits) Check(after.RateAfter > 59.0 && after.BehindAtEnd == 0U, "back at the full rate, and caught up");
+  }
+}
+
 int main() {
+  CheckRefreshBatch();
   // The sample clock: 30 Hz game, pictures a refresh apart, any phase: even samples
   {
     VrSampleClock clock;

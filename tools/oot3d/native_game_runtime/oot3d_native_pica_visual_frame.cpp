@@ -3111,12 +3111,25 @@ bool Oot3dPicaVisualContinuityTracker::Accept(
         transition.MatchedDrawCoverage < kMinimumMatchedDrawCoverage;
     const bool motionOutlier =
         transition.MedianNormalizedContinuousDelta > CurrentThreshold();
+    // The camera itself, measured from enough of the world's draws and smooth in nearly all of them, is no cut,
+    // however many draws came or went. In a small room a change of the HUD alone takes the coverage under the limit,
+    // and a translation that passes zero counts as a large change.
+    constexpr size_t kMinimumCameraDraws = 8U;
+    constexpr double kMinimumCameraCoverage = 0.5;
+    const bool cameraContinuous =
+        transition.CameraMatchedDraws >= kMinimumCameraDraws &&
+        transition.CameraDiscontinuousDraws * 4U <= transition.CameraMatchedDraws &&
+        transition.MatchedDrawCoverage >= kMinimumCameraCoverage;
     if (transition.TopTargetMatchedDraws == 0U ||
         (transition.CameraDiscontinuousDraws != 0U &&
          transition.CameraDiscontinuousDraws * 2U >= transition.CameraMatchedDraws) ||
-        (structuralDiscontinuity && motionOutlier)) {
+        (structuralDiscontinuity && motionOutlier && !cameraContinuous)) {
         mAcceptedDeltas.clear();
         return false;
+    }
+    // Accepted for its camera alone: its change is no measure of the ordinary ones
+    if (structuralDiscontinuity && motionOutlier) {
+        return true;
     }
     if (mAcceptedDeltas.size() == kMaximumAcceptedDeltaHistory) {
         mAcceptedDeltas.erase(mAcceptedDeltas.begin());

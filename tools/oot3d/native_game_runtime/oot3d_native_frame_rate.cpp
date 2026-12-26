@@ -355,6 +355,13 @@ NativePresentationScheduler::Advance(double elapsedSeconds) {
     return step;
 }
 
+void NativePresentationScheduler::ReturnRefreshes(uint32_t refreshes) noexcept {
+    mGuestRefreshPhase += static_cast<double>(refreshes);
+    mStats.GuestRefreshes -=
+        std::min<uint64_t>(mStats.GuestRefreshes, refreshes);
+    mStats.DeferredGuestRefreshObservations += refreshes;
+}
+
 void NativePresentationScheduler::Reset() {
     mGuestRefreshPhase = 0.0;
     mVisualSamplePhase = 0.0;

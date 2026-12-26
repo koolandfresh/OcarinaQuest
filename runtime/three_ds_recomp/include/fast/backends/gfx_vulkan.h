@@ -1474,6 +1474,7 @@ class GfxRenderingAPIVulkan final : public GfxRenderingAPI,
     uint32_t mVulkanAdapterDeviceId = 0;
     bool mSynchronization2Enabled = false;
     bool mDynamicRenderingEnabled = false;
+    bool mMultiviewEnabled = false;   // VR: SpaceWarp's motion pass
     // The device negotiated graphics pipeline libraries (always-available
     // programs link prepared parts); with TRIAEVUM_NRI_PIPELINE_LIBRARIES=1
     // every native pipeline uses them.

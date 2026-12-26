@@ -323,6 +323,52 @@ bool Oot3dPicaPresentationScheduler::Execute(
                   static_cast<unsigned long long>(listedPictures), sample.Draws.size());
     listText += line;
   }
+  // A picture that took the GPU longer than pictures are apart: what the next one lays over the view, by kind (the
+  // actor, or the code that draws it; the first texture; the blending) - the share of the first eye's view its
+  // triangles cover, 1 the whole view once. Large meshes that blend with nothing are only counted.
+  float heavyMs = 0.0F;
+  const bool heavy = recordEyes && Fast::Vr::TakeHeavyPicture(&heavyMs);
+  struct HeavyKind {
+    int Actor = -1;
+    uint32_t Pc = 0U;
+    uint64_t Texture = 0U, Fragment = 0U;
+    int Blend = -1;   // source * 100 + destination, -1: none
+    uint32_t Draws = 0U, Indices = 0U, Unknown = 0U;
+    double Cover = 0.0;
+  };
+  std::vector<HeavyKind> heavyKinds;
+  const auto blends = [](const Oot3dPicaVulkanDrawPlan &draw) {
+    const auto &blend = draw.State.OutputMerger.Blend;
+    return blend.Enabled &&
+           !(blend.SourceColor == Oot3dPicaBlendFactor::One && blend.DestinationColor == Oot3dPicaBlendFactor::Zero);
+  };
+  const auto heavyMeasures = [&](const Oot3dPicaVulkanDrawPlan &draw) {
+    return heavy && draw.VertexCount <= (blends(draw) ? 6000U : 600U);
+  };
+  const auto noteHeavy = [&](const Oot3dPicaVulkanDrawPlan &draw, float cover) {
+    HeavyKind kind;
+    if (draw.Composition.NativeActorGeometry)
+      kind.Actor = static_cast<int>(draw.Composition.NativeActorIdentity >> 32U);
+    kind.Pc = draw.Composition.SourcePc;
+    kind.Fragment = draw.FragmentShader.StateKey;
+    for (const auto &texture : draw.Textures)
+      if (texture.State.Enabled) {
+        kind.Texture = texture.NativeContentHash;
+        break;
+      }
+    const auto &blend = draw.State.OutputMerger.Blend;
+    if (blends(draw))
+      kind.Blend = static_cast<int>(blend.SourceColor) * 100 + static_cast<int>(blend.DestinationColor);
+    auto found = std::find_if(heavyKinds.begin(), heavyKinds.end(), [&](const HeavyKind &other) {
+      return other.Actor == kind.Actor && other.Pc == kind.Pc && other.Texture == kind.Texture &&
+             other.Fragment == kind.Fragment && other.Blend == kind.Blend;
+    });
+    if (found == heavyKinds.end()) found = heavyKinds.insert(heavyKinds.end(), kind);
+    ++found->Draws;
+    found->Indices += draw.VertexCount;
+    if (cover < 0.0F) ++found->Unknown;
+    else found->Cover += cover;
+  };
   const auto listDraw = [&](size_t index, const char *what, float cover) {
     const auto &draw = *sample.Draws[index].BasePlan;
     const Oot3dPicaVulkanTextureBinding *first = nullptr;
@@ -429,7 +475,8 @@ bool Oot3dPicaPresentationScheduler::Execute(
         uint32_t seen = 0U;
         bool behind = false;   // (wholly behind one of the Temple courtyard's walls: oot3d_vr_court_wall.h)
         const bool outside = Oot3dPicaVulkanDrawOutsideVrView(draw, &overrides, viewCullMargin, &bounded,
-                                                              check ? &seen : nullptr, listing ? &cover : nullptr, &behind, nullptr, nullptr,
+                                                              check ? &seen : nullptr,
+                                                              listing || heavyMeasures(draw) ? &cover : nullptr, &behind, nullptr, nullptr,
                                                               eyeCull ? &mVrEyeBoundsScratch[index] : nullptr);
         if (recordEyes && behind) ++eyeRecord.Behind, eyeRecord.BehindIndices += draw.VertexCount;
         if (check && outside && !behind) {
@@ -460,6 +507,7 @@ bool Oot3dPicaPresentationScheduler::Execute(
         (void)Oot3dPicaVulkanDrawOutsideVrView(draw, &overrides, 1.0e6F, nullptr, nullptr, &cover);
       }
       if (listing) listDraw(index, "drawn", cover);
+      if (heavy) noteHeavy(draw, cover);
       if (listing) {
         const auto &blend = draw.State.OutputMerger.Blend;
         if (cover < 0.0F) ++eyeRecord.CoverUnknown;
@@ -704,6 +752,31 @@ bool Oot3dPicaPresentationScheduler::Execute(
       std::fprintf(stderr, "TRIAEVUM_VR nearest actor 0x%X: its vertices from the eyes (x right, y up, z back) %.1f..%.1f, %.1f..%.1f, %.1f..%.1f units\n",
                    static_cast<unsigned>(nearestActor), pictureBounds[0], pictureBounds[3], pictureBounds[1], pictureBounds[4],
                    pictureBounds[2], pictureBounds[5]);
+  }
+  if (heavy) {
+    std::sort(heavyKinds.begin(), heavyKinds.end(),
+              [](const HeavyKind &a, const HeavyKind &b) { return a.Cover > b.Cover; });
+    double opaque = 0.0, blended = 0.0;
+    uint32_t draws = 0U, unknown = 0U;
+    for (const auto &kind : heavyKinds) {
+      (kind.Blend >= 0 ? blended : opaque) += kind.Cover;
+      draws += kind.Draws, unknown += kind.Unknown;
+    }
+    char text[256];
+    std::snprintf(text, sizeof(text),
+                  "TRIAEVUM_VR heavy picture: the GPU %.1f ms on one just before; %u draws, the view covered %.2f times "
+                  "without blending and %.2f with it (%u draws not measured; planned in %.1f ms); the most:",
+                  heavyMs, draws, opaque, blended, unknown,
+                  std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - listStarted).count());
+    std::string line = text;
+    for (size_t index = 0; index < heavyKinds.size() && index < 12U; ++index) {
+      const auto &kind = heavyKinds[index];
+      std::snprintf(text, sizeof(text), "%s actor %d pc %08X texture %016llX fragment %016llX blend %d: %u draws, %u indices, %.2f",
+                    index != 0U ? ";" : "", kind.Actor, kind.Pc, static_cast<unsigned long long>(kind.Texture),
+                    static_cast<unsigned long long>(kind.Fragment), kind.Blend, kind.Draws, kind.Indices, kind.Cover);
+      line += text;
+    }
+    std::fprintf(stderr, "%s\n", line.c_str());
   }
   // The list goes to eye_draws.txt in the working folder (TRIAEVUM_VR_EYE_DRAWS_FILE another file): line by line on
   // stderr it would hold the render thread for seconds

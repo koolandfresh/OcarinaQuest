@@ -7,6 +7,8 @@
 // xrGetInstanceProcAddr, as the loader itself does. API layers are not loaded.
 #include "fast/vr/vr_head.h"
 #include "fast/vr/vr_ammo.h"
+#include "fast/vr/vr_cpu_boost.h"
+#include "fast/vr/vr_picture_latch.h"
 #include "fast/vr/vr_even_pacing.h"
 #include "fast/vr/vr_picture_scale.h"
 #include "fast/extension/graphics_settings_runtime.h"
@@ -122,14 +124,14 @@ const char* HeadsetName(Headset headset) {
 }
 
 // Measured on a Quest 3 (resolution test, GPU at 545 MHz, Edge detail Full); the GPU time of one eyes' picture
-// does not depend on the rate. 120 Hz with SpaceWarp draws 60 pictures a second against 12.2 ms each: Lake Hylia
-// takes 11.0 ms (mean) and 12.0 (p95) at an eye resolution of 0.80, so 0.80 with dynamic resolution below it is
-// the most that holds there. The Market and Kakariko take 16 to 18 ms at 0.70 (bound by their draw count) and
-// hold 120 Hz at no size. The Quest 2 takes the smallest size the menu offers, 0.75.
+// does not depend on the rate: Lake Hylia takes 13.4 ms (mean) at an eye resolution of 1.00 and 11.0 at 0.80. The
+// Market and Kakariko take 16 to 18 ms at 0.70: they are bound by their draw count, and a smaller size does not
+// make them hold 120 Hz. So a Quest 3 starts at the headset's own size, and dynamic resolution takes it down to
+// 0.75 of that where a picture nears its time. The Quest 2 takes the smallest size the menu offers, 0.75.
 float RecommendedResolutionScale() {
     const Headset headset = DetectedHeadset();
     if (headset == Headset::Pc) return 0.0F;
-    return Headset120(headset) ? 0.80F : 0.75F;
+    return Headset120(headset) ? 1.0F : 0.75F;
 }
 
 Settings DefaultSettings() {
@@ -144,6 +146,10 @@ Settings DefaultSettings() {
     d.SpaceWarpHz = fast ? 120U : 90U;
     d.DynamicResolution = true;
     d.ResolutionScale = RecommendedResolutionScale();
+    if (fast) {
+        d.DynamicResolutionMin = 0.75F;
+        d.CpuLevel = d.GpuLevel = 3;   // the CPU's boost is asked for only while the game is short of time (CpuBoostControl)
+    }
     return d;
 }
 
@@ -418,12 +424,14 @@ constexpr const char* kLightingChosenText =
 #endif
 
 std::string DynamicResolutionSettingsText() {
+    char floor[16];
+    std::snprintf(floor, sizeof floor, "%.2f", static_cast<double>(DefaultSettings().DynamicResolutionMin));
     return std::string(
                "# Dynamic resolution: when the GPU needs the time, the eyes' picture is drawn a little smaller (down to\n"
                "# dynamic_resolution_min of each side) and shown over the same view, so the picture rate holds where it\n"
                "# would have dropped; the whole picture again when there is room. 0: always the whole picture\n"
                "dynamic_resolution = ") + (DefaultSettings().DynamicResolution ? "1" : "0") + "\n"
-           "dynamic_resolution_min = 0.85\n";
+           "dynamic_resolution_min = " + floor + "\n";
 }
 
 constexpr const char* kAdaptiveRateSettingsText =
@@ -436,14 +444,19 @@ constexpr const char* kAdaptiveRateSettingsText =
     "adaptive_rate = 0\n";
 #endif
 
-constexpr const char* kQuestSettingsText =
-    "# A standalone headset (Quest): its CPU and GPU clocks, power_savings, sustained_low, sustained_high\n"
-    "# (the default) or boost (the most while it stays cool enough: hotter, the battery drains sooner)\n"
-    "cpu_level = sustained_high\n"
-    "gpu_level = sustained_high\n"
-    "# Its compositor on the game's picture: sharpening and supersampling, 0 off, 1 normal, 2 quality\n"
-    "compositor_sharpening = 0\n"
-    "compositor_supersampling = 0\n";
+std::string QuestSettingsText() {
+    const Settings d = DefaultSettings();
+    const auto level = [](int value) { return value >= 3 ? "boost\n" : "sustained_high\n"; };
+    return std::string(
+               "# A standalone headset (Quest): its CPU and GPU clocks, power_savings, sustained_low, sustained_high\n"
+               "# or boost (the most while it stays cool enough: hotter, the battery drains sooner; the CPU's is asked\n"
+               "# for only while the game is short of time)\n"
+               "cpu_level = ") + level(d.CpuLevel) +
+           "gpu_level = " + level(d.GpuLevel) +
+           "# Its compositor on the game's picture: sharpening and supersampling, 0 off, 1 normal, 2 quality\n"
+           "compositor_sharpening = 0\n"
+           "compositor_supersampling = 0\n";
+}
 
 constexpr const char* kFoveationSettingsText =
     "# Fixed foveation: the centre of each eye at full detail, its edges (which the lenses blur anyway)\n"
@@ -892,7 +905,7 @@ void ReadSettings() {
                 << kVertexLightingText
                 << kStalfosPoiseText << kContactHapticsText << kTrialShieldRecoilText
                 << kGrabCueText << kReverseReelText << kBloodText << kFieldAdditionsText << kKingZoraText
-                << CanvasSettingsText() << kLowerScreenSettingsText << kRidingStaminaText << kWristMapSettingsText << kWristLiftSettingsText << kHandSteadinessSettingsText << kSoundSettingsText << kAreaNameSettingsText << kHudSettingsText << kLateHeadSettingsText << kSmoothnessSettingsText << FrameCapSettingsText() << kMenuSettingsText << kHeadSettingsText << kCinemaSettingsText << kTitleSettingsText << kDaySpeedSettingsText << kWorldScaleSettingsText << kClimbViewSettingsText << kHandsSettingsText << kHudShownSettingsText << kWheelSettingsText << kWheelHoldSettingsText << kCombatSettingsText << kClimbSettingsText << kRoomScaleSettingsText << kLockOnSettingsText << kHudLayerSettingsText << kLightingSettingsText << kFoveationSettingsText << kAdaptiveRateSettingsText << kQuestSettingsText;
+                << CanvasSettingsText() << kLowerScreenSettingsText << kRidingStaminaText << kWristMapSettingsText << kWristLiftSettingsText << kHandSteadinessSettingsText << kSoundSettingsText << kAreaNameSettingsText << kHudSettingsText << kLateHeadSettingsText << kSmoothnessSettingsText << FrameCapSettingsText() << kMenuSettingsText << kHeadSettingsText << kCinemaSettingsText << kTitleSettingsText << kDaySpeedSettingsText << kWorldScaleSettingsText << kClimbViewSettingsText << kHandsSettingsText << kHudShownSettingsText << kWheelSettingsText << kWheelHoldSettingsText << kCombatSettingsText << kClimbSettingsText << kRoomScaleSettingsText << kLockOnSettingsText << kHudLayerSettingsText << kLightingSettingsText << kFoveationSettingsText << kAdaptiveRateSettingsText << QuestSettingsText();
 #if defined(_WIN32)
             out << kHdTexturesSettingsText << kModels3dSettingsText << kLightingChosenText;
 #endif
@@ -1002,7 +1015,7 @@ void ReadSettings() {
         if (out && !foveationListed) out << kFoveationSettingsText;
         if (out && !adaptiveListed) out << kAdaptiveRateSettingsText;
         if (out && !dynamicListed) out << DynamicResolutionSettingsText();
-        if (out && !questListed) out << kQuestSettingsText;
+        if (out && !questListed) out << QuestSettingsText();
         if (out && !titleListed) out << kTitleSettingsText;
         if (out && !climbViewListed) out << kClimbViewSettingsText;
         if (out && !worldScaleListed) out << kWorldScaleSettingsText;
@@ -1915,6 +1928,28 @@ struct PacingPeak {
     uint32_t Take() { return Value.exchange(0U, std::memory_order_relaxed); }
 };
 PacingPeak gGuestUs, gEyesUs, gGpuUs, gTurnUs, gDrawPeak;
+// How busy the game's and the render thread are, each noted by the thread itself and read by the headset thread
+struct ThreadLoad {
+    ThreadLoadWindow Window;   // Its own thread's
+    std::atomic<float> Load{0.0F}, Work{0.0F};
+    std::atomic<int64_t> At{0};
+    void Note(double busy, double gap) {
+        Load.store(Window.Note(busy, gap), std::memory_order_relaxed);
+        Work.store(Window.Work(), std::memory_order_relaxed);
+        At.store(std::chrono::steady_clock::now().time_since_epoch().count(), std::memory_order_relaxed);
+    }
+    // Nothing once its frames have stopped for half a second
+    [[nodiscard]] float Now(int64_t now) const {
+        return Fresh(now) ? Load.load(std::memory_order_relaxed) : 0.0F;
+    }
+    // Seconds at work on a picture
+    [[nodiscard]] float WorkNow(int64_t now) const { return Fresh(now) ? Work.load(std::memory_order_relaxed) : 0.0F; }
+    [[nodiscard]] bool Fresh(int64_t now) const { return now - At.load(std::memory_order_relaxed) < 500000000LL; }
+};
+ThreadLoad gGameLoad, gRenderLoad;
+std::atomic<bool> gGameHeld{true};
+// The GPU's time on the latest picture it needed longer for than pictures are apart (TakeHeavyPicture)
+std::atomic<uint32_t> gHeavyPictureUs{0U};
 // The share of each side NextPictureLevel chose for the resolution test's picture (0: the level's own scale)
 std::atomic<float> gPictureShareDrawn{0.0F};
 // The left eye's drawn part of the latest eyes' picture, in the headset image's pixels (NotePictureParts)
@@ -3268,6 +3303,43 @@ void NoteGuestSeconds(double seconds) {
         S().ReadGuest.store(static_cast<float>(std::min(1.0, busy / second)));
         busy = 0.0, since = now;
     }
+}
+
+void NoteGameThreadTime(double busy, double gap, bool held) {
+    gGameHeld.store(held, std::memory_order_relaxed);
+    gGameLoad.Note(busy, gap);
+}
+
+void NoteRenderThreadTime(double busy, double gap) { gRenderLoad.Note(busy, gap); }
+
+bool TakeHeavyPicture(float* gpuMs) {
+    enum class Mode { Off, Heavy, Test };
+    static const Mode mode = [] {
+        const char* text = std::getenv("TRIAEVUM_VR_HEAVY_PICTURES");
+        const std::string_view value = text != nullptr ? text : "";
+        if (value == "0") return Mode::Off;
+        if (value == "test") return Mode::Test;
+#if defined(__ANDROID__)
+        return Mode::Heavy;
+#else
+        return value == "1" ? Mode::Heavy : Mode::Off;
+#endif
+    }();
+    if (mode == Mode::Off) return false;
+    const uint32_t us = gHeavyPictureUs.exchange(0U, std::memory_order_relaxed);
+    if (us == 0U && mode != Mode::Test) return false;
+    // Measuring a picture's draws takes the render thread some time of its own: a few seconds apart, not in an area's
+    // first seconds, and a hundred a session at most
+    static auto last = std::chrono::steady_clock::time_point{};
+    static uint32_t taken = 0U;
+    const auto now = std::chrono::steady_clock::now();
+    if (taken >= 100U || (taken != 0U && now - last < std::chrono::seconds(3)) ||
+        now.time_since_epoch().count() - gSceneChangeNs.load() < 5000000000LL)
+        return false;
+    last = now;
+    ++taken;
+    *gpuMs = static_cast<float>(us) * 0.001F;
+    return true;
 }
 
 bool EnhancedLightingOn() {
@@ -5108,7 +5180,7 @@ bool PaintSpaceWarp(XrSession session, Swapchain motion[2], Swapchain depth[2], 
 }
 
 // SpaceWarp's real motion vectors (the renderer's motion pass, gfx_vulkan_vr_motion.cpp): a new picture that has
-// them - its slot's motion and depth images, both eyes side by side, each eye's part the swapchains' size - is
+// them - its slot's motion and depth images, a layer an eye, the swapchains' size - is
 // copied into an image of each eye's motion and depth swapchains (all of it, margin too, as in
 // TimeSplitters 2 VR: the runtime reads round the named rect). A picture shown again, or one without them, gets zero motion and far depth once (the runtime
 // otherwise moves the same picture on again). Submitted on the headset's queue before the images are released
@@ -5188,14 +5260,13 @@ bool HandSpaceWarpMotion(Swapchain motion[2], Swapchain depth[2], const HeldShow
             const VkImage depthImage = depthChain->Images[index[eye][1]];
             if (real) {
                 VkImageCopy region{};
-                region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-                region.srcOffset = {static_cast<int32_t>(eye * colorChain->Width), 0, 0};
-                region.dstSubresource = region.srcSubresource;
+                region.srcSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, static_cast<uint32_t>(eye), 1};
+                region.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
                 region.extent = {colorChain->Width, colorChain->Height, 1};
                 vkCmdCopyImage(command, picture.MotionColor, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, colorImage,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
-                region.srcSubresource = {depthAspect, 0, 0, 1};
-                region.dstSubresource = region.srcSubresource;
+                region.srcSubresource = {depthAspect, 0, static_cast<uint32_t>(eye), 1};
+                region.dstSubresource = {depthAspect, 0, 0, 1};
                 vkCmdCopyImage(command, picture.MotionDepth, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, depthImage,
                                VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
             } else {
@@ -5922,8 +5993,9 @@ bool LowerScreenPanel(XrSession session, const Hand& hand, XrSpace local, int64_
 }
 
 // A standalone headset's CPU and GPU levels (vr.cfg cpu_level, gpu_level; XR_EXT_performance_settings),
-// asked for as the session becomes ready, on each focus and when the settings change
-void ApplyPerformanceLevels(XrSession session, const char* when) {
+// asked for as the session becomes ready, on each focus and when the settings change. The CPU's boost is asked for
+// only while `boost` (vr_cpu_boost.h): sustained high otherwise
+void ApplyPerformanceLevels(XrSession session, const char* when, bool boost) {
     auto& x = X();
     if (x.SetPerformanceLevel == nullptr) return;
     const auto level = [](int value) {
@@ -5935,9 +6007,11 @@ void ApplyPerformanceLevels(XrSession session, const char* when) {
         return value <= 0 ? "power savings" : value == 1 ? "sustained low" : value == 2 ? "sustained high" : "boost";
     };
     const auto& settings = Fast::Vr::CurrentSettings();
-    const XrResult cpu = x.SetPerformanceLevel(session, XR_PERF_SETTINGS_DOMAIN_CPU_EXT, level(settings.CpuLevel));
+    const int cpuLevel = settings.CpuLevel >= 3 && !boost ? 2 : settings.CpuLevel;
+    const XrResult cpu = x.SetPerformanceLevel(session, XR_PERF_SETTINGS_DOMAIN_CPU_EXT, level(cpuLevel));
     const XrResult gpu = x.SetPerformanceLevel(session, XR_PERF_SETTINGS_DOMAIN_GPU_EXT, level(settings.GpuLevel));
-    Fast::Vr::Log("%s: CPU %s (%s), GPU %s (%s) asked for", when, name(settings.CpuLevel), XrError(cpu),
+    Fast::Vr::Log("%s: CPU %s%s (%s), GPU %s (%s) asked for", when, name(cpuLevel),
+                  cpuLevel != settings.CpuLevel ? ", boost when it is short of time" : "", XrError(cpu),
                   name(settings.GpuLevel), XrError(gpu));
 }
 
@@ -6064,6 +6138,8 @@ void HeadsetThread() {
     chains[kHudSet].Name = "HUD";
     HeldShown shown[kSets];
     bool running = false, lost = false, exitRequested = false, focused = false;
+    Fast::Vr::CpuBoostControl cpuBoost;
+    std::chrono::steady_clock::time_point boostStart{};   // the first frame the boost was looked at
     std::chrono::steady_clock::time_point recentreAgainAt{};   // The headset's own recentre, below
     XrTime recentreAfterTime = 0, lastDisplayTime = 0;
     // latency: the game camera's pose to its picture's display; renderLatency: the renderer's late
@@ -6155,7 +6231,34 @@ void HeadsetThread() {
         }
         if (exitRequested && (!running || std::chrono::steady_clock::now() > stopAt)) break;
         // The settings window's VR tab changed the CPU or GPU level: asked for now
-        if (running && s.PerfLevelsChanged.exchange(false)) ApplyPerformanceLevels(session, "settings");
+        if (running && s.PerfLevelsChanged.exchange(false)) ApplyPerformanceLevels(session, "settings", cpuBoost.On());
+        // The CPU's boost, where the settings allow it: on while a thread is short of time, in any area
+        if (running && x.SetPerformanceLevel != nullptr && Fast::Vr::CurrentSettings().CpuLevel >= 3) {
+            using State = Fast::Vr::CpuBoostControl::State;
+            const auto boostNow = std::chrono::steady_clock::now();
+            if (boostStart == std::chrono::steady_clock::time_point{}) boostStart = boostNow;
+            const double seconds = std::chrono::duration<double>(boostNow - boostStart).count();
+            const int64_t nowNs = boostNow.time_since_epoch().count();
+            const float game = Fast::Vr::gGameLoad.Now(nowNs), render = Fast::Vr::gRenderLoad.Now(nowNs);
+            const State state = seconds < 15.0 ? State::Starting
+                                : Fast::Vr::gGameHeld.load(std::memory_order_relaxed) ? State::Held
+                                : nowNs - Fast::Vr::gSceneChangeNs.load() < 5000000000LL ? State::Arriving : State::Play;
+            const bool was = cpuBoost.On();
+            const float rate = static_cast<float>(Fast::Vr::DynamicResolutionRateHz());
+            const float gpu = Fast::Vr::gGpuBusyMs.load() * rate / 1000.0F;
+            const float work = std::max(Fast::Vr::gGameLoad.WorkNow(nowNs), Fast::Vr::gRenderLoad.WorkNow(nowNs)) * rate;
+            const bool on = cpuBoost.Update(seconds, state, std::max(game, render), work, gpu);
+            if (on != was) {
+                const XrResult asked = x.SetPerformanceLevel(
+                    session, XR_PERF_SETTINGS_DOMAIN_CPU_EXT,
+                    on ? XR_PERF_SETTINGS_LEVEL_BOOST_EXT : XR_PERF_SETTINGS_LEVEL_SUSTAINED_HIGH_EXT);
+                char after[32] = "";
+                if (!on) std::snprintf(after, sizeof(after), " after %.1f s", cpuBoost.OnFor());
+                Log("CPU boost %s%s (%s): the game thread %.0f%% busy, the render thread %.0f%%, the GPU %.0f%%, a picture's work "
+                    "%.0f%% of its time; %.1f s of it saved up", on ? "asked for" : "let go", after, XrError(asked),
+                    game * 100.0F, render * 100.0F, gpu * 100.0F, work * 100.0F, cpuBoost.Credit());
+            }
+        }
 #if defined(__ANDROID__)
         // The game's, render and headset threads for the runtime's scheduler, as they register
         static uint32_t toldThreads = ~0U;
@@ -6240,7 +6343,7 @@ void HeadsetThread() {
                 // Majora's Mask VR (Quest): the runtime may defer a READY-state request until the app
                 // owns the foreground, so the refresh rate and the sustained CPU/GPU levels are asked
                 // for again on each focus transition (never per frame)
-                const auto standalone = [&](const char* when) { ApplyPerformanceLevels(session, when); };
+                const auto standalone = [&](const char* when) { ApplyPerformanceLevels(session, when, cpuBoost.On()); };
                 // The refresh rate to ask for: Application SpaceWarp's while it is on - the game draws half of it -
                 // else the frame cap; 0 leaves the headset's own
                 const auto refreshAsked = [&] {
@@ -8444,8 +8547,8 @@ bool TakeGpuWatch(uint32_t* count, double* busy, double* busyMax, double* turn, 
 // pictures paced to a share of the headset's rate, a picture is shown a fixed number of headset
 // frames after the one it was submitted in - counted in the headset's own frames, so no picture
 // lands a frame early or late by a millisecond (a wait measured in time does). That number is
-// what the GPU's time on a picture needs (with a fifth to spare and 2 ms), at least 2 and at most a
-// picture's own share of frames; it rises at once and falls only with a millisecond more to spare.
+// what the GPU's time on a picture needs, at least 2 and at most a picture's own share of frames; it rises
+// at once and falls only once there has been time to spare for a while (vr_picture_latch.h).
 // A picture the GPU has not finished by then is shown when it is. TRIAEVUM_VR_LATCH=0: each picture
 // is shown as soon as it is finished.
 bool PictureDue(uint64_t value) {
@@ -8461,44 +8564,27 @@ bool PictureDue(uint64_t value) {
     const uint32_t share = std::max(2U, (headset + paced / 2U) / paced);
     const float period = 1000.0F / static_cast<float>(headset);
     const float gpu = Fast::Vr::gGpuBusyMs.load();
-    static uint32_t frames = 2U;
     // Submitted before the wait - SubmitBeforeHeadsetWait - its GPU time starts its recording's time into
     // the frame it was submitted in: the beat allows for that too, and may come up to two frames after the
     // picture's share. Pictures still come a share of frames apart, so each is shown as long.
     const bool first = Fast::Vr::SubmitBeforeHeadsetWait();
     const float after = first ? std::max(0.0F, Fast::Vr::gSubmitAfterTickMs.load()) : 0.0F;
     const uint32_t most = share + (first ? std::min(2U, static_cast<uint32_t>(std::ceil(after / period))) : 0U);
-    const auto needs = [&](float spare) {
-        return static_cast<uint32_t>(
-            std::clamp(std::ceil((gpu * 1.2F + 2.0F + after + spare) / period), 2.0F, static_cast<float>(most)));
-    };
-    // Each change of the number shows one picture a headset frame longer or shorter, and a GPU time on the
-    // line between two counts (16.85 ms between 2 and 3 frames at 90 Hz) would change it again and again.
-    // So it rises at once, but falls only once fewer frames have been enough, with 1.5 ms to spare, for
-    // three seconds running.
-    static auto fewerSince = std::chrono::steady_clock::time_point{};
-    const uint32_t framesBefore = frames;
-    if (gpu <= 0.0F) frames = share, fewerSince = {};
-    else if (needs(0.0F) > frames) frames = needs(0.0F), fewerSince = {};
-    else if (needs(1.5F) < frames) {
-        const auto nowTime = std::chrono::steady_clock::now();
-        if (fewerSince == std::chrono::steady_clock::time_point{}) fewerSince = nowTime;
-        else if (nowTime - fewerSince >= std::chrono::seconds(3)) frames = needs(1.5F), fewerSince = {};
-    } else fewerSince = {};
-    // With early submission, a small change around one refresh can lower "most" from four to
-    // three and bypass the settling time above. Let that reduction use the same timer as the GPU
-    // estimate. Keep the absolute limit, and honour other rates and submission modes immediately.
-    static const bool stableCap = [] {
-        // On a Quest 3 at 120/60, jitter around 8.33 ms would otherwise bypass the settling
-        // interval. TRIAEVUM_VR_STABLE_LATCH=0 turns the cap off for latency comparisons.
+    // With SpaceWarp at 120/60 the headset's frames come in pairs: the number moves by two and settles for
+    // longer (vr_picture_latch.h). TRIAEVUM_VR_STABLE_LATCH=0 turns that off for latency comparisons.
+    static const bool stable = [] {
         const char* value = std::getenv("TRIAEVUM_VR_STABLE_LATCH");
         const bool enabled = value ? std::string_view(value) == "1"
                                    : Fast::Vr::DetectedHeadset() == Fast::Vr::Headset::Quest3;
-        Log("120/60 SpaceWarp latch cap settling %s", enabled ? "enabled" : "disabled");
+        Log("120/60 SpaceWarp latch settling in pairs %s", enabled ? "enabled" : "disabled");
         return enabled;
     }();
-    const bool settle = stableCap && first && headset == 120U && paced == 60U && s.SpaceWarpPacing.load();
-    frames = std::min(frames, settle ? share + 2U : most);
+    const bool pairs = stable && first && headset == 120U && paced == 60U && s.SpaceWarpPacing.load();
+    static Fast::Vr::PictureLatch control;
+    const uint32_t framesBefore = control.Frames();
+    const uint32_t frames = control.Update(
+        std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count(), gpu, after, period,
+        share, most, pairs);
     if (frames != framesBefore) gLatchChanges.fetch_add(1U, std::memory_order_relaxed);
     gLatchFrames.store(frames, std::memory_order_relaxed);
     uint64_t now = 0U;
@@ -8592,6 +8678,9 @@ void GpuWatchLoop() {
                     if (w.Level[slot] >= 0) {
                         Fast::Vr::gGpuUs.Note(static_cast<uint32_t>(busy * 1000.0));
                         Fast::Vr::gTurnUs.Note(static_cast<uint32_t>(turn * 1000.0));
+                        if (const uint32_t paced = Fast::Vr::DynamicResolutionRateHz();
+                            paced != 0U && busy < 100.0 && busy * paced > 1000.0)
+                            Fast::Vr::gHeavyPictureUs.store(static_cast<uint32_t>(busy * 1000.0), std::memory_order_relaxed);
                     }
                     ++w.Count;
                     w.BusySum += busy, w.BusyMax = std::max(w.BusyMax, busy);

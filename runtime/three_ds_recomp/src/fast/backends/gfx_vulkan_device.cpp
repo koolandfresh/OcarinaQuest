@@ -808,6 +808,20 @@ void GfxRenderingAPIVulkan::CreateLogicalDevice() {
         dynamicRendering.pNext = featureChain;
         featureChain = &dynamicRendering;
     }
+    // VR: SpaceWarp's motion pass draws both eyes at once
+    VkPhysicalDeviceMultiviewFeatures multiview{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MULTIVIEW_FEATURES};
+    if (Vr::Requested()) {
+        VkPhysicalDeviceFeatures2 query{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2};
+        query.pNext = &multiview;
+        RequiredInstanceCommand<PFN_vkGetPhysicalDeviceFeatures2>(mInstance, "vkGetPhysicalDeviceFeatures2")(
+            mPhysicalDevice, &query);
+        mMultiviewEnabled = multiview.multiview == VK_TRUE;
+        multiview.multiviewGeometryShader = multiview.multiviewTessellationShader = VK_FALSE;
+    }
+    if (mMultiviewEnabled) {
+        multiview.pNext = featureChain;
+        featureChain = &multiview;
+    }
     if (mExtendedDynamicStateEnabled) {
         extendedDynamic.pNext = featureChain;
         featureChain = &extendedDynamic;

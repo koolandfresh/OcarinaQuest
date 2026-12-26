@@ -3353,19 +3353,19 @@ bool GfxRenderingAPIVulkan::PassSplitLog() noexcept {
 }
 
 // TRIAEVUM_VR_EYE_ENTRY: how the eyes' atlas takes its old contents as a frame's first scope on it begins.
-// load: read back, as every other target; clear (the default): the colour cleared; clear_all: the colour and
-// the depth cleared. Tests: test_colour clears the colour to magenta, so that whatever a picture does not
-// redraw shows; test_depth clears the depth to the near plane, so that a picture relying on a depth it
-// did not reset itself shows nothing.
+// load: read back, as every other target; clear: the colour cleared; clear_all (the default): the colour and
+// the depth cleared, as the game draws the whole of both anew for every picture. Tests: test_colour clears the
+// colour to magenta, so that whatever a picture does not redraw shows; test_depth clears the depth to the near
+// plane, so that a picture relying on a depth it did not reset itself shows nothing.
 GfxRenderingAPIVulkan::VrEyeEntryMode GfxRenderingAPIVulkan::VrEyeEntry() noexcept {
     static const VrEyeEntryMode mode = [] {
         const char* value = std::getenv("TRIAEVUM_VR_EYE_ENTRY");
-        if (value == nullptr) return VrEyeEntryMode::ClearColor;
+        if (value == nullptr) return VrEyeEntryMode::ClearAll;
         const std::string_view text(value);
         return text == "load" || text == "0" ? VrEyeEntryMode::Load
-             : text == "clear_all" ? VrEyeEntryMode::ClearAll
+             : text == "clear" ? VrEyeEntryMode::ClearColor
              : text == "test_colour" ? VrEyeEntryMode::TestColor
-             : text == "test_depth" ? VrEyeEntryMode::TestDepth : VrEyeEntryMode::ClearColor;
+             : text == "test_depth" ? VrEyeEntryMode::TestDepth : VrEyeEntryMode::ClearAll;
     }();
     return mode;
 }

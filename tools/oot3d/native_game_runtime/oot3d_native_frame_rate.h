@@ -225,6 +225,9 @@ class NativePresentationScheduler {
         uint32_t maximumRefreshBatch = kMaximumGuestRefreshesPerPresentation);
 
     NativePresentationStep Advance(double elapsedSeconds);
+    // Refreshes of the last step that were not run after all: due again at
+    // the next one, within the same bounded debt.
+    void ReturnRefreshes(uint32_t refreshes) noexcept;
     void Reset();
     bool Restore(const NativePresentationSchedulerState& state,
                  std::string* error = nullptr);

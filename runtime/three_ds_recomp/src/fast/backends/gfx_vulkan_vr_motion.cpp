@@ -17,6 +17,11 @@
 // depth is written as 1 - near / w (forward, the far plane at infinity; w is the distance from the eye in game
 // units), the runtime told near in metres.
 //
+// Both eyes are drawn at once (multiview, an image layer an eye). Their uniforms differ in the projection's offset
+// alone, which moves every one of a draw's vertices by the same clip space vector: the vertex program runs on the
+// left eye's uniforms and the right eye's view adds that vector (EyeShift). A draw whose eyes differ in anything
+// else is drawn once for each eye, seen by that eye's view only.
+//
 // The images belong to the picture's slot (direct drawing: one pair a slot), so a picture and its motion can never
 // be mismatched: the headset copies them into SpaceWarp's images when it shows the picture (zero motion when it
 // shows one again).
@@ -27,6 +32,7 @@
 #include "fast/vr/vr_head.h"
 #include "fast/vr/vr_pass_map.h"
 #include "fast/extension/pica_rigid_motion.h"
+#include "fast/extension/pica_uniform_layout.h"
 #include "fast/renderer/shaderc_compiler.h"
 
 #include <array>
@@ -34,6 +40,7 @@
 #include <chrono>
 #include <cmath>
 #include <condition_variable>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
 #include <deque>
@@ -61,28 +68,49 @@ constexpr uint32_t kMaxAttributes = 16U;
 struct MotionPush {
     float RigidMotion[4] = {};
     float Jitter[4] = {};
-    float AcrossFromAtlasY[4] = {};   // x = a * atlas y + b * w; (a, b, 0, 0)
-    float UpFromAtlasX[4] = {};       // y = c * atlas x + d * w; (c, d, 0, 0)
+    float AcrossFromAtlasY[4] = {};   // x = a * atlas y + b * w; the left eye's (a, b), the right eye's
+    float UpFromAtlasX[4] = {};       // y = c * atlas x + d * w; the left eye's (c, d), the right eye's
     float Depth[4] = {};              // Near in game units, the vectors' y sign, the margin's x and y scale
+    // A draw's own: the right eye's clip x, y and w less the left's, in this picture and in the one before
+    // (EyeShift); and which eye sees it (kBothEyes, 0 or 1)
+    struct Eyes {
+        float Current[3] = {};
+        float Only = 0.0F;
+        float Previous[3] = {};
+        float Unused = 0.0F;
+        bool operator==(const Eyes&) const = default;
+    } Draw;
 };
-static_assert(sizeof(MotionPush) == 80U);
+static_assert(sizeof(MotionPush) == 112U);
+constexpr float kBothEyes = -1.0F;
+constexpr uint32_t kEyeViews = 0b11U;   // The pass's views: a layer an eye
 
 constexpr const char* kMotionPushBlock =
     "layout(push_constant) uniform Oot3dDrawState { vec4 rigid_motion; vec4 jitter; } oot3d_draw;\n";
 constexpr const char* kMotionPushBlockWide =
     "layout(push_constant) uniform Oot3dDrawState { vec4 rigid_motion; vec4 jitter; vec4 motion_x; vec4 motion_y; "
-    "vec4 motion_depth; } oot3d_draw;\n";
-// Before the program's last brace: both positions taken to the eye's view, the drawn one into the margin's image
+    "vec4 motion_depth; vec4 motion_eyes; vec4 motion_eyes_before; } oot3d_draw;\n";
+constexpr const char* kMotionVersion = "#version 450\n";
+constexpr const char* kMotionVersionViews = "#version 450\n#extension GL_EXT_multiview : require\n";
+// Before the program's last brace: both positions taken to this view's eye, the drawn one into the margin's image
 constexpr const char* kMotionVertexTail =
     "    {\n"
     "        vec4 oot3d_c = oot3d_current_clip, oot3d_p = oot3d_previous_clip;\n"
-    "        vec4 oot3d_lc = vec4(oot3d_draw.motion_x.x * oot3d_c.y + oot3d_draw.motion_x.y * oot3d_c.w,\n"
-    "                             oot3d_draw.motion_y.x * oot3d_c.x + oot3d_draw.motion_y.y * oot3d_c.w,\n"
+    "        float oot3d_eye = float(gl_ViewIndex);\n"
+    "        oot3d_c.xyw += oot3d_eye * oot3d_draw.motion_eyes.xyz;\n"
+    "        oot3d_p.xyw += oot3d_eye * oot3d_draw.motion_eyes_before.xyz;\n"
+    "        vec2 oot3d_x = mix(oot3d_draw.motion_x.xy, oot3d_draw.motion_x.zw, oot3d_eye);\n"
+    "        vec2 oot3d_y = mix(oot3d_draw.motion_y.xy, oot3d_draw.motion_y.zw, oot3d_eye);\n"
+    "        vec4 oot3d_lc = vec4(oot3d_x.x * oot3d_c.y + oot3d_x.y * oot3d_c.w,\n"
+    "                             oot3d_y.x * oot3d_c.x + oot3d_y.y * oot3d_c.w,\n"
     "                             oot3d_c.w - oot3d_draw.motion_depth.x, oot3d_c.w);\n"
-    "        vec4 oot3d_lp = vec4(oot3d_draw.motion_x.x * oot3d_p.y + oot3d_draw.motion_x.y * oot3d_p.w,\n"
-    "                             oot3d_draw.motion_y.x * oot3d_p.x + oot3d_draw.motion_y.y * oot3d_p.w,\n"
+    "        vec4 oot3d_lp = vec4(oot3d_x.x * oot3d_p.y + oot3d_x.y * oot3d_p.w,\n"
+    "                             oot3d_y.x * oot3d_p.x + oot3d_y.y * oot3d_p.w,\n"
     "                             oot3d_p.w - oot3d_draw.motion_depth.x, oot3d_p.w);\n"
     "        gl_Position = vec4(oot3d_lc.xy * oot3d_draw.motion_depth.zw, oot3d_lc.z, oot3d_lc.w);\n"
+    "        // The other eye's draw: outside this view\n"
+    "        if (oot3d_draw.motion_eyes.w >= 0.0 && oot3d_draw.motion_eyes.w != oot3d_eye)\n"
+    "            gl_Position = vec4(2.0, 2.0, 2.0, 1.0);\n"
     "        oot3d_lc.y *= oot3d_draw.motion_depth.y;\n"
     "        oot3d_lp.y *= oot3d_draw.motion_depth.y;\n"
     "        oot3d_current_clip = oot3d_lc;\n"
@@ -151,6 +179,43 @@ bool MotionVertexInput(VkPhysicalDevice device, const Bindings& bindings, const 
     return usable;
 }
 
+// The right eye's clip x, y and w less the left's for a draw's every vertex, when its eyes' uniforms differ in
+// nothing but the projection rows' offsets: the vertex program's position is those rows by a point whose fourth
+// coordinate is 1, then scaled and flipped as below (the shader generator's). False: they differ in more.
+bool EyeShift(std::span<const uint8_t> left, std::span<const uint8_t> right, float shift[3]) {
+    constexpr size_t kRows = Extension::kPicaPackedVertexFloatOffset, kRow = 4U * sizeof(float);
+    shift[0] = shift[1] = shift[2] = 0.0F;
+    if (left.size() != right.size() || left.size() < kRows + 4U * kRow) return false;
+    if (left.data() == right.data()) return true;
+    if (std::memcmp(left.data(), right.data(), kRows) != 0 ||
+        std::memcmp(left.data() + kRows + 4U * kRow, right.data() + kRows + 4U * kRow, left.size() - kRows - 4U * kRow) != 0)
+        return false;
+    float offset[4] = {};
+    for (size_t row = 0; row < 4U; ++row) {
+        const uint8_t* l = left.data() + kRows + row * kRow;
+        const uint8_t* r = right.data() + kRows + row * kRow;
+        if (std::memcmp(l, r, 3U * sizeof(float)) != 0) return false;
+        float before = 0.0F, after = 0.0F;
+        std::memcpy(&before, l + 3U * sizeof(float), sizeof(float));
+        std::memcpy(&after, r + 3U * sizeof(float), sizeof(float));
+        offset[row] = after - before;
+    }
+    int32_t flipped = 0;
+    float scale[2] = {};
+    std::memcpy(&flipped, left.data() + sizeof(uint32_t), sizeof(flipped));
+    std::memcpy(scale, left.data() + Extension::kPicaPackedVertexClipScaleDeltaOffset, sizeof(scale));
+    shift[0] = offset[0] * (1.0F + scale[0]);
+    shift[1] = offset[1] * (1.0F + scale[1]) * (flipped != 0 ? -1.0F : 1.0F);
+    shift[2] = offset[3];
+    return std::isfinite(shift[0]) && std::isfinite(shift[1]) && std::isfinite(shift[2]);
+}
+
+// A vertex program whose position is known to be the projection's rows by a point in the view
+bool ProjectsViewPoints(const Renderer3ds::PicaVertexShaderHookLayout& hooks) {
+    const auto* transform = hooks.TransformProgram();
+    return transform != nullptr && transform->Available() && transform->ProjectionFirstUniform == 0U;
+}
+
 uint64_t SourceHash(std::string_view text) {
     uint64_t hash = 0xCBF29CE484222325ULL;   // FNV-1a
     for (const char c : text) hash = (hash ^ static_cast<uint8_t>(c)) * 0x100000001B3ULL;
@@ -158,7 +223,7 @@ uint64_t SourceHash(std::string_view text) {
 }
 
 // The file of the pipelines made (vr-motion-pipelines.bin): a header, the compiled vertex programs, the pipelines
-constexpr char kKeptMagic[8] = {'O', 'Q', 'M', 'O', 'T', 'N', '0', '1'};
+constexpr char kKeptMagic[8] = {'O', 'Q', 'M', 'O', 'T', 'N', '0', '2'};   // 02: both eyes at once
 
 } // namespace
 
@@ -170,7 +235,7 @@ struct GfxRenderingAPIVulkan::VrMotionState {
         VkFramebuffer Framebuffer = VK_NULL_HANDLE;
     };
     Target Targets[kMotionTargets];
-    VkExtent2D Inner{}, Margin{}, Whole{};   // An eye's; the images hold both eyes side by side
+    VkExtent2D Inner{}, Margin{}, Whole{};   // An eye's; the images have a layer an eye
     VkFormat DepthFormat = VK_FORMAT_UNDEFINED;
     VkRenderPass RenderPass = VK_NULL_HANDLE;
     VkDescriptorSetLayout SetLayout = VK_NULL_HANDLE;
@@ -190,8 +255,11 @@ struct GfxRenderingAPIVulkan::VrMotionState {
         uint32_t IndexCount = 0;
         int32_t BaseVertex = 0;
         uint32_t VertexCount = 0;
-        size_t UniformFirst = 0;   // in Bytes: left current, left previous, right current, right previous
+        // In Bytes: the left eye's of this picture and of the one before; then the right eye's, unless Shared
+        size_t UniformFirst = 0;
         uint32_t UniformSize = 0;
+        bool Shared = false;       // Drawn once for both eyes, the right one Eyes away
+        MotionPush::Eyes Eyes;
     };
     std::vector<Draw> Draws;
     std::vector<uint8_t> Bytes;
@@ -204,6 +272,8 @@ struct GfxRenderingAPIVulkan::VrMotionState {
         uint64_t Frame = 0;
         uint64_t Program = 0;
         std::vector<uint8_t> Left, Right;
+        bool Shared = false;       // EyeShift's, of these
+        float Shift[3] = {};
     };
     std::map<Renderer3ds::PicaTemporalIdentity, Seen> History;
 
@@ -280,7 +350,7 @@ struct GfxRenderingAPIVulkan::VrMotionState {
 
     // Counts for the log
     uint64_t MotionSets = 0, MotionBinds = 0, MotionRecords = 0, MotionRecordUs = 0;
-    uint64_t Pictures = 0, NotedDraws = 0, Matched = 0, LeftOut = 0, NotReady = 0, DrawnCount = 0;
+    uint64_t Pictures = 0, NotedDraws = 0, Matched = 0, LeftOut = 0, NotReady = 0, DrawnCount = 0, DrawnTwice = 0;
     // The pipelines made ahead and in play (render thread; the worker's atomic)
     uint64_t FromRecipes = 0, FromKept = 0, MetInPlay = 0, AheadLate = 0;
     std::atomic<uint64_t> MadeAhead{0}, MadeInPlay{0}, DriverCompiled{0}, ProgramsCompiled{0}, Failures{0};
@@ -429,6 +499,7 @@ bool GfxRenderingAPIVulkan::VrMotionEnsurePass(VkFormat depthFormat) {
         m.Failed = true;
         return false;
     };
+    if (!mMultiviewEnabled) return fail("the device draws no two views at once");
     {
         VkAttachmentDescription attachments[2]{};
         attachments[0].format = VK_FORMAT_R16G16B16A16_SFLOAT;
@@ -465,7 +536,13 @@ bool GfxRenderingAPIVulkan::VrMotionEnsurePass(VkFormat depthFormat) {
         dependencies[1].dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_ALL_COMMANDS_BIT;
         dependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
         dependencies[1].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_MEMORY_READ_BIT;
+        VkRenderPassMultiviewCreateInfo viewsInfo{VK_STRUCTURE_TYPE_RENDER_PASS_MULTIVIEW_CREATE_INFO};
+        viewsInfo.subpassCount = 1;
+        viewsInfo.pViewMasks = &kEyeViews;
+        viewsInfo.correlationMaskCount = 1;
+        viewsInfo.pCorrelationMasks = &kEyeViews;
         VkRenderPassCreateInfo passInfo{VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO};
+        passInfo.pNext = &viewsInfo;
         passInfo.attachmentCount = 2;
         passInfo.pAttachments = attachments;
         passInfo.subpassCount = 1;
@@ -784,11 +861,14 @@ bool GfxRenderingAPIVulkan::VrMotionFirstSight(const GfxNativePicaDrawView& draw
         auto variant = Extension::BuildPicaVertexInstrumentation(draw.VertexShaderSource, draw.VertexShaderKey,
                                                                   draw.TemporalVertexProgram, true, false);
         const size_t push = variant.Source.find(kMotionPushBlock);
+        const bool versioned = variant.Source.starts_with(kMotionVersion);
         const size_t end = variant.Source.find_last_of('}');
-        program->Usable = variant.Applied && variant.TemporalApplied && push != std::string::npos && end != std::string::npos;
+        program->Usable = variant.Applied && variant.TemporalApplied && versioned && push != std::string::npos &&
+                          end != std::string::npos;
         if (program->Usable) {
             variant.Source.insert(end, kMotionVertexTail);
             variant.Source.replace(push, std::strlen(kMotionPushBlock), kMotionPushBlockWide);
+            variant.Source.replace(0U, std::strlen(kMotionVersion), kMotionVersionViews);
             const uint64_t hash = SourceHash(variant.Source);
             std::scoped_lock lock(m.ProgramMutex);
             if (!program->Spirv.empty() && program->SourceHash != hash) {
@@ -935,6 +1015,14 @@ void GfxRenderingAPIVulkan::VrMotionNote(const GfxNativePicaDrawView& draw, VkBu
     const auto left = draw.VertexUniformBytes;
     const auto right = draw.StereoVertexUniformBytes.empty() ? left : draw.StereoVertexUniformBytes;
     std::span<const uint8_t> leftBefore = left, rightBefore = right;
+    // What the eyes share: this picture's and, where the draw was in it, the one before's
+    float shift[3] = {};
+    const bool shared = EyeShift(left, right, shift) &&
+                        (left.data() == right.data() || ProjectsViewPoints(draw.TemporalVertexProgram.Hooks));
+    bool sharedBefore = shared;
+    MotionPush::Eyes eyes;
+    std::memcpy(eyes.Current, shift, sizeof(shift));
+    std::memcpy(eyes.Previous, shift, sizeof(shift));
     const auto& identity = draw.Composition.TemporalIdentity;
     VrMotionState::Seen* seen = nullptr;
     if (identity.Available()) {
@@ -944,6 +1032,8 @@ void GfxRenderingAPIVulkan::VrMotionNote(const GfxNativePicaDrawView& draw, VkBu
             !m.Cut && Vr::gSceneChangeNs.load() < std::chrono::steady_clock::now().time_since_epoch().count() - 200000000LL) {
             leftBefore = seen->Left;
             rightBefore = seen->Right;
+            sharedBefore = seen->Shared;
+            std::memcpy(eyes.Previous, seen->Shift, sizeof(shift));
             ++m.Matched;
         }
     }
@@ -958,13 +1048,20 @@ void GfxRenderingAPIVulkan::VrMotionNote(const GfxNativePicaDrawView& draw, VkBu
     noted.VertexCount = draw.VertexCount;
     noted.UniformFirst = m.Bytes.size();
     noted.UniformSize = static_cast<uint32_t>(left.size());
-    for (const auto part : {left, leftBefore, right, rightBefore}) m.Bytes.insert(m.Bytes.end(), part.begin(), part.end());
+    noted.Shared = shared && sharedBefore;
+    if (noted.Shared) noted.Eyes = eyes;
+    noted.Eyes.Only = kBothEyes;
+    for (const auto part : {left, leftBefore}) m.Bytes.insert(m.Bytes.end(), part.begin(), part.end());
+    if (!noted.Shared)
+        for (const auto part : {right, rightBefore}) m.Bytes.insert(m.Bytes.end(), part.begin(), part.end());
     m.Draws.push_back(noted);
     if (seen != nullptr) {
         seen->Frame = mFrameCounter;
         seen->Program = draw.CanonicalVertexProgramId;
         seen->Left.assign(left.begin(), left.end());
         seen->Right.assign(right.begin(), right.end());
+        seen->Shared = shared;
+        std::memcpy(seen->Shift, shift, sizeof(shift));
     }
 }
 
@@ -1047,16 +1144,16 @@ bool GfxRenderingAPIVulkan::VrMotionDraw(VkCommandBuffer commandBuffer, VkImage*
                 if (program->Seen && program->Usable) VrMotionDerive(key);
         }
     }
-    // The slot's images, made the first time it is used: colour (RGBA16F) and depth, both eyes side by side
+    // The slot's images, made the first time it is used: colour (RGBA16F) and depth, a layer an eye
     if (m.Targets[slot].Color == VK_NULL_HANDLE) {
         const auto makeImage = [&](VkFormat format, VkImageUsageFlags usage, VkImageAspectFlags aspect, VkImage* image,
                                    VkDeviceMemory* memory, VkImageView* view) {
             VkImageCreateInfo imageInfo{VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO};
             imageInfo.imageType = VK_IMAGE_TYPE_2D;
             imageInfo.format = format;
-            imageInfo.extent = {whole.width * 2U, whole.height, 1U};
+            imageInfo.extent = {whole.width, whole.height, 1U};
             imageInfo.mipLevels = 1;
-            imageInfo.arrayLayers = 1;
+            imageInfo.arrayLayers = 2;
             imageInfo.samples = VK_SAMPLE_COUNT_1_BIT;
             imageInfo.tiling = VK_IMAGE_TILING_OPTIMAL;
             imageInfo.usage = usage | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
@@ -1071,9 +1168,9 @@ bool GfxRenderingAPIVulkan::VrMotionDraw(VkCommandBuffer commandBuffer, VkImage*
             vkBindImageMemory(mDevice, *image, *memory, 0);
             VkImageViewCreateInfo viewInfo{VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO};
             viewInfo.image = *image;
-            viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D;
+            viewInfo.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
             viewInfo.format = format;
-            viewInfo.subresourceRange = {aspect, 0, 1, 0, 1};
+            viewInfo.subresourceRange = {aspect, 0, 1, 0, 2};
             return vkCreateImageView(mDevice, &viewInfo, nullptr, view) == VK_SUCCESS;
         };
         const VkImageAspectFlags depthAspect = depthFormat == VK_FORMAT_D32_SFLOAT ? VK_IMAGE_ASPECT_DEPTH_BIT
@@ -1090,9 +1187,9 @@ bool GfxRenderingAPIVulkan::VrMotionDraw(VkCommandBuffer commandBuffer, VkImage*
             framebufferInfo.renderPass = m.RenderPass;
             framebufferInfo.attachmentCount = 2;
             framebufferInfo.pAttachments = views;
-            framebufferInfo.width = whole.width * 2U;
+            framebufferInfo.width = whole.width;
             framebufferInfo.height = whole.height;
-            framebufferInfo.layers = 1;
+            framebufferInfo.layers = 1;   // The views name the layers
             if (vkCreateFramebuffer(mDevice, &framebufferInfo, nullptr, &target.Framebuffer) != VK_SUCCESS)
                 return fail("its framebuffer could not be made");
         }
@@ -1108,7 +1205,8 @@ bool GfxRenderingAPIVulkan::VrMotionDraw(VkCommandBuffer commandBuffer, VkImage*
     auto& uniforms = m.Uniforms[mCurrentFrame];
     const VkDeviceSize align = std::max<VkDeviceSize>(mUniformBufferAlignment, 16U);
     VkDeviceSize need = 0;
-    for (const auto& noted : m.Draws) need += 4U * ((noted.UniformSize + align - 1U) & ~(align - 1U));
+    for (const auto& noted : m.Draws)
+        need += (noted.Shared ? 2U : 4U) * ((noted.UniformSize + align - 1U) & ~(align - 1U));
     if (uniforms.Size < need) {
         if (uniforms.Buffer != VK_NULL_HANDLE) {
             ::Fast::VrVulkan::DeviceWaitIdle(mDevice);   // With the headset queue held
@@ -1150,8 +1248,8 @@ bool GfxRenderingAPIVulkan::VrMotionDraw(VkCommandBuffer commandBuffer, VkImage*
         return set;
     };
 
-    // The push constants of each eye: the atlas's clip space to the eye's field of view's
-    MotionPush push[2];
+    // The push constants, each eye's: the atlas's clip space to the eye's field of view's
+    MotionPush push;
     const float nearUnits = 0.05F * Vr::UnitsPerMetre();
     for (int eye = 0; eye < 2; ++eye) {
         const float L = std::tan(m.Drawn.Left), R = std::tan(m.Drawn.Right), U = std::tan(m.Drawn.Up), D = std::tan(m.Drawn.Down);
@@ -1161,17 +1259,17 @@ bool GfxRenderingAPIVulkan::VrMotionDraw(VkCommandBuffer commandBuffer, VkImage*
         const float a0 = 0.5F * (L + R), a1 = (m.Flipped ? -0.5F : 0.5F) * (R - L);
         const float b0 = 0.5F * (U + D), b1 = 0.5F * (U - D);
         // the eye's x (-1 at its left) and y (-1 at its top, the image's first row)
-        push[eye].AcrossFromAtlasY[0] = 2.0F * a1 / (r - l);
-        push[eye].AcrossFromAtlasY[1] = (2.0F * a0 - r - l) / (r - l);
-        push[eye].UpFromAtlasX[0] = -2.0F * b1 / (u - d);
-        push[eye].UpFromAtlasX[1] = (u + d - 2.0F * b0) / (u - d);
-        push[eye].Depth[0] = nearUnits;
-        // The vectors' y points down, along the image's rows. Pointing up (GL's, as TimeSplitters 2 VR has it), the
-        // made frames put the bow's and the slingshot's aim marker too high.
-        push[eye].Depth[1] = 1.0F;
-        push[eye].Depth[2] = static_cast<float>(inner.width) / static_cast<float>(whole.width);
-        push[eye].Depth[3] = static_cast<float>(inner.height) / static_cast<float>(whole.height);
+        push.AcrossFromAtlasY[eye * 2] = 2.0F * a1 / (r - l);
+        push.AcrossFromAtlasY[eye * 2 + 1] = (2.0F * a0 - r - l) / (r - l);
+        push.UpFromAtlasX[eye * 2] = -2.0F * b1 / (u - d);
+        push.UpFromAtlasX[eye * 2 + 1] = (u + d - 2.0F * b0) / (u - d);
     }
+    push.Depth[0] = nearUnits;
+    // The vectors' y points down, along the image's rows. Pointing up (GL's, as TimeSplitters 2 VR has it), the
+    // made frames put the bow's and the slingshot's aim marker too high.
+    push.Depth[1] = 1.0F;
+    push.Depth[2] = static_cast<float>(inner.width) / static_cast<float>(whole.width);
+    push.Depth[3] = static_cast<float>(inner.height) / static_cast<float>(whole.height);
 
     const auto& target = m.Targets[slot];
     VkClearValue clears[2]{};
@@ -1179,7 +1277,7 @@ bool GfxRenderingAPIVulkan::VrMotionDraw(VkCommandBuffer commandBuffer, VkImage*
     VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     begin.renderPass = m.RenderPass;
     begin.framebuffer = target.Framebuffer;
-    begin.renderArea = {{0, 0}, {whole.width * 2U, whole.height}};
+    begin.renderArea = {{0, 0}, whole};
     begin.clearValueCount = 2;
     begin.pClearValues = clears;
     vkCmdBeginRenderPass(commandBuffer, &begin, VK_SUBPASS_CONTENTS_INLINE);
@@ -1189,33 +1287,45 @@ bool GfxRenderingAPIVulkan::VrMotionDraw(VkCommandBuffer commandBuffer, VkImage*
     uint8_t* mapped = static_cast<uint8_t*>(uniforms.Mapped);
     VkDeviceSize used = 0;
     VkPipeline bound = VK_NULL_HANDLE;
-    int boundEye = -1;
-    for (int eye = 0; eye < 2; ++eye) {
-        const VkViewport viewport{static_cast<float>(eye * whole.width), 0.0F, static_cast<float>(whole.width),
-                                  static_cast<float>(whole.height), 0.0F, 1.0F};
-        const VkRect2D scissor{{static_cast<int32_t>(eye * whole.width), 0}, whole};
-        vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
-        vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
-        for (const auto& noted : m.Draws) {
-            const auto entry = m.Pipelines.find(noted.PipelineKey);
-            if (entry == m.Pipelines.end() || entry->second->State.load(std::memory_order_acquire) != 1) {
-                if (eye == 0) ++m.NotReady;
-                continue;
-            }
-            const VkPipeline pipeline = entry->second->Pipeline;
-            if (pipeline != bound) {
-                vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
-                bound = pipeline;
-                boundEye = -1;
-            }
-            if (boundEye != eye) {
-                vkCmdPushConstants(commandBuffer, m.Layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(MotionPush), &push[eye]);
-                boundEye = eye;
-            }
-            // This eye's current and previous uniforms
+    const VkViewport viewport{0.0F, 0.0F, static_cast<float>(whole.width), static_cast<float>(whole.height), 0.0F, 1.0F};
+    const VkRect2D scissor{{0, 0}, whole};
+    vkCmdSetViewport(commandBuffer, 0, 1, &viewport);
+    vkCmdSetScissor(commandBuffer, 0, 1, &scissor);
+    push.Draw.Only = kBothEyes;
+    vkCmdPushConstants(commandBuffer, m.Layout, VK_SHADER_STAGE_VERTEX_BIT, 0, sizeof(MotionPush), &push);
+    const auto pushEyes = [&](const MotionPush::Eyes& eyes) {
+        if (eyes == push.Draw) return;
+        push.Draw = eyes;
+        vkCmdPushConstants(commandBuffer, m.Layout, VK_SHADER_STAGE_VERTEX_BIT, offsetof(MotionPush, Draw),
+                           sizeof(MotionPush::Eyes), &push.Draw);
+    };
+    for (const auto& noted : m.Draws) {
+        const auto entry = m.Pipelines.find(noted.PipelineKey);
+        if (entry == m.Pipelines.end() || entry->second->State.load(std::memory_order_acquire) != 1) {
+            ++m.NotReady;
+            continue;
+        }
+        const VkPipeline pipeline = entry->second->Pipeline;
+        if (pipeline != bound) {
+            vkCmdBindPipeline(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            bound = pipeline;
+        }
+        for (uint32_t index = 0; index < noted.BindingCount; ++index)
+            vkCmdBindVertexBuffers(commandBuffer, noted.Bindings[index].first, 1, &noted.Geometry,
+                                   &noted.Bindings[index].second);
+        if (noted.IndexCount != 0U)
+            vkCmdBindIndexBuffer(commandBuffer, noted.Geometry, noted.IndexOffset, VK_INDEX_TYPE_UINT16);
+        // Once for both eyes, or once for each with its own uniforms
+        const int turns = noted.Shared ? 1 : 2;
+        bool drawn = false;
+        for (int turn = 0; turn < turns; ++turn) {
+            auto eyes = noted.Eyes;
+            if (!noted.Shared) eyes.Only = static_cast<float>(turn);
+            pushEyes(eyes);
+            // The current and the previous uniforms
             VkDeviceSize offsets[2];
             for (int part = 0; part < 2; ++part) {
-                const size_t source = noted.UniformFirst + static_cast<size_t>(eye * 2 + part) * noted.UniformSize;
+                const size_t source = noted.UniformFirst + static_cast<size_t>(turn * 2 + part) * noted.UniformSize;
                 offsets[part] = used;
                 std::memcpy(mapped + used, m.Bytes.data() + source, noted.UniformSize);
                 used += (noted.UniformSize + align - 1U) & ~(align - 1U);
@@ -1244,17 +1354,14 @@ bool GfxRenderingAPIVulkan::VrMotionDraw(VkCommandBuffer commandBuffer, VkImage*
             vkCmdBindDescriptorSets(commandBuffer, VK_PIPELINE_BIND_POINT_GRAPHICS, m.Layout, 0, 1, &set,
                                     reuse ? 2U : 0U, reuse ? dynamic : nullptr);
             if (measure) ++m.MotionBinds;
-            for (uint32_t index = 0; index < noted.BindingCount; ++index)
-                vkCmdBindVertexBuffers(commandBuffer, noted.Bindings[index].first, 1, &noted.Geometry,
-                                       &noted.Bindings[index].second);
-            if (noted.IndexCount != 0U) {
-                vkCmdBindIndexBuffer(commandBuffer, noted.Geometry, noted.IndexOffset, VK_INDEX_TYPE_UINT16);
+            if (noted.IndexCount != 0U)
                 vkCmdDrawIndexed(commandBuffer, noted.IndexCount, 1, 0, noted.BaseVertex, 0);
-            } else {
+            else
                 vkCmdDraw(commandBuffer, noted.VertexCount, 1, 0, 0);
-            }
-            if (eye == 0) ++m.DrawnCount;
+            drawn = true;
         }
+        m.DrawnCount += drawn ? 1U : 0U;
+        m.DrawnTwice += drawn && !noted.Shared ? 1U : 0U;
     }
     vkCmdEndRenderPass(commandBuffer);
     if (measure) {
@@ -1322,14 +1429,19 @@ bool GfxRenderingAPIVulkan::VrMotionDraw(VkCommandBuffer commandBuffer, VkImage*
         if (m.Pictures % dumpEvery == 0U || VrVulkan::TakeMotionDumpAsk()) {
             if (readback.Buffer == VK_NULL_HANDLE) readback = CreateReadbackBuffer(colorBytes + depthBytes, &m.ReadbackCoherent[mCurrentFrame]);
             if (readback.Buffer != VK_NULL_HANDLE) {
-                VkBufferImageCopy regions[2]{};
-                regions[0].imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-                regions[0].imageExtent = {width, height, 1};
-                regions[1].bufferOffset = colorBytes;
-                regions[1].imageSubresource = {VK_IMAGE_ASPECT_DEPTH_BIT, 0, 0, 1};
-                regions[1].imageExtent = {width, height, 1};
-                vkCmdCopyImageToBuffer(commandBuffer, target.Color, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.Buffer, 1, &regions[0]);
-                vkCmdCopyImageToBuffer(commandBuffer, target.Depth, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.Buffer, 1, &regions[1]);
+                VkBufferImageCopy regions[2][2]{};   // Colour and depth; the eyes side by side
+                for (uint32_t kind = 0; kind < 2U; ++kind)
+                    for (uint32_t eye = 0; eye < 2U; ++eye) {
+                        auto& region = regions[kind][eye];
+                        region.bufferOffset = (kind != 0U ? colorBytes : 0U) +
+                                              VkDeviceSize(eye) * whole.width * (kind != 0U ? 4U : 8U);
+                        region.bufferRowLength = width;
+                        region.imageSubresource = {kind != 0U ? VkImageAspectFlags(VK_IMAGE_ASPECT_DEPTH_BIT)
+                                                              : VkImageAspectFlags(VK_IMAGE_ASPECT_COLOR_BIT), 0, eye, 1};
+                        region.imageExtent = {whole.width, height, 1};
+                    }
+                vkCmdCopyImageToBuffer(commandBuffer, target.Color, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.Buffer, 2, regions[0]);
+                vkCmdCopyImageToBuffer(commandBuffer, target.Depth, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, readback.Buffer, 2, regions[1]);
                 VkBufferMemoryBarrier barrier{VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER};
                 barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
                 barrier.dstAccessMask = VK_ACCESS_HOST_READ_BIT;
@@ -1346,11 +1458,13 @@ bool GfxRenderingAPIVulkan::VrMotionDraw(VkCommandBuffer commandBuffer, VkImage*
     const auto now = std::chrono::steady_clock::now();
     if (now - m.Told >= std::chrono::seconds(10)) {
         std::fprintf(stderr, "TRIAEVUM_VR SpaceWarp motion pass (10 s): %llu pictures, %llu opaque draws noted, %llu with the "
-                             "picture before's (%.0f%%), %llu drawn, %llu waiting for their pipeline, %llu left out; %zu pipelines\n",
+                             "picture before's (%.0f%%), %llu drawn (%llu of them once for each eye), %llu waiting for their pipeline, "
+                             "%llu left out; %zu pipelines\n",
                      static_cast<unsigned long long>(m.Pictures), static_cast<unsigned long long>(m.NotedDraws),
                      static_cast<unsigned long long>(m.Matched),
                      m.NotedDraws != 0U ? 100.0 * static_cast<double>(m.Matched) / static_cast<double>(m.NotedDraws) : 0.0,
-                     static_cast<unsigned long long>(m.DrawnCount), static_cast<unsigned long long>(m.NotReady),
+                     static_cast<unsigned long long>(m.DrawnCount), static_cast<unsigned long long>(m.DrawnTwice),
+                     static_cast<unsigned long long>(m.NotReady),
                      static_cast<unsigned long long>(m.LeftOut), m.Pipelines.size());
         // Where its pipelines came from, when that changes: made ahead of play (from the recipes at a vertex program's
         // first draw, kept from earlier starts), or met in play (no recipe had them: made then, draws left out meanwhile)
@@ -1382,7 +1496,7 @@ bool GfxRenderingAPIVulkan::VrMotionDraw(VkCommandBuffer commandBuffer, VkImage*
                          static_cast<double>(m.MotionRecordUs) / static_cast<double>(m.MotionRecords));
             m.MotionSets = m.MotionBinds = m.MotionRecords = m.MotionRecordUs = 0;
         }
-        m.NotedDraws = m.Matched = m.DrawnCount = m.NotReady = m.LeftOut = 0;
+        m.NotedDraws = m.Matched = m.DrawnCount = m.DrawnTwice = m.NotReady = m.LeftOut = 0;
     }
     m.Draws.clear();
     m.Bytes.clear();

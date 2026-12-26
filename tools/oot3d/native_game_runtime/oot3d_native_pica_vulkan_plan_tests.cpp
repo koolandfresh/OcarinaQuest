@@ -1403,6 +1403,24 @@ int main() {
         isolatedObject.CameraMatchedDraws = 12;
         isolatedObject.CameraDiscontinuousDraws = 1;
         Require(cameraTracker.Accept(isolatedObject), "one rigid actor reset the whole camera history");
+        // A small room: the HUD's draws came and the walls' translation passed zero, under a smooth camera
+        Oot3dNativeGame::Oot3dPicaVisualTransitionStats smallRoom;
+        smallRoom.TopTargetMatchedDraws = 40;
+        smallRoom.MatchedDrawCoverage = 0.72;
+        smallRoom.MedianNormalizedContinuousDelta = 1.1;
+        smallRoom.CameraMatchedDraws = 38;
+        Oot3dNativeGame::Oot3dPicaVisualContinuityTracker roomTracker;
+        Require(roomTracker.Accept(smallRoom), "a smooth camera in a small room was taken for a cut");
+        Require(roomTracker.CurrentThreshold() == 0.5, "a change accepted for its camera raised the limit");
+        auto roomCut = smallRoom;
+        roomCut.CameraDiscontinuousDraws = 25;
+        Require(!roomTracker.Accept(roomCut), "a camera cut in a small room was interpolated");
+        auto otherRoom = smallRoom;
+        otherRoom.MatchedDrawCoverage = 0.3;
+        Require(!roomTracker.Accept(otherRoom), "another room's draws were interpolated");
+        auto unmeasured = smallRoom;
+        unmeasured.CameraMatchedDraws = 3;
+        Require(!roomTracker.Accept(unmeasured), "a cut without a measured camera was interpolated");
         next = floats;
         next[16][3] = 1;
         floats[16][3] = -1;

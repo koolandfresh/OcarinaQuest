@@ -2657,13 +2657,21 @@ bool NativeA32WindowSession::RunFrame() {
 #endif
   // Held under a host menu: the game's sound for this host frame's time, its frames still held
   if (vrHeldGameSound) RunHeldGameSound(wallElapsedSeconds);
-  const uint32_t guestRefreshIterations =
+  uint32_t guestRefreshIterations =
       std::max<uint32_t>(1U, guestRefreshesDue);
+  // VR: refreshes of a host frame that fell behind may wait for the next picture (VrRefreshBatch)
+  static const bool vrBatchLimit = [] {
+    const char *value = std::getenv("TRIAEVUM_VR_BATCH_LIMIT");
+    return value == nullptr || value[0] != '0';
+  }();
+  const bool vrLimitsBatch = vrPresentationRate != 0U && vrBatchLimit && frameRatePolicyStorage.has_value();
+  uint32_t vrRefreshesPutOff = 0U;
+  vrRefreshBatch.Begin(vrHostFrameWaited > 0.002);
   for (uint32_t guestRefreshIndex = 0;
        guestRefreshIndex < guestRefreshIterations; ++guestRefreshIndex) {
     const bool advanceGuest = guestRefreshIndex < guestRefreshesDue &&
         !(freezeFrame != 0U && frameCount >= freezeFrame);
-    const bool presentHostFrame =
+    bool presentHostFrame =
         guestRefreshIndex + 1U == guestRefreshIterations;
     if (advanceGuest) {
       if (!SampleGuestRefreshInput(
@@ -2678,7 +2686,21 @@ bool NativeA32WindowSession::RunFrame() {
       if (!UpdateGuestServicesForRefresh(topScreenStartRoutingEligible, inputFrame)) {
         break;
       }
+      const auto refreshStarted = std::chrono::steady_clock::now();
+      const uint64_t updatesBefore = vrLimitsBatch ? frameRatePolicyStorage->Stats().GameStateUpdatesObserved : 0U;
       RunGuestRefresh();
+      if (vrLimitsBatch) {
+        vrRefreshBatch.Ran(SecondsSince(refreshStarted),
+                           frameRatePolicyStorage->Stats().GameStateUpdatesObserved != updatesBefore);
+        const uint32_t left = guestRefreshIterations - guestRefreshIndex - 1U;
+        if (left != 0U && vrRefreshBatch.StopHere(left + presentationStep.DeferredGuestRefreshes,
+                                                  1.0 / static_cast<double>(vrPresentationRate))) {
+          presentationScheduler.ReturnRefreshes(left);
+          vrRefreshesPutOff = left;
+          guestRefreshIterations -= left;
+          presentHostFrame = true;
+        }
+      }
       // VR: the refresh a new top-screen frame completed in (its display transfer is the one the screen
       // shows now): the game time of that frame for the interpolation samples (VrSampleClock)
       if (vrPresentationRate != 0U) {
@@ -3243,6 +3265,11 @@ bool NativeA32WindowSession::RunFrame() {
       stages[Monitor::kRenderPicture] = vrRenderPictureSeconds;
       stages[Monitor::kRenderEnd] = endSeconds;
       stages[Monitor::kRenderOther] = std::max(0.0, busy - vrRenderStartSeconds - vrRenderPictureSeconds - endSeconds);
+      // Its work alone: not the waits for the GPU and an image, nor for the game thread's part of the picture
+      static std::chrono::steady_clock::time_point lastRenderEnd{};
+      if (lastRenderEnd != std::chrono::steady_clock::time_point{})
+        Fast::Vr::NoteRenderThreadTime(vrRenderPictureSeconds + endSeconds, seconds(lastRenderEnd, waitEnd));
+      lastRenderEnd = waitEnd;
       if (!vrPacing.HasPendingPicture()) vrPacing.Interrupt();
       vrPacing.EndPicture(stages, seconds(waitStart, waitEnd), VrPaceTrace());
       vrRenderBegin = {};
@@ -3262,6 +3289,42 @@ bool NativeA32WindowSession::RunFrame() {
   }
   ++presentationFrameCount;
   ++runFrameCount;
+  if (vrPresentationRate != 0U) {
+    // VR: how busy this thread was: all of the time since the last host frame's end but its waits
+    const auto waits = renderStream.Waits();
+    const uint64_t waited =
+        waits.DrainNanoseconds + waits.FramesInFlightNanoseconds + waits.FrameEndBackPressureNanoseconds;
+    const auto end = std::chrono::steady_clock::now();
+    vrHostFrameWaited = static_cast<double>(waited - vrStreamWaitNanoseconds) * 1.0e-9;
+    if (vrThreadTimeEnd != std::chrono::steady_clock::time_point{}) {
+      const double gap = std::chrono::duration<double>(end - vrThreadTimeEnd).count();
+      const double idle = vrHostFrameWaited + std::chrono::duration<double>(mainWorkIdle).count();
+      Fast::Vr::NoteGameThreadTime(gap - idle, gap, guestHeld);
+    }
+    vrThreadTimeEnd = end;
+    vrStreamWaitNanoseconds = waited;
+    // Every ten seconds with any: the host frames that ran several refreshes, and those that put some off
+    struct CatchUp {
+      uint32_t Two = 0U, Three = 0U, PutOff = 0U, Behind = 0U;
+      std::chrono::steady_clock::time_point Since = std::chrono::steady_clock::now();
+    };
+    static CatchUp catchUp;
+    if (guestRefreshesDue != 0U && !guestHeld) {
+      const uint32_t ran = guestRefreshesDue - vrRefreshesPutOff;
+      catchUp.Two += ran == 2U ? 1U : 0U;
+      catchUp.Three += ran > 2U ? 1U : 0U;
+      catchUp.PutOff += vrRefreshesPutOff != 0U ? 1U : 0U;
+      catchUp.Behind = std::max(catchUp.Behind, presentationStep.DeferredGuestRefreshes + vrRefreshesPutOff);
+    }
+    if (end - catchUp.Since >= std::chrono::seconds(10)) {
+      if (catchUp.Three != 0U || catchUp.PutOff != 0U)
+        std::fprintf(stderr,
+                     "TRIAEVUM_VR catch-up (10 s): %u pictures after two refreshes, %u after three, %u with refreshes "
+                     "put off to the next; %u refreshes behind at most\n",
+                     catchUp.Two, catchUp.Three, catchUp.PutOff, catchUp.Behind);
+      catchUp = CatchUp{};
+    }
+  }
   // VR pacing: this host frame's stages, given to the next one's start gap (VrPacingMonitor)
   if (vrPresentationRate != 0U) {
     using Monitor = Oot3dNativeGame::VrPacingMonitor;

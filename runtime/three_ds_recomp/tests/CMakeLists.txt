@@ -46,6 +46,11 @@ target_compile_features(vr_picture_scale_tests PRIVATE cxx_std_20)
 target_include_directories(vr_picture_scale_tests PRIVATE ../include)
 add_test(NAME vr_picture_scale_tests COMMAND vr_picture_scale_tests)
 
+add_executable(vr_cpu_boost_tests vr_cpu_boost_tests.cpp)
+target_compile_features(vr_cpu_boost_tests PRIVATE cxx_std_20)
+target_include_directories(vr_cpu_boost_tests PRIVATE ../include)
+add_test(NAME vr_cpu_boost_tests COMMAND vr_cpu_boost_tests)
+
 add_executable(pica_spirv_shading_rate_tests pica_spirv_shading_rate_tests.cpp)
 target_compile_features(pica_spirv_shading_rate_tests PRIVATE cxx_std_20)
 target_include_directories(pica_spirv_shading_rate_tests PRIVATE ../include)

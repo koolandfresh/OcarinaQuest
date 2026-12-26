@@ -600,6 +600,12 @@ private:
   uint64_t vrFrameRefresh = 0U, vrTopCompletionSeen = 0U;
   std::array<double, Oot3dNativeGame::VrPacingMonitor::kStageCount> vrHostStages{};
   std::chrono::steady_clock::time_point vrHostFrameEnd{};
+  Oot3dNativeGame::VrRefreshBatch vrRefreshBatch;
+  // The game thread's waits for the render thread: all up to the last host frame's end, those of that host frame
+  // (seconds), and its end
+  uint64_t vrStreamWaitNanoseconds = 0U;
+  double vrHostFrameWaited = 0.0;
+  std::chrono::steady_clock::time_point vrThreadTimeEnd{};
   Oot3dNativeGame::VrSampleClock vrSampleClock;
   Oot3dNativeGame::VrPacingMonitor vrPacing;
   std::chrono::steady_clock::time_point vrRenderBegin{};
