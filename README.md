@@ -59,6 +59,8 @@ I heavily recommended using a usb c power bank while playing.
 
 - **Randomizer** Fully featured - everything included from the N64 one.
 
+- **High Resolution Texture Packs** - on both Quest 3 and PCVR
+
 -  **3D binaural surround sound** 
 
 - **All weapons fully implemented into VR**, such as real bow and slingshot motions. Icons beside the bow show which magic arrow you have picked
