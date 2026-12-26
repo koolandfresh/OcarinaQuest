@@ -79,9 +79,24 @@ You can change both later under **Settings > Gameplay > World**, where you can a
 
 ![The new World options in the settings menu](screenshots/world-options.webp)
 
-## HD texture packs on PCVR
+## HD texture packs
 
-From version 1.1, the Windows PCVR version can use your own HD texture pack. Put a pack in the Azahar (Citra) custom texture format in a folder named `Textures` next to `OcarinaQuest-VR.exe`, then turn it on or off under **Settings > Graphics > HD textures**. No texture pack is included. The screenshots below were taken on PCVR with a texture pack loaded.
+You can use your own HD texture pack on Windows PCVR from version 1.1, and on Quest 3 from version 1.3.8. It needs to be in the Azahar (Citra) custom texture format. No texture pack is included. Turn it on or off under **Settings > Graphics > HD textures**.
+
+**Windows PCVR:** put the pack in a folder named `Textures` next to `OcarinaQuest-VR.exe`, then restart the game.
+
+**Quest 3:**
+
+1. Start the game once, then close it.
+2. Unpack the texture pack on your computer.
+3. Connect the headset with a USB cable, and allow file access when the headset asks.
+4. On your computer, open the headset's storage and go to `Android/data/org.ocarinaquest.release/files`.
+5. Make a folder there named `Textures` and copy the pack into it.
+6. Start the game again.
+
+You don't need to shrink a large pack for the Quest 3. The game reduces its pictures to fit the headset's memory as it loads them, but the pack still takes up its full size in storage. Use the USB cable, as the game can't read folders that were copied over with adb.
+
+The screenshots below were taken on PCVR with a texture pack loaded.
 
 | | |
 |---|---|
