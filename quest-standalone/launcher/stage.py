@@ -7,7 +7,7 @@ if variant not in ('preview','device','seeded') or len(sys.argv) > 2:
     raise SystemExit('Expected preview, device or seeded')
 release = variant != 'preview'
 seeded = variant != 'device'
-version = {'device': 109, 'seeded': 143, 'preview': 110}[variant]
+version = {'device': 109, 'seeded': 144, 'preview': 110}[variant]
 src=lab.parents[1]
 root=src.parent
 build=Path.cwd()

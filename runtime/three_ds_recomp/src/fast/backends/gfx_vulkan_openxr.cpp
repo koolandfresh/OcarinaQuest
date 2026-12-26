@@ -5009,6 +5009,26 @@ std::vector<uint8_t> AreaNamePixels(const Fast::Vr::AreaNameCard& card, uint32_t
     }
     return out;
 }
+
+// A premultiplied picture with a layer's colour scale put into it (`light` its colour's, `alpha` its alpha's), for a
+// runtime without XR_KHR_composition_layer_color_scale_bias. The runtime scales the light itself and every swapchain
+// here is sRGB (EnsureSwapchain), so the colour is decoded, scaled and coded again.
+std::vector<uint8_t> ScaledPixels(const std::vector<uint8_t>& pixels, float light, float alpha) {
+    std::array<uint8_t, 256> colour{}, cover{};
+    for (int i = 0; i < 256; ++i) {
+        const float value = float(i) / 255.0F;
+        const float linear = (value <= 0.04045F ? value / 12.92F : std::pow((value + 0.055F) / 1.055F, 2.4F)) * light;
+        const float scaled = linear <= 0.0031308F ? linear * 12.92F : 1.055F * std::pow(linear, 1.0F / 2.4F) - 0.055F;
+        colour[i] = uint8_t(std::lround(std::clamp(scaled, 0.0F, 1.0F) * 255.0F));
+        cover[i] = uint8_t(std::lround(std::clamp(value * alpha, 0.0F, 1.0F) * 255.0F));
+    }
+    std::vector<uint8_t> out(pixels.size());
+    for (size_t i = 0; i + 3U < pixels.size(); i += 4U) {
+        for (size_t channel = 0; channel < 3U; ++channel) out[i + channel] = colour[pixels[i + channel]];
+        out[i + 3U] = cover[pixels[i + 3U]];
+    }
+    return out;
+}
 } // namespace
 
 void DumpAreaNameCard(const Fast::Vr::AreaNameCard& card) {
@@ -6125,6 +6145,9 @@ void HeadsetThread() {
     uint64_t sideCardsPainted = 0;
     uint64_t areaNamePainted = 0;
     int areaNameScalePainted = 0;
+    // Without the runtime's colour scale: the card's picture before its fade, and the fade painted into it last
+    std::vector<uint8_t> areaNamePlain;
+    int areaNameLightPainted = -1, areaNameAlphaPainted = -1;
     Swapchain aimChain;
     aimChain.Name = "aim marker";
     bool aimPainted = false;
@@ -7095,6 +7118,9 @@ void HeadsetThread() {
             static Fast::Vr::AreaNameCard areaName;
             static XrCompositionLayerQuad areaNameQuad{XR_TYPE_COMPOSITION_LAYER_QUAD};
             static XrCompositionLayerColorScaleBiasKHR areaNameFade{XR_TYPE_COMPOSITION_LAYER_COLOR_SCALE_BIAS_KHR};
+            // The card's fade: its colour by brightness x alpha, its alpha by alpha
+            const auto areaNameAlpha = [&] { return std::clamp(areaName.Colour[3], 0.0F, 1.0F); };
+            const auto areaNameLight = [&] { return std::clamp(areaName.Colour[0], 0.0F, 1.0F) * areaNameAlpha(); };
             const auto areaNameReady = [&](bool inCinema) {
                 if (menuOpen || menuOnScreen || menuPlaced ||
                     layerCount >= static_cast<uint32_t>(std::size(layers)) || !Fast::Vr::LatestAreaNameCard(&areaName) ||
@@ -7105,9 +7131,16 @@ void HeadsetThread() {
                                cardHeight = areaName.Height * static_cast<uint32_t>(scale);
                 const VkFormat areaFormat = chains[kHudSet].SourceFormat != VK_FORMAT_UNDEFINED ? chains[kHudSet].SourceFormat
                                                                                                 : (*mainChain).SourceFormat;
+                const int lightStep = static_cast<int>(std::lround(areaNameLight() * 255.0F)),
+                          alphaStep = static_cast<int>(std::lround(areaNameAlpha() * 255.0F));
                 if ((areaName.Hash != areaNamePainted || scale != areaNameScalePainted) && areaFormat != VK_FORMAT_UNDEFINED) {
                     const bool bgra = areaFormat == VK_FORMAT_B8G8R8A8_SRGB || areaFormat == VK_FORMAT_B8G8R8A8_UNORM;
-                    const auto pixels = AreaNamePixels(areaName, static_cast<uint32_t>(scale), bgra);
+                    auto pixels = AreaNamePixels(areaName, static_cast<uint32_t>(scale), bgra);
+                    if (!x.ColorScaleExtension) {
+                        areaNamePlain = std::move(pixels);
+                        pixels = ScaledPixels(areaNamePlain, areaNameLight(), areaNameAlpha());
+                        areaNameLightPainted = lightStep, areaNameAlphaPainted = alphaStep;
+                    }
                     const bool painted = !pixels.empty() &&
                                          PaintPixels(session, &areaNameChain, areaFormat, cardWidth, cardHeight, pixels, pool, false);
                     areaNamePainted = areaName.Hash, areaNameScalePainted = scale;
@@ -7115,6 +7148,13 @@ void HeadsetThread() {
                         static_cast<unsigned long long>(areaName.Hash), areaName.Width, areaName.Height,
                         inCinema ? ", in the cinema" : "", painted ? "painted" : "could not be painted", scale);
                     if (!painted) areaNameChain.Width = 0;
+                } else if (!x.ColorScaleExtension && !areaNamePlain.empty() && areaNameChain.Width == cardWidth &&
+                           areaNameChain.Height == cardHeight &&
+                           (lightStep != areaNameLightPainted || alphaStep != areaNameAlphaPainted)) {
+                    // The runtime cannot scale the layer: the game's next step of the fade painted into the picture
+                    if (PaintPixels(session, &areaNameChain, areaFormat, cardWidth, cardHeight,
+                                    ScaledPixels(areaNamePlain, areaNameLight(), areaNameAlpha()), pool, false))
+                        areaNameLightPainted = lightStep, areaNameAlphaPainted = alphaStep;
                 }
                 return areaNameChain.Handle != XR_NULL_HANDLE && areaNameChain.Width == cardWidth && areaNameChain.Height == cardHeight;
             };
@@ -7129,8 +7169,7 @@ void HeadsetThread() {
                 areaNameQuad.subImage.imageArrayIndex = 0;
                 areaNameQuad.pose = pose;
                 areaNameQuad.size = {width, height};
-                const float alpha = std::clamp(areaName.Colour[3], 0.0F, 1.0F);
-                const float light = std::clamp(areaName.Colour[0], 0.0F, 1.0F) * alpha;
+                const float alpha = areaNameAlpha(), light = areaNameLight();
                 areaNameFade.colorScale = {light, light, light, alpha};
                 areaNameFade.colorBias = {0.0F, 0.0F, 0.0F, 0.0F};
                 if (x.ColorScaleExtension) areaNameQuad.next = &areaNameFade;
