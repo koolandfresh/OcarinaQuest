@@ -1,4 +1,4 @@
-OcarinaQuest Installer  /  Windows x64  /  Version 1.3.8
+OcarinaQuest Installer  /  Windows x64  /  Version 1.3.9
 By koolandfresh  /  github.com/koolandfresh/OcarinaQuest
 
 The Windows x64 installer includes the .NET 8 Desktop Runtime.

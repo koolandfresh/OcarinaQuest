@@ -10512,10 +10512,12 @@ void UpdateBottle(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
     static double lastTime = -1.0;
     static uint64_t epoch = 1U;
     static uint8_t lastItem = 0xFFU;
-    static bool triggerArmed = false;
     uint8_t item = 0xFFU;
     const int slot = VrWheel().Selected;
-    b.Owns = firstPerson && SlotItem(memory, slot, &item) && item >= 0x14U && item <= 0x20U;
+    // Ruto's Letter and the Big Poe are shown or handed over, not swept, drunk or poured: the wheel's
+    // ordinary item trigger uses them, as it does Zelda's Letter (oot3d_vr_input.cpp).
+    b.Owns = firstPerson && SlotItem(memory, slot, &item) && item >= 0x14U && item <= 0x20U && item != 0x1BU &&
+             item != 0x1EU;
     b.ShowGlass = b.Owns && (item == 0x14U || BottleDrinkable(item) || BottlePourable(item)) &&
                   !gSlotOff[slot] && !VrWheelContextBlocked();
     static unsigned pick = 0;
@@ -10550,23 +10552,6 @@ void UpdateBottle(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
         use.Reset();
         ++epoch;
         lastItem = b.Owns ? item : 0xFFU;
-        triggerArmed = false;
-        return;
-    }
-    // Preserve the native hand-in for the letter and Big Poe. Ordinary
-    // bottles have no trigger fallback, including during a wheel change.
-    if (item == 0x1BU || item == 0x1EU) {
-        Fast::Vr::ControllerState controls;
-        if (!CombatControls(&controls)) {
-            triggerArmed = false;
-            return;
-        }
-        const float trigger = dominant == Fast::Vr::kRightHand ? controls.RightTrigger : controls.LeftTrigger;
-        if (trigger < 0.25F) triggerArmed = true;
-        if (trigger > 0.65F && std::exchange(triggerArmed, false) && !gAtShoulder && now >= b.Next) {
-            b.TapUntil = now + 0.15;
-            b.Next = now + 0.9;
-        }
         return;
     }
     float target[3]{};
