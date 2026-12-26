@@ -556,8 +556,11 @@ namespace {
 // Let go before it opened: it shrinks back as fast as it grew
 void Shrink(Wheel& w, float dt) {
     if (w.Open || w.Progress <= 0.0F) return;
-    w.Progress -= dt / static_cast<float>(VrWheelGrowSeconds());
-    if (w.Progress <= 0.0F) CloseWheel(w);
+    const float left = w.Progress - dt / static_cast<float>(VrWheelGrowSeconds());
+    if (left > 0.0F)
+        w.Progress = left;
+    else
+        CloseWheel(w);   // With its progress as it was: a wheel no longer shown is not taken off the headset
 }
 
 } // namespace
