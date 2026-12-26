@@ -408,14 +408,17 @@ void NativeA32WindowSession::Setup() {
                                        ? std::filesystem::path{}
                                        : std::filesystem::absolute(settingsPath, settingsError).parent_path();
     auto textureLoadDirectory = launch.Routing.TextureLoadDirectory;
-#if defined(_WIN32)
-    // The player's own texture pack: a folder named Textures beside the game's program, read once here.
+#if defined(_WIN32) || defined(__ANDROID__)
+    // The player's own texture pack: a folder named Textures beside the game's program (a standalone
+    // headset: in the app's own files folder, beside data), read once here.
     // The pack's own folder is found in it however much of its archive was copied (a title-ID folder,
     // the whole archive), so the region a pack names its folder by does not matter. It takes the place
     // of the launch profile's folder; the VR menu's HD textures row (vr.cfg hd_textures) draws with it
     // or with the game's own textures.
     if (Fast::Vr::Requested()) {
-      const auto folder = std::filesystem::u8path(Fast::Vr::DataDirectory()).parent_path() / "Textures";
+      std::error_code dataError;
+      const auto data = std::filesystem::absolute(std::filesystem::u8path(Fast::Vr::DataDirectory()), dataError);
+      const auto folder = (dataError ? std::filesystem::path(".") : data.lexically_normal().parent_path()) / "Textures";
       const auto pack = Oot3d::Renderer::FindAzaharTexturePackRoot(folder);
       if (!pack.empty()) textureLoadDirectory = pack;
       Fast::Vr::SetTexturePackFound(!pack.empty());

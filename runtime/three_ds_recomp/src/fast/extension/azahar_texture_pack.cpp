@@ -7,6 +7,10 @@
 #include <stb_image.h>
 #include <zlib.h>
 
+#if defined(__ANDROID__)
+#include <sys/resource.h>
+#endif
+
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -510,6 +514,23 @@ std::unordered_map<uint64_t, IndexedTexture> IndexTexturePack(const std::filesys
     return index;
 }
 
+// The longest side a pack's picture is drawn at (LimitAzaharReplacementSize).
+// Packs are made for a PC's memory; a standalone headset has room for an
+// area's pictures at this size. 0: no limit.
+// Diagnostic: OOT3D_AZAHAR_MAX_SIDE=<n> sets it.
+uint32_t LongestPictureSide() {
+    static const uint32_t side = [] {
+        const char* value = std::getenv("OOT3D_AZAHAR_MAX_SIDE");
+        if (value != nullptr && *value != '\0') return static_cast<uint32_t>(std::strtoul(value, nullptr, 10));
+#if defined(__ANDROID__)
+        return 512U;
+#else
+        return 0U;
+#endif
+    }();
+    return side;
+}
+
 std::shared_ptr<const AzaharTextureReplacement> DecodeReplacement(
     const IndexedTexture& indexed, uint64_t hash, uint64_t generation) {
     const auto input = ReadBinaryFile(indexed.Path);
@@ -546,7 +567,6 @@ std::shared_ptr<const AzaharTextureReplacement> DecodeReplacement(
     replacement->Width = static_cast<uint32_t>(width);
     replacement->Height = static_cast<uint32_t>(height);
     replacement->NativeHash = hash;
-    replacement->PixelContentHash = AzaharCityHash64(*pixels);
     replacement->Generation = generation;
     uint32_t levels = 1U;
     auto mips = BuildAzaharReplacementMipChain(*pixels, replacement->Width, replacement->Height, levels);
@@ -556,6 +576,12 @@ std::shared_ptr<const AzaharTextureReplacement> DecodeReplacement(
     }
     replacement->Rgba8 = std::move(pixels);
     replacement->SourcePath = indexed.Path;
+    // The size of the texture it replaces, as the format names its files: tex1_<width>x<height>_<hash>...
+    unsigned nativeWidth = 0U, nativeHeight = 0U;
+    if (std::sscanf(indexed.Path.filename().string().c_str(), "tex1_%ux%u_", &nativeWidth, &nativeHeight) != 2)
+        nativeWidth = nativeHeight = 0U;
+    LimitAzaharReplacementSize(*replacement, LongestPictureSide(), nativeWidth, nativeHeight);
+    replacement->PixelContentHash = AzaharCityHash64(*replacement->Rgba8);
     return replacement;
 }
 
@@ -569,10 +595,25 @@ uint64_t DecodedPictureBytes(const AzaharTextureReplacement& picture) noexcept {
 // times this (a 4K pack to over 20 GiB with its mip chains); the renderer
 // holds its own copies on the GPU, so only the pictures of the last scenes
 // need to stay for a quick upload.
+// A standalone headset shares a few gigabytes between the game, the graphics
+// driver and the system: only what waits for its upload stays there.
+#if defined(__ANDROID__)
+constexpr uint64_t kDefaultDecodedPictureBudgetBytes = 64ULL * 1024ULL * 1024ULL;
+constexpr std::chrono::milliseconds kDefaultDecodedPictureGrace{500};
+#else
 constexpr uint64_t kDefaultDecodedPictureBudgetBytes = 1024ULL * 1024ULL * 1024ULL;
 constexpr std::chrono::milliseconds kDefaultDecodedPictureGrace{2000};
+#endif
 // How deep beneath the player's folder a pack's own folder is looked for.
 constexpr int kPackRootSearchDepth = 8;
+
+// The pack's threads run below the game's, the renderer's and the headset's
+// on a standalone headset, which has no core to spare for them.
+void LowerPackThreadPriority() noexcept {
+#if defined(__ANDROID__)
+    setpriority(PRIO_PROCESS, 0, 10);   // the calling thread
+#endif
+}
 
 struct DumpJob {
     uint64_t Hash = 0;
@@ -592,6 +633,28 @@ struct LoadJob {
 };
 
 } // namespace
+
+void LimitAzaharReplacementSize(AzaharTextureReplacement& picture, uint32_t longestSide,
+                                uint32_t nativeWidth, uint32_t nativeHeight) {
+    if (longestSide == 0U || picture.MipsRgba8 == nullptr) return;
+    size_t offset = 0U, size = 0U;   // the level it starts at, in the chain
+    uint32_t levels = picture.MipLevels;
+    while (levels > 1U && std::max(picture.Width, picture.Height) > longestSide) {
+        const uint32_t width = std::max(1U, picture.Width / 2U), height = std::max(1U, picture.Height / 2U);
+        if (width < nativeWidth || height < nativeHeight) break;
+        offset += size;
+        size = static_cast<size_t>(width) * height * 4U;
+        picture.Width = width, picture.Height = height;
+        --levels;
+    }
+    if (levels == picture.MipLevels) return;
+    const auto chain = std::move(picture.MipsRgba8);
+    const auto base = chain->begin() + static_cast<std::ptrdiff_t>(offset);
+    const auto rest = base + static_cast<std::ptrdiff_t>(size);
+    picture.Rgba8 = std::make_shared<const std::vector<uint8_t>>(base, rest);
+    picture.MipsRgba8 = levels > 1U ? std::make_shared<const std::vector<uint8_t>>(rest, chain->end()) : nullptr;
+    picture.MipLevels = levels;
+}
 
 std::vector<uint8_t> BuildAzaharReplacementMipChain(
     std::span<const uint8_t> rgba8, uint32_t width, uint32_t height, uint32_t& levels) {
@@ -779,7 +842,10 @@ class AzaharTexturePackRuntime::Impl {
         // of decoded pictures ready, to exercise their release and reload.
         if (const char* budget = std::getenv("OOT3D_AZAHAR_DECODED_BUDGET_MIB"); budget != nullptr && *budget != '\0')
             mDecodedBudget = std::strtoull(budget, nullptr, 10) << 20U;
-        mWorker = std::thread([this] { WorkerMain(); });
+        mWorker = std::thread([this] {
+            LowerPackThreadPriority();
+            WorkerMain();
+        });
     }
     ~Impl() {
         {
@@ -1149,7 +1215,11 @@ class AzaharTexturePackRuntime::Impl {
         if (mDecodersStarted) return;
         mDecodersStarted = true;
         const unsigned cores = std::thread::hardware_concurrency();
+#if defined(__ANDROID__)
+        const unsigned decoders = cores >= 4U ? 1U : 0U;
+#else
         const unsigned decoders = cores >= 12U ? 3U : cores >= 8U ? 2U : cores >= 4U ? 1U : 0U;
+#endif
         for (unsigned index = 0; index < decoders; ++index) mDecoders.emplace_back([this] { DecoderMain(); });
     }
     // mReplacementCache changed as a whole: its bytes counted again, the
@@ -1420,6 +1490,7 @@ class AzaharTexturePackRuntime::Impl {
     // A decoder takes decodes only; the index and the dumps stay the pack
     // worker's, which also decodes and finishes what is queued at shutdown.
     void DecoderMain() {
+        LowerPackThreadPriority();
         for (;;) {
             LoadJob load;
             {

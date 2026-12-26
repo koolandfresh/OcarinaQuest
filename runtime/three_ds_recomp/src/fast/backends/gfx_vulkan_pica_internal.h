@@ -78,8 +78,18 @@
 namespace Fast {
 namespace {
 
-constexpr uint64_t kCustomTextureUploadBudgetBytes =
-    32ULL * 1024ULL * 1024ULL;
+// A frame's share of texture-pack uploads: a standalone headset copies far less in a frame's time.
+// Diagnostic: TRIAEVUM_TEXTURE_UPLOAD_MIB=<n> sets it.
+inline const uint64_t kCustomTextureUploadBudgetBytes = [] {
+    const char* value = std::getenv("TRIAEVUM_TEXTURE_UPLOAD_MIB");
+    const uint64_t asked = value == nullptr ? 0U : std::strtoull(value, nullptr, 10);
+#if defined(__ANDROID__)
+    constexpr uint64_t kDefaultMiB = 4U;
+#else
+    constexpr uint64_t kDefaultMiB = 32U;
+#endif
+    return (asked != 0U ? asked : kDefaultMiB) << 20U;
+}();
 
 void CheckNativeVk(VkResult result, const char* operation) {
     if (result != VK_SUCCESS) {

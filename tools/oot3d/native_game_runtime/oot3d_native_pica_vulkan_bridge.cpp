@@ -786,18 +786,32 @@ bool WithOot3dPicaVulkanDrawView(
             if (hooks.Valid() && hooks.Has(Fast::Renderer3ds::PicaVertexShaderSemantic::TransformProgram))
                 transform = hooks.TransformProgram();
         }
-        if (Fast::Vr::RenderHeadMotion(motion)) {
+        const bool headMoved = Fast::Vr::RenderHeadMotion(motion);
+        // An actor's draw that goes with a hand (an arrow, a hook, a chain): the hand's motion first, as the hands' own
+        // draws have it, then the head's. The world the effects read is moved by the head alone.
+        float whole[12];
+        const bool handMoved = plan.VrHandMotion >= 0 && Fast::Vr::RenderHandMotion(plan.VrHandMotion, whole);
+        if (headMoved && handMoved) {
+            const std::array<float, 12> hand = std::to_array(whole);
+            for (int i = 0; i < 3; ++i)
+                for (int j = 0; j < 4; ++j)
+                    whole[i * 4 + j] = motion[i * 4] * hand[j] + motion[i * 4 + 1] * hand[4 + j] +
+                                       motion[i * 4 + 2] * hand[8 + j] + (j == 3 ? motion[i * 4 + 3] : 0.0F);
+        } else if (headMoved) {
+            std::copy_n(motion, 12, whole);
+        }
+        if (headMoved || handMoved) {
             if (transform != nullptr) {
                 float view[3][4], moved[3][4];
                 for (uint32_t index = 0; index < 3U; ++index)
                     std::memcpy(view[index], row(transform->ViewFirstUniform + index), sizeof(view[index]));
                 for (int i = 0; i < 3; ++i)
                     for (int j = 0; j < 4; ++j)
-                        moved[i][j] = motion[i * 4] * view[0][j] + motion[i * 4 + 1] * view[1][j] +
-                                      motion[i * 4 + 2] * view[2][j] + (j == 3 ? motion[i * 4 + 3] : 0.0F);
+                        moved[i][j] = whole[i * 4] * view[0][j] + whole[i * 4 + 1] * view[1][j] +
+                                      whole[i * 4 + 2] * view[2][j] + (j == 3 ? whole[i * 4 + 3] : 0.0F);
                 for (uint32_t index = 0; index < 3U; ++index)
                     std::memcpy(row(transform->ViewFirstUniform + index), moved[index], sizeof(moved[index]));
-                if (lightBinding.WorldToView) {
+                if (headMoved && lightBinding.WorldToView) {
                     // Column-major: row r of column c is [c * 4 + r]
                     const auto& w = *lightBinding.WorldToView;
                     std::array<float, 16> out = w;
@@ -814,8 +828,8 @@ bool WithOot3dPicaVulkanDrawView(
                     float values[4], turned[4];
                     std::memcpy(values, row(index), sizeof(values));
                     for (int column = 0; column < 4; ++column)
-                        turned[column] = values[0] * motion[column] + values[1] * motion[4 + column] +
-                                         values[2] * motion[8 + column] + (column == 3 ? values[3] : 0.0F);
+                        turned[column] = values[0] * whole[column] + values[1] * whole[4 + column] +
+                                         values[2] * whole[8 + column] + (column == 3 ? values[3] : 0.0F);
                     std::memcpy(row(index), turned, sizeof(turned));
                 }
             }
@@ -1592,7 +1606,7 @@ bool Oot3dPicaVulkanDrawOutsideVrView(const Oot3dPicaVulkanDrawPlan& plan,
     };
     const int eye = Fast::Vr::RenderEye();
     if ((eye != 0 && eye != 1 && eye != Fast::Vr::kRenderBothEyes) || Fast::Vr::RenderCinema()) return false;
-    if ((plan.VrHandSlots[0] | plan.VrHandSlots[1]) != 0U) return refuse(6);
+    if ((plan.VrHandSlots[0] | plan.VrHandSlots[1]) != 0U || plan.VrHandMotion >= 0) return refuse(6);
     if (plan.VertexShader.TemporalProgram == nullptr) return refuse(0);
     const auto& hooks = plan.VertexShader.TemporalProgram->Hooks;
     if (!hooks.Valid() || !hooks.Has(Fast::Renderer3ds::PicaVertexShaderSemantic::TransformProgram)) return refuse(0);

@@ -266,9 +266,10 @@ struct State {
     bool RenderMotionValid = false;
     float RenderShift[2] = {};                    // render thread: each eye's view-space x shift
     bool RenderShiftSet = false;
-    float RenderHandMotion[2][12] = {};           // render thread: late hands, each hand bone's view transform
+    float RenderHandMotion[3][12] = {};           // render thread: late hands, each hand bone's view transform, and
+                                                  // the chain's (kChainMotion)
     uint64_t TracePicture = 0U;                   // render thread: pictures begun (HandSteadyTrace)
-    bool RenderHandMotionValid[2] = {false, false};
+    bool RenderHandMotionValid[3] = {false, false, false};
 
     std::atomic<bool> RecenterRequested{false};
     std::atomic<uint64_t> Recentres{0};           // RequestRecenter calls (RecentreCount)
@@ -695,12 +696,10 @@ bool ApplySetting(Settings& config, const std::string& key, const std::string& v
     else if (key == "vr_lighting") config.EnhancedLighting = on;
     else if (key == "vr_shadows") config.Shadows = on;
 #endif
+    else if (key == "hd_textures") config.HdTextures = on;
 #if defined(__ANDROID__)
-    // Never on the Quest: a texture pack's pictures are many times the memory it has for textures.
-    else if (key == "hd_textures") config.HdTextures = false;
     else if (key == "models_3d") config.Models3d = false;
 #else
-    else if (key == "hd_textures") config.HdTextures = on;
     else if (key == "models_3d") config.Models3d = on;
 #endif
     else if (key == "foveation") config.Foveation = static_cast<int>(integer(0, 3));
@@ -1236,6 +1235,7 @@ float FakeSlamAt(double time) {
 // The title's own hooks on the hands (SetFakeHandTest, SetLateHandsFilter).
 std::atomic<FakeHandTest> gFakeHandTest{nullptr};
 std::atomic<LateHandsFilter> gLateHandsFilter{nullptr};
+std::atomic<LateGripFilter> gLateGripFilter{nullptr};
 
 // The fake hands (TRIAEVUM_VR_FAKE_HANDS = swing, stab, chop, wheel or still): both hands in front of
 // the fake head (along its heading), the dominant one striking every 2 s at about 4 m/s
@@ -2581,6 +2581,13 @@ AppliedView InterpolateView(const AppliedView& a, const AppliedView& b, float al
         }
         to.Time = from.Time + (to.Time - from.Time) * alpha;
     }
+    // Taking hold of the string or letting it go: the two poses are close, and hand 1's motion fits both
+    out.HandsTogether = a.HandsTogether || b.HandsTogether;
+    if (a.ChainValid && b.ChainValid)
+        for (int axis = 0; axis < 3; ++axis) {
+            out.ChainHook[axis] = a.ChainHook[axis] + (b.ChainHook[axis] - a.ChainHook[axis]) * alpha;
+            out.ChainHand[axis] = a.ChainHand[axis] + (b.ChainHand[axis] - a.ChainHand[axis]) * alpha;
+        }
     out.SampleAlpha = alpha;
     return out;
 }
@@ -3054,6 +3061,36 @@ void SetAimMarker(const AimMarker& marker) {
     gAim = marker;
     gAimAt = std::chrono::steady_clock::now();
 }
+void AimMarkerInPicture(const AimMarker& marker, const AppliedView& picture, float out[3]) {
+    for (int axis = 0; axis < 3; ++axis) out[axis] = marker.Position[axis];
+    // A point fixed to one of the marker's grips, as the picture has that grip
+    const auto carried = [&](int index, const float point[3], float to[3]) {
+        const int controller = marker.Controllers[index];
+        if (controller < 0 || controller > 1 || !picture.Grips[controller].Valid) return false;
+        const Pose& then = marker.Grips[index];
+        const Pose& now = picture.Grips[controller].Grip;
+        const float inverse[4] = {-then.Orientation[0], -then.Orientation[1], -then.Orientation[2], then.Orientation[3]};
+        const float from[3] = {point[0] - then.Position[0], point[1] - then.Position[1], point[2] - then.Position[2]};
+        float held[3], turned[3];
+        Rotate(inverse, from, held);
+        Rotate(now.Orientation, held, turned);
+        for (int axis = 0; axis < 3; ++axis) to[axis] = now.Position[axis] + turned[axis];
+        return true;
+    };
+    if (marker.Follows == AimMarker::Aim::OneHand) {
+        (void)carried(0, marker.Position, out);
+    } else if (marker.Follows == AimMarker::Aim::TwoHands) {
+        float front[3], back[3];
+        if (!carried(0, marker.Ends[0], front) || !carried(1, marker.Ends[1], back)) return;
+        const auto distance = [](const float a[3], const float b[3]) {
+            return std::sqrt((a[0] - b[0]) * (a[0] - b[0]) + (a[1] - b[1]) * (a[1] - b[1]) + (a[2] - b[2]) * (a[2] - b[2]));
+        };
+        const float apart = distance(front, back);
+        if (!(apart > 0.02F)) return;
+        const float reach = distance(marker.Position, marker.Ends[0]) / apart;
+        for (int axis = 0; axis < 3; ++axis) out[axis] = front[axis] + (front[axis] - back[axis]) * reach;
+    }
+}
 std::atomic<int> gAimAmmo{-1};
 void SetAimAmmo(int ammo) { gAimAmmo.store(ammo); }
 int LatestAimAmmo() { return gAimAmmo.load(); }
@@ -3486,11 +3523,15 @@ void BeginPresentedView(const AppliedView& drawn) {
     };
     const float* cameraTurn = settings.GameCameraHead ? drawn.Head.Orientation : recentre.Orientation;
     const float cameraInverse[4] = {-cameraTurn[0], -cameraTurn[1], -cameraTurn[2], cameraTurn[3]};
+    for (auto& grip : presented.Grips) grip.Valid = false;
+    s.RenderHandMotionValid[kChainMotion] = false;
+    const LateGripFilter gripFilter = gLateGripFilter.load();
     for (int side = 0; side < 2; ++side) {
         s.RenderHandMotionValid[side] = false;
         const DrawnHand& hand = drawn.Hands[side];
         Pose grip;
-        if (!lateHands || mirrored || !hand.Valid || !(units > 0.0F) || !LatestRenderHand(hand.Controller, &grip)) continue;
+        if (!lateHands || !hand.Valid || !(units > 0.0F) || !LatestRenderHand(hand.Controller, &grip)) continue;
+        if (gripFilter != nullptr) gripFilter(hand, &grip);
         const float oldInverse[4] = {-hand.Orientation[0], -hand.Orientation[1], -hand.Orientation[2], hand.Orientation[3]};
         float turn[4], half[4], viewTurn[4];
         multiply(grip.Orientation, oldInverse, turn);
@@ -3505,11 +3546,18 @@ void BeginPresentedView(const AppliedView& drawn) {
         float shift[3];
         Rotate(cameraInverse, moved, shift);
         const float x = viewTurn[0], y = viewTurn[1], z = viewTurn[2], w = viewTurn[3];
-        const float r[3][3] = {
+        float r[3][3] = {
             {1.0F - 2.0F * (y * y + z * z), 2.0F * (x * y - z * w), 2.0F * (x * z + y * w)},
             {2.0F * (x * y + z * w), 1.0F - 2.0F * (x * x + z * z), 2.0F * (y * z - x * w)},
             {2.0F * (x * z - y * w), 2.0F * (y * z + x * w), 1.0F - 2.0F * (x * x + y * y)},
         };
+        // A mirrored world has the hands as the controllers' mirror image: their motion is mirrored too, as the
+        // head's is above
+        if (mirrored) {
+            r[0][1] = -r[0][1], r[0][2] = -r[0][2];
+            r[1][0] = -r[1][0], r[2][0] = -r[2][0];
+            shift[0] = -shift[0];
+        }
         // v' = R (v - pivot) + pivot + shift
         float* m = s.RenderHandMotion[side];
         for (int row = 0; row < 3; ++row) {
@@ -3530,6 +3578,7 @@ void BeginPresentedView(const AppliedView& drawn) {
         }();
         for (int row = 0; row < 3; ++row) m[row * 4 + 3] += nudge.At[row];
         s.RenderHandMotionValid[side] = true;
+        if (hand.Controller >= 0 && hand.Controller < 2) presented.Grips[hand.Controller] = {true, grip};
         // TRIAEVUM_VR_HAND_TRACE: now and then, the hand's origin as drawn and where it is moved to, with the
         // times of the grips - the fake hands' later frames, drawn with a grip of that time, must agree
         if (static const bool trace = std::getenv("TRIAEVUM_VR_HAND_TRACE") != nullptr; trace) {
@@ -3543,8 +3592,37 @@ void BeginPresentedView(const AppliedView& drawn) {
         }
     }
     // The title's filter on the hands' motions (a held sword kept out of the shield in the other hand)
-    if (const LateHandsFilter filter = gLateHandsFilter.load(); filter != nullptr && !mirrored && units > 0.0F)
+    if (const LateHandsFilter filter = gLateHandsFilter.load(); filter != nullptr && units > 0.0F)
         filter(drawn, s.RenderHandMotion, s.RenderHandMotionValid);
+    if (s.RenderHandMotionValid[1]) {
+        const float* m = s.RenderHandMotion[1];
+        if (drawn.HandsTogether) {
+            std::memcpy(s.RenderHandMotion[0], m, sizeof(s.RenderHandMotion[0]));
+            s.RenderHandMotionValid[0] = true;
+        }
+        // The chain: each point moved by the hand end's own move, by how far along from the hook it is
+        // (x' = x + move (x - hook) . along / length^2); one hardly out yet goes with the hand whole
+        if (drawn.ChainValid) {
+            const float* hook = drawn.ChainHook;
+            const float* end = drawn.ChainHand;
+            const float along[3] = {end[0] - hook[0], end[1] - hook[1], end[2] - hook[2]};
+            const float length2 = along[0] * along[0] + along[1] * along[1] + along[2] * along[2];
+            float* chain = s.RenderHandMotion[kChainMotion];
+            if (length2 > 4.0F) {
+                const float from = (hook[0] * along[0] + hook[1] * along[1] + hook[2] * along[2]) / length2;
+                for (int row = 0; row < 3; ++row) {
+                    const float move = m[row * 4] * end[0] + m[row * 4 + 1] * end[1] + m[row * 4 + 2] * end[2] +
+                                       m[row * 4 + 3] - end[row];
+                    for (int column = 0; column < 3; ++column)
+                        chain[row * 4 + column] = (row == column ? 1.0F : 0.0F) + move * along[column] / length2;
+                    chain[row * 4 + 3] = -move * from;
+                }
+            } else {
+                std::memcpy(chain, m, sizeof(s.RenderHandMotion[kChainMotion]));
+            }
+            s.RenderHandMotionValid[kChainMotion] = true;
+        }
+    }
     // TRIAEVUM_VR_UNDER_TRACE=1: the darkness each picture is drawn for, under the ground - what the headset is
     // handed with it
     if (static const bool underTrace = std::getenv("TRIAEVUM_VR_UNDER_TRACE") != nullptr; underTrace) {
@@ -3589,7 +3667,7 @@ void TraceRenderHand(int side, const float wrist[3]) {
 bool RenderHandMotion(int side, float out[12]) {
     auto& s = S();
     const int eye = s.RenderEye;
-    if (side < 0 || side > 1 || ((eye < 0 || eye > 1) && eye != kRenderBothEyes)) return false;
+    if (side < 0 || side > kChainMotion || ((eye < 0 || eye > 1) && eye != kRenderBothEyes)) return false;
     if (!s.RenderHandMotionValid[side] || s.RenderCinema.load()) return false;
     std::memcpy(out, s.RenderHandMotion[side], sizeof(s.RenderHandMotion[side]));
     return true;
@@ -7870,7 +7948,13 @@ void HeadsetThread() {
             const bool cinema = Fast::Vr::GameCinema();
             // Another kind of marker than the one fading: it starts from nothing
             if (aimLive && aim.Kind != lastBowAim.Kind) aimLevel = 0.0F;
-            if (aimLive) lastBowAim = aim;
+            if (aimLive) {
+                // Where the weapon of the picture shown has it. Fading out, it stays where it was last.
+                float at[3];
+                Fast::Vr::AimMarkerInPicture(aim, shown[kMainSet].View, at);
+                std::copy_n(at, 3, aim.Position);
+                lastBowAim = aim;
+            }
             // An invalid offer, including an accepted grab, must disappear immediately.
             if (cinema || (!aimLive && lastBowAim.IsGrab())) aimLevel = 0.0F;
             else if (aimLive && aim.IsGrab()) aimLevel = std::min(1.0F, aimLevel + aimStep / 0.10F);
@@ -10683,6 +10767,7 @@ double FakeHandLag() {
 }
 void SetFakeHandTest(FakeHandTest test) { gFakeHandTest.store(test); }
 void SetLateHandsFilter(LateHandsFilter filter) { gLateHandsFilter.store(filter); }
+void SetLateGripFilter(LateGripFilter filter) { gLateGripFilter.store(filter); }
 
 bool LatestHand(int hand, HandSample* out) {
     auto& s = S();

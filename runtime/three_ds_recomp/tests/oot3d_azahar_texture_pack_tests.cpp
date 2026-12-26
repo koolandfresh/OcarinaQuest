@@ -103,6 +103,50 @@ TEST(Oot3dAzaharTexturePack, BuildsReplacementMipChain) {
     }
 }
 
+// A picture over the longest side starts at the level of its chain that fits,
+// but never below the texture it replaces; one that fits stays as it is.
+TEST(Oot3dAzaharTexturePack, LimitsReplacementSizeToItsMipLevel) {
+    const auto picture = [](uint32_t width, uint32_t height) {
+        std::vector<uint8_t> pixels(static_cast<size_t>(width) * height * 4U);
+        for (size_t index = 0; index < pixels.size(); ++index) pixels[index] = static_cast<uint8_t>(index * 7U + index / 256U);
+        Oot3d::Renderer::AzaharTextureReplacement out;
+        out.Width = width, out.Height = height;
+        out.MipsRgba8 = std::make_shared<const std::vector<uint8_t>>(
+            Oot3d::Renderer::BuildAzaharReplacementMipChain(pixels, width, height, out.MipLevels));
+        out.Rgba8 = std::make_shared<const std::vector<uint8_t>>(std::move(pixels));
+        return out;
+    };
+    const auto whole = picture(64U, 32U);
+    ASSERT_EQ(whole.MipLevels, 7U);
+
+    auto limited = whole;
+    Oot3d::Renderer::LimitAzaharReplacementSize(limited, 16U, 8U, 4U);
+    EXPECT_EQ(limited.Width, 16U);
+    EXPECT_EQ(limited.Height, 8U);
+    EXPECT_EQ(limited.MipLevels, 5U);
+    const auto level = whole.MipsRgba8->begin() + 32U * 16U * 4U;
+    ASSERT_EQ(limited.Rgba8->size(), 16U * 8U * 4U);
+    EXPECT_TRUE(std::equal(limited.Rgba8->begin(), limited.Rgba8->end(), level));
+    ASSERT_EQ(limited.MipsRgba8->size(), (8U * 4U + 4U * 2U + 2U + 1U) * 4U);
+    EXPECT_TRUE(std::equal(limited.MipsRgba8->begin(), limited.MipsRgba8->end(), level + 16U * 8U * 4U));
+
+    auto native = whole;
+    Oot3d::Renderer::LimitAzaharReplacementSize(native, 16U, 32U, 16U);
+    EXPECT_EQ(native.Width, 32U) << "the size of the texture it replaces";
+    auto smallest = whole;
+    Oot3d::Renderer::LimitAzaharReplacementSize(smallest, 1U, 0U, 0U);
+    EXPECT_EQ(smallest.Width, 1U);
+    EXPECT_EQ(smallest.Height, 1U);
+    EXPECT_EQ(smallest.MipLevels, 1U);
+    EXPECT_EQ(smallest.MipsRgba8, nullptr);
+    for (const uint32_t side : { 0U, 64U, 4096U }) {
+        auto same = whole;
+        Oot3d::Renderer::LimitAzaharReplacementSize(same, side, 8U, 4U);
+        EXPECT_EQ(same.Rgba8, whole.Rgba8) << side;
+        EXPECT_EQ(same.MipLevels, whole.MipLevels) << side;
+    }
+}
+
 TEST(Oot3dAzaharTexturePack, RepeatedWorkerStartupAndShutdownIsStable) {
     for (size_t iteration = 0; iteration < 256U; ++iteration) {
         Oot3d::Renderer::AzaharTexturePackRuntime runtime;

@@ -934,8 +934,9 @@ void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
   }
   choice("Lighting contrast", "vr_vertex_lighting", "Increase the contrast between light and shade on surfaces lit by the game.",
          {{"Original", "0"}, {"Enhanced", "1"}}, [](const auto &v) { return v.VertexLighting ? 1 : 0; });
-#if defined(_WIN32)
-  const auto pcEffect = [&](const char *label, const char *key, const char *help, bool Fast::Vr::Settings::*member) {
+#if defined(_WIN32) || defined(__ANDROID__)
+  // One value for all files
+  const auto sharedEffect = [&](const char *label, const char *key, const char *help, bool Fast::Vr::Settings::*member) {
     toggle(label, key, help, [member](const auto &v) { return v.*member; });
     auto &row = tab->Rows.back();
     row.Read = [member] { return Fast::Vr::SavedSettings().*member ? 1 : 0; };
@@ -943,27 +944,36 @@ void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
       return Fast::Vr::SetSetting(key, value ? "1" : "0") ? WriteResult{} : WriteResult{"Could not change effect", true};
     };
   };
-  pcEffect("Reflections", "vr_reflections",
+#if defined(_WIN32)
+  sharedEffect("Reflections", "vr_reflections",
            "Show water reflections with per-pixel lighting across all files. Can reduce frame rate.",
            &Fast::Vr::Settings::Reflections);
-  pcEffect("Grass", "vr_grass",
+  sharedEffect("Grass", "vr_grass",
            "Add moving grass across all files. Can reduce frame rate in open fields.",
            &Fast::Vr::Settings::Grass);
-  pcEffect("3D models", "models_3d",
+  sharedEffect("3D models", "models_3d",
            "Show fences, ladders, railings, bars and vines as 3D models across all files. Off shows the game's flat ones.",
            &Fast::Vr::Settings::Models3d);
-  pcEffect("HD textures", "hd_textures",
-           "Use your own texture pack across all files. The game reads it from the Textures folder next to "
-           "OcarinaQuest-VR.exe when it starts. Large packs use more memory.",
-           &Fast::Vr::Settings::HdTextures);
+  constexpr const char *kHdTexturesHelp =
+      "Use your own texture pack across all files. The game reads it from the Textures folder next to "
+      "OcarinaQuest-VR.exe when it starts. Large packs use more memory.";
+  constexpr const char *kHdTexturesMissing =
+      "No texture pack found. Put one in a folder named Textures next to OcarinaQuest-VR.exe, then restart the game.";
+#else
+  constexpr const char *kHdTexturesHelp =
+      "Use your own texture pack across all files. The game reads it from the Textures folder in the app's files "
+      "folder when it starts. Large packs use more memory.";
+  constexpr const char *kHdTexturesMissing =
+      "No texture pack found. Put one in a folder named Textures in the app's files folder, then restart the game.";
+#endif
+  sharedEffect("HD textures", "hd_textures", kHdTexturesHelp, &Fast::Vr::Settings::HdTextures);
   {
     // Offered only with a pack in the folder: without one the row reads Off whatever vr.cfg holds, and the
     // page's reset leaves the choice alone (it has no default of its own here)
     auto &row = tab->Rows.back();
     row.Read = [] { return Fast::Vr::TexturePackFound() && Fast::Vr::SavedSettings().HdTextures ? 1 : 0; };
     row.Available = [] { return Fast::Vr::TexturePackFound(); };
-    row.UnavailableReason = "No texture pack found. Put one in a folder named Textures next to "
-                            "OcarinaQuest-VR.exe, then restart the game.";
+    row.UnavailableReason = kHdTexturesMissing;
     row.HasDefault = false;
     row.DefaultText.clear();
   }

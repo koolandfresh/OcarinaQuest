@@ -2,6 +2,7 @@
 #ifdef ENABLE_OOT3D_VULKAN
 #include "gfx_vulkan_pica_internal.h"
 #include "fast/extension/grass_gpu_memory.h"
+#include "fast/renderer/preparation_host.h"
 #include <chrono>
 
 namespace Fast {
@@ -1075,6 +1076,14 @@ void GfxRenderingAPIVulkan::ReleaseIdleNativePicaTextures() {
         policy.PressureIdleFrames = std::min(policy.PressureIdleFrames, *idleOverride);
         policy.SweepIntervalFrames = std::clamp<uint64_t>(*idleOverride, 1U, policy.SweepIntervalFrames);
     }
+    // Diagnostic: TRIAEVUM_TEXTURE_CACHE_MIB=<n> limits the cached textures as
+    // where the driver grants no budget.
+    static const std::optional<uint64_t> cacheLimit = []() -> std::optional<uint64_t> {
+        const char* value = std::getenv("TRIAEVUM_TEXTURE_CACHE_MIB");
+        if (value == nullptr || *value == '\0') return std::nullopt;
+        return std::strtoull(value, nullptr, 10) << 20U;
+    }();
+    if (cacheLimit) policy.UnbudgetedCacheBytes = *cacheLimit;
     residency.NextSweepFrame = mFrameCounter + policy.SweepIntervalFrames;
     residency.DeviceLocal = Renderer3ds::QueryVulkanDeviceLocalMemory(mPhysicalDevice);
     // Diagnostic: TRIAEVUM_VRAM_BUDGET_MIB=<n> caps the budget, as a smaller
@@ -1084,11 +1093,19 @@ void GfxRenderingAPIVulkan::ReleaseIdleNativePicaTextures() {
         return value == nullptr || *value == '\0' ? UINT64_MAX : std::strtoull(value, nullptr, 10) << 20U;
     }();
     if (residency.DeviceLocal) residency.DeviceLocal->Budget = std::min(residency.DeviceLocal->Budget, budgetCap);
-    const bool pressure = residency.DeviceLocal &&
-        Renderer3ds::DeviceLocalMemoryUnderPressure(residency.DeviceLocal->Usage, residency.DeviceLocal->Budget);
+    const bool pressure =
+        (residency.DeviceLocal &&
+         Renderer3ds::DeviceLocalMemoryUnderPressure(residency.DeviceLocal->Usage, residency.DeviceLocal->Budget)) ||
+        ((!residency.DeviceLocal || cacheLimit) &&
+         Renderer3ds::TextureCacheOverLimit(residency.CachedBytes, policy.UnbudgetedCacheBytes));
     if (pressure != residency.Pressure) {
         residency.Pressure = pressure;
-        if (pressure)
+        if (!residency.DeviceLocal || cacheLimit) {
+            if (pressure)
+                SPDLOG_WARN("Texture cache: {} MiB, over its limit of {}; releasing textures idle for {} frames",
+                            residency.CachedBytes >> 20U, policy.UnbudgetedCacheBytes >> 20U,
+                            policy.PressureIdleFrames);
+        } else if (pressure)
             SPDLOG_WARN("VRAM budget: {} of {} MiB in use; releasing textures idle for {} frames",
                         residency.DeviceLocal->Usage >> 20U, residency.DeviceLocal->Budget >> 20U,
                         policy.PressureIdleFrames);
@@ -1103,6 +1120,8 @@ void GfxRenderingAPIVulkan::ReleaseIdleNativePicaTextures() {
     };
     uint64_t cachedRecords = 0U;
     uint64_t cachedBytes = 0U;
+    uint64_t packRecords = 0U;
+    uint64_t packBytes = 0U;
     for (auto texture = mNativePicaTextures.begin(); texture != mNativePicaTextures.end();) {
         auto& record = texture->second;
         // Raw-copy samples live and die with their producers; live aliases
@@ -1112,6 +1131,10 @@ void GfxRenderingAPIVulkan::ReleaseIdleNativePicaTextures() {
         if (otherOwner || !Renderer3ds::GpuResourceIdle(mFrameCounter, record.LastUsedFrame, pressure, policy)) {
             ++cachedRecords;
             cachedBytes += residentBytes(record);
+            if (record.CustomReplacementApplied) {
+                ++packRecords;
+                packBytes += residentBytes(record);
+            }
             ++texture;
             continue;
         }
@@ -1140,6 +1163,23 @@ void GfxRenderingAPIVulkan::ReleaseIdleNativePicaTextures() {
         }
         RetireNativePicaTexture(upload->second.Image);
         upload = mNativePicaReplacementUploads.erase(upload);
+    }
+    residency.CachedBytes = cachedBytes;
+    // With a texture pack in use: what it holds, every ten seconds.
+    if (const auto now = std::chrono::steady_clock::now();
+        Vr::TexturePackFound() && Vr::CurrentSettings().HdTextures && now >= residency.NextPackReport) {
+        residency.NextPackReport = now + std::chrono::seconds(10);
+        const auto pack = ::Oot3d::Renderer::AzaharTexturePackRuntime::Instance().Snapshot();
+        const auto host = ::Fast::Renderer::QueryHostMemory();
+        std::fprintf(stderr,
+                     "TRIAEVUM_VR texture pack: %llu of its pictures on the GPU (%llu MiB) of %llu textures (%llu MiB); "
+                     "%zu indexed, %zu decoded and kept (%llu MiB), %zu let go, %zu waiting, %zu failed, %zu part-way up; "
+                     "%llu MiB of memory free\n",
+                     static_cast<unsigned long long>(packRecords), static_cast<unsigned long long>(packBytes >> 20U),
+                     static_cast<unsigned long long>(cachedRecords), static_cast<unsigned long long>(cachedBytes >> 20U),
+                     pack.IndexedTextures, pack.LoadedTextures, static_cast<unsigned long long>(pack.DecodedBytes >> 20U),
+                     pack.ReleasedTextures, pack.PendingLoads, pack.FailedLoads, mNativePicaReplacementUploads.size(),
+                     host.Known ? static_cast<unsigned long long>(host.AvailableBytes >> 20U) : 0ULL);
     }
     // TRIAEVUM_VRAM_TRACE=1: the heap and its known owners at every sweep.
     static const bool trace = std::getenv("TRIAEVUM_VRAM_TRACE") != nullptr;

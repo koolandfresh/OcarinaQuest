@@ -2325,6 +2325,8 @@ class GfxRenderingAPIVulkan final : public GfxRenderingAPI,
         std::optional<Renderer3ds::VulkanDeviceLocalMemory> DeviceLocal;
         uint64_t ReleasedRecords = 0;
         uint64_t ReleasedBytes = 0;
+        uint64_t CachedBytes = 0;   // at the last sweep
+        std::chrono::steady_clock::time_point NextPackReport{};
     };
     NativePicaTextureResidency mNativePicaTextureResidency;
     std::map<NativePicaRenderTargetKey, NativePicaRenderTarget>

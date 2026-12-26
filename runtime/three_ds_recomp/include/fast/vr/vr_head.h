@@ -51,6 +51,8 @@ struct DrawnHand {
     float Offset[3] = {};         // that origin in the grip's own frame (metres)
     float Pivot[3] = {};          // that origin as the frame's draws have it (the game camera's view, game units)
     double Time = 0.0;            // the grip sample's time (HandSample::Time)
+    int Steadied = 0;             // the title steadied that grip for aiming (the item aimed; 0: not): each picture's
+                                  // grip goes through its filter too (SetLateGripFilter)
 };
 
 // Two things in the two hands that must not pass through each other as each picture re-poses the hands (the sword
@@ -75,6 +77,28 @@ struct DrawnHands {
     float Eye[3] = {}, At[3] = {}, Up[3] = {};
     bool CameraValid = false;
     LateHandPair Pair;
+    // What goes with a hand without being on its bone. The bone a bow's string is drawn on goes with hand 1.
+    bool StringValid = false;
+    float String[3] = {};
+    // Hand 0 is on what hand 1 holds (the string hand on the arrow): it goes with hand 1
+    bool Together = false;
+    // Actors drawn apart from his model, and the motion each goes with (RenderHandMotion's: a hand, or the chain)
+    struct Thing {
+        uint32_t Actor = 0U;
+        int Motion = 0;
+    };
+    Thing Things[3];
+    // A fired hook's chain, from the hook to the hand (the world): its end at the hand alone goes with hand 1
+    bool ChainValid = false;
+    float ChainHook[3] = {}, ChainHand[3] = {};
+};
+
+// The title's last few game frames' hands, the newest first (CameraValid false: none that frame). The game's
+// draws reach the capture while it is already on its next frame, so the newest is not always the one they were
+// made with: the frame's close picks the one whose hands are where the draws have them.
+struct DrawnHandFrames {
+    static constexpr int kCount = 3;
+    DrawnHands Frames[kCount];
 };
 
 // What a frame was drawn with: the pose the game's camera followed and the frustum's half-angles.
@@ -82,6 +106,15 @@ struct AppliedView {
     // First person's hands as this frame drew them: 0 the bone Link's left hand, 1 his right
     DrawnHand Hands[2];
     LateHandPair Pair;   // the frame's pair of held things (DrawnHands::Pair)
+    bool HandsTogether = false;   // DrawnHands::Together
+    bool ChainValid = false;      // DrawnHands' chain, in the game camera's view
+    float ChainHook[3] = {}, ChainHand[3] = {};
+    // Each controller's grip as this picture's hands were moved on to it (BeginPresentedView), by controller
+    struct DrawnGrip {
+        bool Valid = false;
+        Pose Grip;
+    };
+    DrawnGrip Grips[2];
     Pose Head;
     Fov Frustum;
     bool HasFrustum = false;
@@ -163,14 +196,10 @@ struct Settings {
     bool MarketCulling = false;     // Static daytime Market geometry, fixed at startup
     bool MotionReuse = false;       // SpaceWarp dynamic uniform layout, fixed at startup
     bool VertexLighting = false;   // VR balance of existing native vertex lights
-    // The player's own texture pack (PC only: an Azahar or Citra pack in a folder named Textures beside the
-    // game's program, found at start): the game drawn with the pack's textures, or with its own (vr.cfg
-    // hd_textures). Without a pack there it changes nothing.
-#if defined(__ANDROID__)
-    bool HdTextures = false;
-#else
+    // The player's own texture pack (an Azahar or Citra pack in a folder named Textures beside the game's
+    // program, on a standalone headset in the app's own files folder, found at start): the game drawn with
+    // the pack's textures, or with its own (vr.cfg hd_textures). Without a pack there it changes nothing.
     bool HdTextures = true;
-#endif
     // Fences, ladders, railings, bars, wire and vines modelled in 3D from the game's own flat ones (PC only,
     // vr.cfg models_3d); off: the flat ones
 #if defined(__ANDROID__)
@@ -435,6 +464,14 @@ struct AimMarker {
     int Ammo = -1;               // None: no number
     float Position[3] = {};
     float Hand[3] = {};          // The beam's start
+    // The grips Position was found from: the marker moves on with the weapon as each picture draws it
+    // (AimMarkerInPicture). OneHand: rigidly with Grips[0]. TwoHands: on the line from Ends[1] (with Grips[1])
+    // through Ends[0] (with Grips[0]), as far along it as it was.
+    enum class Aim { Still, OneHand, TwoHands };
+    Aim Follows = Aim::Still;
+    int Controllers[2] = {0, 0};
+    Pose Grips[2];
+    float Ends[2][3] = {};
     // The renderer's fade in and out of the bow's reticle: its opacity and its size against its own
     float Opacity = 1.0F, Scale = 1.0F;
 };
@@ -895,11 +932,19 @@ bool LatestRenderHand(int hand, Pose* out);
 // A hand's motion since its frame placed it (BeginPresentedView, from the drawn frame's DrawnHand and
 // LatestRenderHand): a rigid transform of the game camera's view (row-major 3x4 for column vectors,
 // game units) that the draw bridge puts on that hand's bone-palette matrices, before the head's motion.
-// side 0: the bone of Link's left hand, 1: his right. False when that hand is not moved.
+// side 0: the bone of Link's left hand, 1: his right; 2 (kChainMotion) a fired hook's chain, still at the hook and
+// with hand 1 at the hand. False when that hand is not moved.
+inline constexpr int kChainMotion = 2;
 bool RenderHandMotion(int side, float out[12]);
+// The title's filter on a hand's late grip (render thread, once a picture and hand moved): the steadying it gave the
+// frame's own (DrawnHand::Steadied).
+using LateGripFilter = void (*)(const DrawnHand& hand, Pose* grip);
+void SetLateGripFilter(LateGripFilter filter);
+// Where the aim marker is for a picture: its place moved on with the grips that picture's hands were drawn at.
+void AimMarkerInPicture(const AimMarker& marker, const AppliedView& picture, float out[3]);
 // The title's late-hands filter (render thread, once a picture): given the picture's frame (its hands and their
 // LateHandPair) and both hands' motions as worked out (valid[side] false: that hand not moved), it may change them
-// - a motion it sets for a hand that had none is used as well. Mirrored worlds are not filtered.
+// - a motion it sets for a hand that had none is used as well. In a mirrored world the motions come mirrored too.
 using LateHandsFilter = void (*)(const AppliedView& view, float motion[2][12], bool valid[2]);
 void SetLateHandsFilter(LateHandsFilter filter);
 // Tests (the fake headset): what the title does to a fake hand's samples (its scripted motions), applied to the

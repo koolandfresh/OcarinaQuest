@@ -91,6 +91,12 @@ struct AzaharTextureReplacement {
 [[nodiscard]] std::vector<uint8_t> BuildAzaharReplacementMipChain(
     std::span<const uint8_t> rgba8, uint32_t width, uint32_t height, uint32_t& levels);
 
+// A picture longer than `longestSide` starts at the level of its mip chain
+// that fits, but not below the size of the texture it replaces (0 x 0: not
+// known). `longestSide` 0: it stays as it is.
+void LimitAzaharReplacementSize(AzaharTextureReplacement& picture, uint32_t longestSide,
+                                uint32_t nativeWidth, uint32_t nativeHeight);
+
 enum class AzaharTextureResolveState : uint8_t {
     Disabled = 0,
     Missing,

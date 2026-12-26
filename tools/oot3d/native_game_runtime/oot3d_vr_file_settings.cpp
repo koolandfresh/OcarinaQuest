@@ -267,9 +267,11 @@ void PutInEffect(int file) {
         int changed = 0;
         std::string waiting;
         for (const auto &[key, value] : lines) {
+            // The texture pack is the device's, not a file's
+            if (key == "hd_textures") continue;
 #if defined(_WIN32)
             // These settings belong to the PC, including when loading old Quest files.
-            if (key == "vr_grass" || key == "vr_reflections" || key == "hd_textures" || key == "models_3d") continue;
+            if (key == "vr_grass" || key == "vr_reflections" || key == "models_3d") continue;
 #endif
             if (key == kAudioVolumeKey || key == kAudioMuteKey || !Fast::Vr::IsSettingKey(key)) continue;
             const auto now = config.find(key);

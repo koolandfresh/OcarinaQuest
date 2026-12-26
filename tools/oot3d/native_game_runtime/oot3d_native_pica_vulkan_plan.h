@@ -132,11 +132,14 @@ struct Oot3dPicaVulkanDrawPlan {
     uint64_t GeometryIdentity = 0;
     uint64_t GeometryContentVersion = 0;
     bool GeometryIdentityAvailable = false;
-    // VR first person's late hands (fast/vr/vr_head.h): on the draws of Link's hands, his frame's record
+    // VR first person's late hands (fast/vr/vr_head.h): on the draws of Link's hands, the last frames' records
     // of them as captured, and (MarkVrHandDraws, as the frame closes) the bone-palette matrices each hand
     // moves - bit k the palette's k-th matrix; 0 his left-hand bone's, 1 his right's
-    std::shared_ptr<const Fast::Vr::DrawnHands> VrHands;
+    std::shared_ptr<const Fast::Vr::DrawnHandFrames> VrHands;
     uint16_t VrHandSlots[2] = {0U, 0U};
+    // An actor's draw that goes with a hand (an arrow on the string, a hook): the motion it takes
+    // (Fast::Vr::RenderHandMotion's side), -1 none
+    int8_t VrHandMotion = -1;
     // VR: every triangle of the draw folded away (an area edited in Blender: its own draws are in the edit, their
     // pieces are draws of their own after them). The eyes leave it out.
     bool VrNothingDrawn = false;

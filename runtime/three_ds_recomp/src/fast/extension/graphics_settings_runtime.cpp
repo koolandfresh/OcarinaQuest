@@ -538,7 +538,7 @@ VersionedGraphicsSettings GraphicsSettingsRuntime::SnapshotForRendering() const 
             result.Value.Effects.WaterReflections = false;
         }
         if (!vr.Grass) result.Value.Grass.Quality = GrassQuality::Off;
-#if defined(_WIN32)
+#if defined(_WIN32) || defined(__ANDROID__)
         // The player's own texture pack, found in the Textures folder beside the game as it started (the
         // window host names that folder as the pack's): vr.cfg hd_textures draws with it or with the
         // game's own textures. Without a pack there the graphics settings' own choice stands.

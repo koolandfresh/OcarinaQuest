@@ -55,36 +55,41 @@ void FlattenAdultWrist(Oot3dPicaVulkanDrawPlan& plan, uint32_t wristSlot) {
 // are the bones' with the model's bind pose: a bone's own world matrix is not among them.) Every matrix of
 // his draws equal to a hand's two is that hand's - its held things are skinned to its bone, and his boots'
 // mesh has both hands' too.
+struct HandSight {
+    // The world as a record's camera sees it (view x right, y up, z back, from the eye)
+    float Eye[3] = {}, R[3] = {}, U[3] = {}, F[3] = {};
+    bool From(const Fast::Vr::DrawnHands& record) {
+        const auto normalize = [](float v[3]) {
+            const float length = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            if (!(length > 1.0e-6F)) return false;
+            for (int axis = 0; axis < 3; ++axis) v[axis] /= length;
+            return true;
+        };
+        const float* up = record.Up;
+        for (int axis = 0; axis < 3; ++axis) Eye[axis] = record.Eye[axis], F[axis] = record.At[axis] - record.Eye[axis];
+        R[0] = F[1] * up[2] - F[2] * up[1], R[1] = F[2] * up[0] - F[0] * up[2], R[2] = F[0] * up[1] - F[1] * up[0];
+        if (!normalize(F) || !normalize(R)) return false;
+        U[0] = R[1] * F[2] - R[2] * F[1], U[1] = R[2] * F[0] - R[0] * F[2], U[2] = R[0] * F[1] - R[1] * F[0];
+        return true;
+    }
+    void Point(const float world[3], float out[3]) const {
+        const float d[3] = {world[0] - Eye[0], world[1] - Eye[1], world[2] - Eye[2]};
+        out[0] = d[0] * R[0] + d[1] * R[1] + d[2] * R[2];
+        out[1] = d[0] * U[0] + d[1] * U[1] + d[2] * U[2];
+        out[2] = -(d[0] * F[0] + d[1] * F[1] + d[2] * F[2]);
+    }
+};
 void MarkVrHandDraws(std::vector<Oot3dPicaVulkanDrawPlan>& draws, Fast::Vr::AppliedView& view) {
     for (auto& hand : view.Hands) hand.Valid = false;
     view.Pair = {};
-    const Fast::Vr::DrawnHands* record = nullptr;
+    view.HandsTogether = view.ChainValid = false;
+    const Fast::Vr::DrawnHandFrames* records = nullptr;
     for (const auto& plan : draws)
         if (plan.VrHands != nullptr) {
-            record = plan.VrHands.get();
+            records = plan.VrHands.get();
             break;
         }
-    if (record == nullptr || !record->CameraValid) return;
-    // The bones' origins seen from the frame's camera (view x right, y up, z back)
-    float f[3] = {record->At[0] - record->Eye[0], record->At[1] - record->Eye[1], record->At[2] - record->Eye[2]};
-    const auto normalize = [](float v[3]) {
-        const float length = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
-        if (!(length > 1.0e-6F)) return false;
-        for (int axis = 0; axis < 3; ++axis) v[axis] /= length;
-        return true;
-    };
-    const float* up = record->Up;
-    float r[3] = {f[1] * up[2] - f[2] * up[1], f[2] * up[0] - f[0] * up[2], f[0] * up[1] - f[1] * up[0]};
-    if (!normalize(f) || !normalize(r)) return;
-    const float u[3] = {r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]};
-    float seen[2][3] = {};
-    for (int side = 0; side < 2; ++side) {
-        const float d[3] = {record->World[side][0] - record->Eye[0], record->World[side][1] - record->Eye[1],
-                            record->World[side][2] - record->Eye[2]};
-        seen[side][0] = d[0] * r[0] + d[1] * r[1] + d[2] * r[2];
-        seen[side][1] = d[0] * u[0] + d[1] * u[1] + d[2] * u[2];
-        seen[side][2] = -(d[0] * f[0] + d[1] * f[1] + d[2] * f[2]);
-    }
+    if (records == nullptr) return;
     // A draw's palette: its first uniform and its matrices (three rows each)
     const auto palette = [](const Oot3dPicaVulkanDrawPlan& plan, uint32_t* first, uint32_t* count) {
         if (plan.VrHands == nullptr || plan.VertexShader.TemporalProgram == nullptr) return false;
@@ -128,6 +133,44 @@ void MarkVrHandDraws(std::vector<Oot3dPicaVulkanDrawPlan>& draws, Fast::Vr::Appl
             if (kind(m) == 1) points.push_back({m[3], m[7], m[11]});
         }
     }
+    // The record of the game frame these draws were made in: the one whose hands, seen from its camera, are at
+    // points the draws have. Of frames alike in that (the hands still) the age last told apart is kept.
+    static int lastAge = 1;   // Game thread
+    const Fast::Vr::DrawnHands* record = nullptr;
+    HandSight sight;
+    float seen[2][3] = {};
+    {
+        HandSight sights[Fast::Vr::DrawnHandFrames::kCount];
+        float apart[Fast::Vr::DrawnHandFrames::kCount];
+        int best = -1;
+        for (int age = 0; age < Fast::Vr::DrawnHandFrames::kCount; ++age) {
+            const auto& frame = records->Frames[age];
+            apart[age] = std::numeric_limits<float>::infinity();
+            if (!frame.CameraValid || !sights[age].From(frame)) continue;
+            float worst = 0.0F;
+            for (int side = 0; side < 2; ++side) {
+                if (!frame.Placed[side]) continue;
+                float at[3], nearest = 1.0e6F;
+                sights[age].Point(frame.World[side], at);
+                for (const auto& p : points)
+                    nearest = std::min(nearest, std::hypot(p[0] - at[0], p[1] - at[1], p[2] - at[2]));
+                worst = std::max(worst, nearest);
+            }
+            apart[age] = worst;
+            if (best < 0 || worst < apart[best]) best = age;
+        }
+        if (best < 0) return;
+        if (apart[lastAge] <= apart[best] + 0.01F) best = lastAge;
+        else lastAge = best;
+        record = &records->Frames[best];
+        sight = sights[best];
+        for (int side = 0; side < 2; ++side) sight.Point(record->World[side], seen[side]);
+        // Tests: TRIAEVUM_VR_HAND_TRACE - which game frame's hands these draws were taken for, now and then
+        static const bool ageTrace = std::getenv("TRIAEVUM_VR_HAND_TRACE") != nullptr;
+        static uint32_t ages = 0U;
+        if (ageTrace && (ages++ % 10U) == 0U)
+            std::fprintf(stderr, "TRIAEVUM_VR_HAND_FRAME age %d apart %.3f %.3f %.3f\n", best, apart[0], apart[1], apart[2]);
+    }
     // A rigid mesh (the shield in the fist, the sword in it) is drawn with its bone's own matrix, not
     // through the bind pose's inverse: that matrix's place is the bone's origin - its wrist's point.
     // Its palette's other slots are left from the draw before (a hand's wrist): not a hand's mesh,
@@ -144,6 +187,13 @@ void MarkVrHandDraws(std::vector<Oot3dPicaVulkanDrawPlan>& draws, Fast::Vr::Appl
             if (rigidAt(m, p.data())) return true;
         return false;
     };
+    // A bow's string or a slingshot's band is on a bone of its own (told by its place, as the record has it): not a
+    // hand's mesh either, whatever wrist its other slots are left with
+    float string[3] = {};
+    if (record->StringValid) sight.Point(record->String, string);
+    const auto onString = [&](const Matrix& m) {
+        return record->StringValid && std::hypot(m[3] - string[0], m[7] - string[1], m[11] - string[2]) < 0.05F;
+    };
     // Each hand's mesh: its bone's matrix and the wrist's point
     Matrix bone[2]{}, wrist[2]{};
     bool found[2] = {false, false}, clash = false;
@@ -156,7 +206,7 @@ void MarkVrHandDraws(std::vector<Oot3dPicaVulkanDrawPlan>& draws, Fast::Vr::Appl
             const Matrix m = matrixAt(plan, first + slot * 3U);
             const int k = kind(m);
             if (k == 1) ++points, point = m;
-            if (k == 2 && !rigid(m)) ++wholes, whole = m;
+            if (k == 2 && !rigid(m) && !onString(m)) ++wholes, whole = m;
         }
         if (points != 1 || wholes != 1) continue;
         int side = -1;
@@ -234,12 +284,20 @@ void MarkVrHandDraws(std::vector<Oot3dPicaVulkanDrawPlan>& draws, Fast::Vr::Appl
     if (clash || (found[0] && found[1] && same(wrist[0], wrist[1]))) return;
     if (!found[0] && !found[1]) return;
     for (auto& plan : draws) {
+        // The actors that go with a hand
+        if (const uint64_t identity = plan.Composition.NativeActorIdentity;
+            identity != 0U && found[1] && plan.CompositionDomain == Oot3dPicaCompositionDomain::Scene)
+            for (const auto& thing : record->Things)
+                if (thing.Actor != 0U && static_cast<uint32_t>(identity) == thing.Actor)
+                    plan.VrHandMotion = static_cast<int8_t>(thing.Motion);
         uint32_t first = 0U, count = 0U;
         if (!palette(plan, &first, &count)) continue;
         for (uint32_t slot = 0; slot < count; ++slot) {
             const Matrix m = matrixAt(plan, first + slot * 3U);
             const int k = kind(m);
             if (k == 0) continue;
+            if (found[1] && k == 2 && onString(m))
+                plan.VrHandSlots[1] = static_cast<uint16_t>(plan.VrHandSlots[1] | (1U << slot));
             for (int side = 0; side < 2; ++side) {
                 if (!found[side]) continue;
                 const float at[3] = {wrist[side][3], wrist[side][7], wrist[side][11]};
@@ -261,6 +319,13 @@ void MarkVrHandDraws(std::vector<Oot3dPicaVulkanDrawPlan>& draws, Fast::Vr::Appl
     // The frame's pair of held things, for the late-hands filter: only if the first hand's (the sword's) draws were
     // found, so that a motion given to it reaches them
     if (found[0]) view.Pair = record->Pair;
+    if (!found[1]) return;
+    view.HandsTogether = record->Together;
+    view.ChainValid = record->ChainValid;
+    if (record->ChainValid) {
+        sight.Point(record->ChainHook, view.ChainHook);
+        sight.Point(record->ChainHand, view.ChainHand);
+    }
 }
 
 constexpr uint64_t kFnvOffset = 1469598103934665603ULL;

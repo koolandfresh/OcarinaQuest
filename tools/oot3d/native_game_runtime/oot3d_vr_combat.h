@@ -55,10 +55,10 @@ struct VrSwingState {
 };
 VrSwingState VrSwing();
 
-// Late hands: this frame's record of first person's hands (fast/vr/vr_head.h DrawnHands), published after Link's last
-// bone is drawn (null while none is placed from its controller alone). The capture of his model's draws carries it to
-// the renderer (game thread).
-std::shared_ptr<const Fast::Vr::DrawnHands> VrDrawnHandsNow();
+// Late hands: the last game frames' records of first person's hands (fast/vr/vr_head.h DrawnHandFrames), published after
+// Link's last bone is drawn (null while none has a hand placed). The capture of his model's draws carries them to the
+// renderer (game thread), which picks the frame the draws were made in.
+std::shared_ptr<const Fast::Vr::DrawnHandFrames> VrDrawnHandsNow();
 
 // Link's post-limb draw (r0 play, r1 bone, r2 the bone's world matrix, r3 the player): first person puts his hands
 // (bones 16 and 20) at the controllers, keeps only them visible, and opens his sword's colliders during a swing's

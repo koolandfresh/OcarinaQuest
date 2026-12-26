@@ -488,6 +488,7 @@ void HeavySwordUpdate(Fast::Vr::HandSample* sample) {
 // would leave its arrow behind.
 Fast::Vr::HandSample gFrameHands[2];
 bool gFrameHandsLatched[2] = {false, false};
+int gFrameHandsSteadied[2] = {0, 0};   // the item each hand aims, its sample steadied for it (Oot3dVr::AimFilter); 0 none
 bool FrameHand(int controller, Fast::Vr::HandSample* sample) {
     if (controller >= 0 && controller < 2 && gFrameHandsLatched[controller]) {
         *sample = gFrameHands[controller];
@@ -666,8 +667,20 @@ bool SecondHandOnHandle(const float holding[12], float out[12]) {
 // right (20) - with where it is in the world, for the frame's draws (MarkVrHandDraws, at the frame's capture) and each
 // picture's late look.
 Fast::Vr::DrawnHands gHandFrame;
-// The last of them published, after his last bone: the draws of his model captured from then on carry it.
-std::shared_ptr<const Fast::Vr::DrawnHands> gHandFramePublished;
+// The last frames of them published, after his last bone, the newest first: the draws of his model captured from then
+// on carry them.
+std::shared_ptr<const Fast::Vr::DrawnHandFrames> gHandFramePublished;
+void PublishHandFrame() {
+    Fast::Vr::DrawnHandFrames next;
+    if (gHandFramePublished != nullptr)
+        for (int age = 1; age < Fast::Vr::DrawnHandFrames::kCount; ++age) next.Frames[age] = gHandFramePublished->Frames[age - 1];
+    next.Frames[0] = gHandFrame;
+    if (!gHandFrame.Placed[0] && !gHandFrame.Placed[1]) next.Frames[0].CameraValid = false;
+    bool any = false;
+    for (const auto& frame : next.Frames) any = any || frame.CameraValid;
+    if (any) gHandFramePublished = std::make_shared<const Fast::Vr::DrawnHandFrames>(next);
+    else gHandFramePublished.reset();
+}
 
 // Moves a hand bone (and its forearm with it) to the controller (or, given holdAt, to that point in
 // the world with the controller's turn). side 0 / 1: the hand bone's record for late hands (gHandFrame)
@@ -706,6 +719,7 @@ void PlaceHand(oot3d::recomp::a32::MemoryBus& memory, uint32_t handMatrix, const
         auto& hand = gHandFrame.Hands[side];
         hand.Controller = controller;
         hand.Time = sample.Time;
+        hand.Steadied = controller >= 0 && controller < 2 ? gFrameHandsSteadied[controller] : 0;
         const float offset[3] = {calibration.m[3][0] / 40.0F, calibration.m[3][1] / 40.0F, calibration.m[3][2] / 40.0F};
         float turned[3];
         Fast::Vr::Rotate(sample.Grip.Orientation, offset, turned);
@@ -3018,6 +3032,69 @@ bool OwnArrowHeld(oot3d::recomp::a32::MemoryBus& memory, uint32_t player) {
            memory.Read32(gOwnArrow + 0x124U, &parent) && parent == player;
 }
 
+// What goes with Link's hands without being on their bones, for the late re-pose (Fast::Vr::DrawnHands), at his last bone:
+// the string's bone (`stringBone`, its matrix), the arrow or seed on it with a magic arrow's glow, the hookshot's hook in
+// the hand, and once fired its chain, which the game draws from the hook to player + 0x1240. False while he carries a
+// thing drawn apart from his model that has no hand of its own here (a bomb, a pot): his hands stay as the frame has them.
+bool NoteHandThings(oot3d::recomp::a32::MemoryBus& memory, uint32_t player, uint8_t held, uint32_t stringBone) {
+    static uint32_t hook = 0U;   // the hookshot's, known from the hand: fired, it is held no longer
+    auto& frame = gHandFrame;
+    const bool hookshot = held == 16U || held == 17U;
+    if (!hookshot) hook = 0U;
+    float bone[12];
+    if (held >= 8U && held <= 15U && ReadMatrix(memory, stringBone, bone) && bone[0] * bone[0] + bone[4] * bone[4] + bone[8] * bone[8] > 1.0e-12F) {
+        for (int axis = 0; axis < 3; ++axis) frame.String[axis] = bone[axis * 4 + 3];
+        frame.StringValid = true;
+    }
+    uint32_t actor = 0U, id = 0U;
+    if (!memory.Read32(player + 0x1224U, &actor)) return false;
+    // The arrow put on the string here is a child of his, not always what the game has him holding
+    if (actor == 0U && OwnArrowHeld(memory, player)) actor = gOwnArrow;
+    if (actor != 0U) {
+        uint16_t params = 0U;
+        if (!memory.Read32(actor, &id)) return false;
+        id &= 0xFFFFU;
+        if (id == 0x66U) {
+            hook = actor;
+            frame.Things[0] = {actor, 1};
+            return true;
+        }
+        if (id != 0x16U || !memory.Read16(actor + 0x1CU, &params) || params == 10U) return false;
+        const int side = params == 9U && gBow.Draw.drawing ? 0 : 1;   // A seed is in the band hand while drawn (PoseArrow)
+        frame.Things[0] = {actor, side};
+        uint32_t glow = 0U;
+        if (memory.Read32(actor + 0x128U, &glow) && glow != 0U && memory.Read32(glow, &id) && (id & 0xFFFFU) >= 0x10AU &&
+            (id & 0xFFFFU) <= 0x10CU)
+            frame.Things[1] = {glow, side};
+        return true;
+    }
+    if (hook != 0U && memory.Read32(hook, &id) && (id & 0xFFFFU) == 0x66U) {
+        bool known = true;
+        for (uint32_t axis = 0; axis < 3U; ++axis) {
+            uint32_t at = 0U, end = 0U;
+            known = known && memory.Read32(hook + 0x28U + axis * 4U, &at) && memory.Read32(player + 0x1240U + axis * 4U, &end);
+            frame.ChainHook[axis] = std::bit_cast<float>(at), frame.ChainHand[axis] = std::bit_cast<float>(end);
+            known = known && std::isfinite(frame.ChainHook[axis]) && std::isfinite(frame.ChainHand[axis]);
+        }
+        frame.ChainValid = known;
+        if (known) frame.Things[0] = {hook, Fast::Vr::kChainMotion};
+    }
+    return true;
+}
+
+// Aim smoothing for each picture's late grip (Fast::Vr::SetLateGripFilter, render thread): the filter the frame's own
+// went through, so that the weapon and its marker settle where the shot will go.
+void SteadyLateGrip(const Fast::Vr::DrawnHand& hand, Fast::Vr::Pose* grip) {
+    static Oot3dVr::AimFilter filter[2];
+    if (hand.Controller < 0 || hand.Controller > 1) return;
+    Fast::Vr::HandSample sample;
+    sample.Valid = true;
+    sample.Grip = *grip;
+    sample.Time = Now();
+    filter[hand.Controller].apply(sample, hand.Steadied, 100.0F - Fast::Vr::CurrentSettings().AimSmoothing, true);
+    *grip = sample.Grip;
+}
+
 // The bow's reticle (Majora's Mask VR's, on by default): the game's hookshot reticle along the bow. For his bow hand's
 // post-limb draw, Link holds the longshot (its reach): that bone's hookshot code draws the reticle along the hand's +Y,
 // the bow's shot, until his next bone draws.
@@ -3025,6 +3102,7 @@ uint32_t gReticlePlayer = 0U;
 uint8_t gReticleItem = 0U;
 float gAimHand[12] = {};      // the right-hand bone's world matrix, last drawn (ApplyVrAimMarker)
 double gAimHandAt = -1.0;
+Fast::Vr::HandSample gAimHandGrip;   // the dominant hand's sample that placed it (the hookshot's hand)
 bool gAimOurs = false;        // The VR aim marker is shown: the game's own reticle is held back
 
 void EndBowReticle(oot3d::recomp::a32::MemoryBus& memory) {
@@ -5447,7 +5525,6 @@ void ApplyVrCombatHook(uint32_t pc, oot3d::recomp::a32::GuestState& state, oot3d
         const bool track = Fast::Vr::CurrentSettings().FirstPersonCutscenes && !VrCutsceneCamera();
         if (bone == 16U) {
             gHandFrame = {};
-            gHandFramePublished.reset();
             gSwordShiftLate = false;
         }
         if (track && (bone == 16U || bone == 20U)) {
@@ -5471,10 +5548,10 @@ void ApplyVrCombatHook(uint32_t pc, oot3d::recomp::a32::GuestState& state, oot3d
         }
         const bool placed = gHandFrame.Placed[0] || gHandFrame.Placed[1];
         Fast::Vr::SetPlayerHands(renderer, track && placed && dominant != 0);
-        if (track && bone == 24U && placed && shown != 0U) {
-            gHandFrame.CameraValid = VrSubmittedView(gHandFrame.Eye, gHandFrame.At, gHandFrame.Up);
-            if (gHandFrame.CameraValid)
-                gHandFramePublished = std::make_shared<const Fast::Vr::DrawnHands>(gHandFrame);
+        if (bone == 24U) {
+            gHandFrame.CameraValid = track && placed && shown != 0U &&
+                                     VrSubmittedView(gHandFrame.Eye, gHandFrame.At, gHandFrame.Up);
+            PublishHandFrame();
         }
         static uint64_t previous = 0U;
         if (bone == 24U && shown != previous) {
@@ -5486,7 +5563,10 @@ void ApplyVrCombatHook(uint32_t pc, oot3d::recomp::a32::GuestState& state, oot3d
     }
     if (bone == 16U) gSwordHandMatrixAt = world;   // The game's own sword quads are cut back by it (TrimGameSwordQuads)
     // The right-hand bone's matrix as drawn (the bow's and the hookshot's hand): the aim marker's ray.
-    if (bone == 24U && ReadMatrix(memory, world - 4U * 0x30U, gAimHand)) gAimHandAt = Now();
+    if (bone == 24U && ReadMatrix(memory, world - 4U * 0x30U, gAimHand)) {
+        gAimHandAt = Now();
+        if (!FrameHand(dominant, &gAimHandGrip)) gAimHandGrip.Valid = false;
+    }
     uint8_t held = 0U;
     (void)memory.Read8(player + kPlayerHeldItemAction, &held);
     // As in Majora's Mask VR: the hookshot (Link's right-hand mesh) is in the dominant hand and the other hand is the
@@ -5495,7 +5575,7 @@ void ApplyVrCombatHook(uint32_t pc, oot3d::recomp::a32::GuestState& state, oot3d
     const int leftController = hookshot ? 1 - dominant : dominant;
     const int rightController = hookshot ? dominant : 1 - dominant;
     if (bone == 16U || bone == 24U) {
-        if (bone == 16U) gHandFrame = {}, gHandFramePublished.reset(), gSwordShiftLate = false;   // This frame's hands: none placed yet
+        if (bone == 16U) gHandFrame = {}, gSwordShiftLate = false;   // This frame's hands: none placed yet
         if (bone == 16U) {
             // The physical sword (VrSolveSword): the bodies and the shield it meets are read here for the next solve;
             // the drawn sword is at the controller's turn, its place the solved one, knocked back by a blow.
@@ -5588,6 +5668,7 @@ void ApplyVrCombatHook(uint32_t pc, oot3d::recomp::a32::GuestState& state, oot3d
                     // The mesh's place less the grip's: the same offset is kept, with the grip moved onto the nock.
                     for (int r = 0; r < 3; ++r) onArrow[r] = anchor[r] - aim[r] * pull + (at[r * 4 + 3] - hand[r]);
                     hold = onArrow;
+                    gHandFrame.Together = true;
                 }
             }
             gGameHoldingValid = ReadMatrix(memory, world, gGameHolding);   // The game's own pose of it, before it is placed at the controller
@@ -5722,22 +5803,18 @@ void ApplyVrCombatHook(uint32_t pc, oot3d::recomp::a32::GuestState& state, oot3d
                     std::fprintf(stderr, "%s\n", line.c_str());
                 }
             }
-            // Late hands: this frame's record of them for its draws - not while he holds a thing drawn apart from his
-            // model (a bomb, a pot, an arrow, the hookshot's hook), nor with the bow, the slingshot or the hookshot
-            // out: their arrow, reticle and aim ray stay with the frame's pose, and the hand with them.
+            // Late hands: this frame's record of them for its draws - not while he carries a thing drawn apart from his
+            // model (a bomb, a pot). An arrow or a seed, the hookshot's hook and its chain go with their hand
+            // (NoteHandThings).
             if (bone == 24U) {
-                uint32_t heldActor = 0U;
-                const bool apart = (memory.Read32(player + 0x1224U, &heldActor) && heldActor != 0U) ||
-                                   (held >= 8U && held <= 11U) || held == 15U || held == 16U || held == 17U ||
-                                   gBow.Draw.drawing;
-                if (apart) gHandFrame.Hands[0].Valid = gHandFrame.Hands[1].Valid = false;
+                if (!NoteHandThings(memory, player, held, world - 0x30U))
+                    gHandFrame.Hands[0].Valid = gHandFrame.Hands[1].Valid = false;
                 // Nor the child's hand under his Hylian Shield: the shield hangs on his sheath's bone, put at the hand
                 // with its own offset, and would stay behind a moved fist.
                 if (c.BigShield) gHandFrame.Hands[1].Valid = false;
                 gHandFrame.CameraValid = VrSubmittedView(gHandFrame.Eye, gHandFrame.At, gHandFrame.Up);
                 if (gHandFrame.CameraValid) FillShieldPair(&gHandFrame);
-                if (gHandFrame.CameraValid && (gHandFrame.Placed[0] || gHandFrame.Placed[1]))
-                    gHandFramePublished = std::make_shared<const Fast::Vr::DrawnHands>(gHandFrame);
+                PublishHandFrame();
             }
             // His body down to his boots (FeetShown), but not while the game is paused: with his bones collapsed to
             // points, the floor raycasts of the game's foot placement take seconds every frame and the pause screen
@@ -6081,7 +6158,7 @@ void ApplyVrCombatHook(uint32_t pc, oot3d::recomp::a32::GuestState& state, oot3d
         PlaceHand(memory, world,
                   bow ? (UsesSlingBand(held, gBow.Slot) ? SlingMeshCalibration(rightController) : BowMeshCalibration(rightController))
                       : HandCalibration(1, rightController),
-                  rightController, nullptr, bow ? -1 : 1, nullptr, 1);
+                  rightController, nullptr, 1);
         // Its matrix too: the light beams reflect off it (kPlayerMirrorShieldInHand) and the rocks and nuts rebound
         // along it.
         if (c.ShieldInHand) RegisterShield(memory, play, player, world);
@@ -6732,6 +6809,7 @@ void BuildVrShieldShapes(const std::filesystem::path& romfs, uint64_t offset, ui
                                            {3, "the Mirror Shield", {"zelda_link_boy_new.zar", "zelda_link_boy_ultra.zar"}, "link_v2.cmb", 39U}};
     // Each picture's hands kept to the hold (ShieldLateHandsFilter); the fake hands' test motions on its late grips too
     Fast::Vr::SetLateHandsFilter(ShieldLateHandsFilter);
+    Fast::Vr::SetLateGripFilter(SteadyLateGrip);
     Fast::Vr::SetFakeHandTest(FakeSwordHandTest);
     if (const char* off = std::getenv("TRIAEVUM_VR_SHIELD_SHAPES"); off != nullptr && off[0] == '0') {
         std::fprintf(stderr, "TRIAEVUM_VR shield shapes: none made (TRIAEVUM_VR_SHIELD_SHAPES=0): the sword is judged by the game's guard quad\n");
@@ -8030,6 +8108,28 @@ void ApplyVrAimMarker(Oot3dNativeGame::NativeA32Process& process) {
         return;
     }
     for (float& v : dir) v /= length;
+    // The grips this line is from, for the marker to go on with each picture's weapon
+    if (hookshot) {
+        marker.Controllers[0] = Fast::Vr::DominantHand();
+        marker.Grips[0] = gAimHandGrip.Grip;
+        if (gAimHandGrip.Valid) marker.Follows = Fast::Vr::AimMarker::Aim::OneHand;
+    } else {
+        const int hand = Fast::Vr::DominantHand();
+        Fast::Vr::HandSample weapon, string;
+        float band[3], fork[3], d[3];
+        if (FrameHand(1 - hand, &weapon) && weapon.Valid) {
+            marker.Controllers[0] = 1 - hand, marker.Controllers[1] = hand;
+            marker.Grips[0] = weapon.Grip;
+            uint32_t ageNow = 1U;
+            if (memory.Read32(0x00587958U + 0x04U, &ageNow) && ageNow == 0U) {
+                marker.Follows = Fast::Vr::AimMarker::Aim::OneHand;
+            } else if (FrameHand(hand, &string) && string.Valid && SlingHands(band, fork, d) &&
+                       VrWorldPointToTracking(fork, marker.Ends[0]) && VrWorldPointToTracking(band, marker.Ends[1])) {
+                marker.Grips[1] = string.Grip;
+                marker.Follows = Fast::Vr::AimMarker::Aim::TwoHands;
+            }
+        }
+    }
     const float to[3] = {from[0] + dir[0] * range, from[1] + dir[1] * range, from[2] + dir[2] * range};
     auto state = process.PrimaryThreadState();
     const uint32_t sp = (state.r[13] - 0x200U) & ~7U;
@@ -11677,7 +11777,8 @@ void UpdateVrCombat(oot3d::recomp::a32::MemoryBus &memory) {
         const bool aimingHook = gHeldAction == 16U || gHeldAction == 17U;
         for (int hand = 0; hand < 2; ++hand) {
             const bool aiming = aimingHook ? hand == dominant : gBow.Owns && gHeldAction >= 8U && gHeldAction <= 15U && (hand != dominant || gHeldAction == 15U);
-            aimFilter[hand].apply(gFrameHands[hand], aiming ? gHeldAction : 0,
+            gFrameHandsSteadied[hand] = aiming ? gHeldAction : 0;
+            aimFilter[hand].apply(gFrameHands[hand], gFrameHandsSteadied[hand],
                                   100.0F - Fast::Vr::CurrentSettings().AimSmoothing, gFrameHandsLatched[hand]);
         }
         uint32_t speedBits = 0U;
@@ -12278,6 +12379,6 @@ void UpdateVrCombat(oot3d::recomp::a32::MemoryBus &memory) {
     }
 }
 
-std::shared_ptr<const Fast::Vr::DrawnHands> VrDrawnHandsNow() { return gHandFramePublished; }
+std::shared_ptr<const Fast::Vr::DrawnHandFrames> VrDrawnHandsNow() { return gHandFramePublished; }
 
 } // namespace Oot3dA32Window

@@ -1564,6 +1564,9 @@ TEST(Renderer3dsGpuMemoryResidency, ReleasesWhatNoDrawSampledAndSoonerUnderPress
     EXPECT_FALSE(DeviceLocalMemoryUnderPressure(5376 * MiB, 6144 * MiB));
     EXPECT_TRUE(DeviceLocalMemoryUnderPressure(5377 * MiB, 6144 * MiB));
     EXPECT_TRUE(DeviceLocalMemoryUnderPressure(6099 * MiB, 6144 * MiB)) << "issue #98";
+    EXPECT_FALSE(TextureCacheOverLimit(5000 * MiB, 0)) << "no limit";
+    EXPECT_FALSE(TextureCacheOverLimit(192 * MiB, 192 * MiB));
+    EXPECT_TRUE(TextureCacheOverLimit(192 * MiB + 1U, 192 * MiB));
 
     const GpuMemoryResidencyPolicy policy;
     EXPECT_FALSE(GpuResourceIdle(1000, 1000, false, policy)) << "used this frame";
