@@ -1732,6 +1732,7 @@ class GfxRenderingAPIVulkan final : public GfxRenderingAPI,
     std::map<PipelineKey, VkPipeline> mPipelines;
     VkDescriptorSetLayout mNativePicaDescriptorSetLayout = VK_NULL_HANDLE;
     VkPipelineLayout mNativePicaPipelineLayout = VK_NULL_HANDLE;
+    std::vector<uint32_t> mNativePicaLayoutBindings;   // The binding numbers of its one descriptor set
     VkDescriptorSetLayout mNativePicaScanoutDescriptorSetLayout = VK_NULL_HANDLE;
     VkPipelineLayout mNativePicaScanoutPipelineLayout = VK_NULL_HANDLE;
     VkPipeline mNativePicaScanoutPipeline = VK_NULL_HANDLE;

@@ -4,7 +4,7 @@ The release uses `org.ocarinaquest.release`. It keeps its own settings,
 saves and cache. Older debug previews use `org.ocarinaquest.standalone`.
 Existing apps and their saves remain separate.
 
-The release build (version 1.3.6, build 144) has the shared VR scenes and recorded
+The release build (version 1.3.7, build 145) has the shared VR scenes and recorded
 shader combinations. It compiles the game's code on the headset, and always prepares its shaders before play.
 As the game starts it asks GitHub for the latest release. If there is a newer one, the file select offers it,
 and the headset asks to confirm the installation. Updating needs the permissions for the internet and for
@@ -80,7 +80,7 @@ For a second pass, collect just pipeline_cache.bin and nri_pipeline_cache.bin fr
 
 The 87 lighting recipes share one vertex program and 41 fragment pairs. Each recipe makes two jobs. `lighting.sh` reads the native vertex pack and the workspace recording in `../cache/data/cache/renderer/spirv-v2`. It reconstructs the exact matching eye sources from the recorded game variants, compiles them and validates the SPIR-V. The native validator regenerates the game variants, verifies 261 lookups, tests the capture writer on a known pair and checks the supplement digest. Keep `skip-analysis.private/proof.o3ps` private. Once verified it can be reused for packaging.
 
-The original preparation path rejected 77 point-shadow eye jobs on this Quest with Vulkan result -13. The corresponding shaders use combined image samplers outside the current live eye layout. For precompilation only, `lighting_layout.h` extends the base layout with slots 11, 27 and 29 for the older shadow atlas, point shadow atlas and contact shadows. This does not enable those effects in gameplay. An entry prepared with that layout may have no corresponding live draw at the current settings.
+The original preparation path rejected 77 point-shadow eye jobs on this Quest with Vulkan result -13. The corresponding shaders use combined image samplers outside the current live eye layout. For precompilation only, `lighting_layout.h` extends the base layout with slots 11, 27 and 29 for the older shadow atlas, point shadow atlas and contact shadows. This does not enable those effects in gameplay. An entry prepared with that layout may have no corresponding live draw at the current settings. Since 1.3.7 the shared renderer leaves these jobs out of preparation by itself, because the eyes never draw with them.
 
 `capture_build.py` compiles copies of the draw, scene reader and pipeline units using the matching Ninja commands, substitutes them in private copies of the archives and links the standalone library. Only this app watches for the remaining fragment pair. Play in **OcarinaQuest Standalone** to encounter it. Nothing is uploaded. Once both source identities match by length and two hashes, the app writes one file atomically at
 

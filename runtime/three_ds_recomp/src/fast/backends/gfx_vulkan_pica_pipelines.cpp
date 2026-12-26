@@ -2,6 +2,7 @@
 #ifdef ENABLE_OOT3D_VULKAN
 #include "gfx_vulkan_pica_internal.h"
 #include "fast/renderer3ds/pica_vrs.h"
+#include "fast/renderer3ds/pica_spirv_bindings.h"
 #include "fast/renderer3ds/pica_spirv_shading_rate.h"
 #include "fast/extension/pica_builtin_fragment_families.h"
 #include "fast/extension/pica_pipeline_preparation.h"
@@ -1058,7 +1059,7 @@ void GfxRenderingAPIVulkan::RunPicaPipelineWarm(
     };
     const auto started = Clock::now();
     auto stored = started, told = started;
-    size_t game = 0, eye = 0, compiled = 0, compiledAtStore = 0, leftOut = 0;
+    size_t game = 0, eye = 0, compiled = 0, compiledAtStore = 0, leftOut = 0, notForEyes = 0;
     double gameMs = 0.0, eyeMs = 0.0;
     // One recipe's pipeline for the game's own pass (NRI's cache), as the installer makes it
     const auto makeGame = [&](const Extension::PicaGraphicsPipelineManifestEntry& entry) {
@@ -1086,6 +1087,12 @@ void GfxRenderingAPIVulkan::RunPicaPipelineWarm(
             std::span<const uint32_t> fragment =
                 Extension::FindPicaBuiltInFragmentSpirv({source.Id, source.SecondaryHash, source.Size}, false);
             if (fragment.empty()) fragment = mPicaAotShaderPack.Find(Extension::PicaAotShaderStage::Fragment, source);
+            // Recorded with shadow maps that only the game's own pass binds (point lights', contact): the eyes never
+            // draw with it, and their layout has no such binding, which crashes some drivers
+            if (!fragment.empty() && !Renderer3ds::PicaSpirvBindingsWithin(fragment, mNativePicaLayoutBindings)) {
+                ++notForEyes;
+                return;
+            }
             std::vector<VkVertexInputBindingDescription> bindings;
             for (const auto& binding : entry.VertexBindings)
                 bindings.push_back({binding.Binding, binding.ByteStride,
@@ -1206,10 +1213,10 @@ void GfxRenderingAPIVulkan::RunPicaPipelineWarm(
                     }
                 }
                 SPDLOG_WARN("Pipelines ahead of play: done in {:.1f} s at {} sample{} - {} for the eyes ({:.0f} ms), {} for the game's own "
-                            "pass ({:.0f} ms); {} compiled by the driver, the rest from its cache; {} left out; {} recipes "
+                            "pass ({:.0f} ms); {} compiled by the driver, the rest from its cache; {} left out, {} not for the eyes; {} recipes "
                             "are of vertex programs this session has not used",
                             milliseconds(started) / 1000.0, madeAt, madeAt == 1U ? "" : "s", eye, eyeMs, game, gameMs, compiled,
-                            leftOut, waiting);
+                            leftOut, notForEyes, waiting);
                 if (Renderer3ds::PicaVrs::Foveation())
                     SPDLOG_WARN("Foveation: {} of {} eye fragment programs so far have derivatives, taken per pixel",
                                 gEyeFragmentsChanged.load(), gEyeFragmentsAsked.load());

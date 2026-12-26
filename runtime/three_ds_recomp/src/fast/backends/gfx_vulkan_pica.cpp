@@ -67,6 +67,8 @@ void GfxRenderingAPIVulkan::CreateNativePicaShaderResources() {
                       mDevice, &descriptorInfo, nullptr,
                       &mNativePicaDescriptorSetLayout),
                   "vkCreateDescriptorSetLayout(native PICA)");
+    mNativePicaLayoutBindings.clear();
+    for (const auto& binding : bindings) mNativePicaLayoutBindings.push_back(binding.binding);
 
     VkPipelineLayoutCreateInfo pipelineInfo{
         VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO};
