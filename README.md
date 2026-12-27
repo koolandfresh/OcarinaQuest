@@ -22,7 +22,7 @@
   <img src="screenshots/menu-map.webp" width="49%" alt="The VR menu's dungeon map in the Fire Temple">
   <img src="screenshots/menu-settings.webp" width="49%" alt="The VR menu's graphics settings in Hyrule Field">
   <img src="screenshots/randomizer-menu.webp" width="49%" alt="The randomizer's shuffle settings">
-  <img src="screenshots/gear-wheel.webp" width="49%" alt="The gear wheel around Link's hand in the Temple of Time">
+  <img src="screenshots/quest-3d-vines.webp" width="49%" alt="3D Vines in Forest Temple">
 </p>
 
 OcarinaQuest is an unofficial VR adaptation of *Ocarina of Time 3D*. The key word is adaptation - this has been carefully developed to ensure a fantastic VR experience. This means there are slight changes from the original game to suit VR while ensuring the original gameplay is respected and adhered to.
