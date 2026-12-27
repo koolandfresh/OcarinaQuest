@@ -55,6 +55,8 @@ void UpdateVrSpellCrystal(Oot3dNativeGame::NativeA32Process &process);
 // this frame's draw of him, in `hand` (his hand bone's matrix, the world), and `renderers` given its models once it has them
 void SettleVrSpellCrystal(oot3d::recomp::a32::MemoryBus &memory, uint32_t player);
 void ShowVrSpellCrystal(oot3d::recomp::a32::MemoryBus &memory, uint32_t player, const float hand[12], uint64_t renderers[2]);
+// A received item floats ahead, its text box with it
+bool VrReceivedItemShown();
 bool VrSpellCrystalHeld();   // it is shown this frame: his hand is closed on it
 
 } // namespace Oot3dA32Window

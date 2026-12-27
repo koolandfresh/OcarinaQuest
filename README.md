@@ -21,7 +21,7 @@
 <p align="center">
   <img src="screenshots/menu-map.webp" width="49%" alt="The VR menu's dungeon map in the Fire Temple">
   <img src="screenshots/menu-settings.webp" width="49%" alt="The VR menu's graphics settings in Hyrule Field">
-  <img src="screenshots/randomizer-menu.webp" width="49%" alt="The randomizer's shuffle settings">
+  <img src="screenshots/VirtualDesktop.Android-20261227-184137.jpg" width="49%" alt="Refined text displays and HD textures">
   <img src="screenshots/quest-3d-vines.webp" width="49%" alt="3D Vines in Forest Temple">
 </p>
 

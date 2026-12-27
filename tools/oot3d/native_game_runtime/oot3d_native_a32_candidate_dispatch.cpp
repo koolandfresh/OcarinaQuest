@@ -2,6 +2,7 @@
 #include <cstring>
 #include "oot3d_native_a32_window_shared.h"
 #include "oot3d_native_a32_process.h"
+#include "oot3d_vr_dialogue_bubble.h"
 
 namespace Oot3dA32Window {
 
@@ -916,6 +917,8 @@ bool ExecuteTopScreenUiSourcePortBlock(
   }
   switch (pc) {
   case kMessageWindowDraw: {
+    // VR: what is said is shown in a bubble, without the game's box
+    if (Fast::Vr::Running()) BeginVrDialogueDraw(memory, state.r[0]);
     // The text's own "next" triangle stays hidden for this draw only; the
     // native code never sees the cleared byte.
     // A restore the last draw did not reach comes first.
@@ -938,6 +941,7 @@ bool ExecuteTopScreenUiSourcePortBlock(
     return false;
   }
   case kMessageWindowEntriesDrawn:
+    EndVrDialogueDraw(memory);
     if (dispatch.TopScreenTextboxIconRestoreAddress != 0U) {
       (void)memory.Write8(dispatch.TopScreenTextboxIconRestoreAddress, dispatch.TopScreenTextboxIconRestoreValue);
       dispatch.TopScreenTextboxIconRestoreAddress = 0U;

@@ -46,6 +46,9 @@ struct TopScreenNativeLabelRecord {
   std::vector<TopScreenHudLabelSlot> StaffNotes;
   std::vector<TopScreenHudLabelSlot> ItemsLabels;
   std::optional<TopScreenHudLabelSlot> ActionLetter;
+  // VR: the dialogue page that frame draws for its bubble (ReadVrDialoguePage)
+  std::optional<std::array<float, 8>> DialoguePage;
+  bool DialogueWood = false;
 };
 
 class TopScreenNativeLabelFrames {

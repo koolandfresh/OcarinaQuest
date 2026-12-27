@@ -1811,6 +1811,7 @@ void DrawQuest(std::vector<UiPrimitive>& out, const std::optional<oot3d::ui::UiT
 // How an item is used in VR, in a line or two (the hands' own ways: oot3d_vr_combat.cpp, oot3d_vr_input.cpp,
 // oot3d_vr_wheel.cpp); empty for one with no way of its own - the card then has the game's own text
 std::string HowToUse(int item) {
+    const bool trigger = Fast::Vr::CurrentSettings().BottleTrigger;   // A bottle is used by it
     switch (item) {
     case 0x00: return "Use it with the trigger.";
     case 0x01: return "Hold the trigger to draw, then release in a throw.";
@@ -1835,9 +1836,9 @@ std::string HowToUse(int item) {
     case 0x11: return "Swing it down hard. It is heavy in one hand: hold it with your other hand's grip too.";
     case 0x14: return "Sweep the opening through what you want to catch.";
     case 0x15: case 0x16: case 0x17: case 0x1A: case 0x1F: case 0x20:
-        return "Shake it upside down above your mouth to drink.";
+        return trigger ? "Drink it with the trigger." : "Shake it upside down above your mouth to drink.";
     case 0x18: case 0x19: case 0x1C: case 0x1D:
-        return "Turn it upside down and shake it to let it out.";
+        return trigger ? "Let it out with the trigger." : "Turn it upside down and shake it to let it out.";
     case 0x1B: case 0x1E: return "Use it with the trigger.";
     default: break;
     }
@@ -2251,6 +2252,7 @@ HelpTopic ActiveHelp(int page, const Fast::Vr::Settings& vr) {
         } else {
             t.Keys[4] = {"Triggers", "Lift or grab a movable object"};
         }
+        if (vr.BottleTrigger) t.Tiles[4].Text = "Sweep to catch. Press the item trigger to drink or pour out what is inside.";
         t.Tiles[5] = {"Megaton Hammer", vr.HammerTrigger ? "Swing to strike or press the item trigger."
                                                            : "Swing to strike. Swing sideways to hit a block from the side.", kHelpNoIcon};
         break;

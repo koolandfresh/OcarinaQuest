@@ -838,6 +838,8 @@ void SettleVrSpellCrystal(oot3d::recomp::a32::MemoryBus &memory, uint32_t player
         (void)memory.Write16(player + kPlayerGetItemDraw, 0U);
 }
 
+bool VrReceivedItemShown() { return gReceivedShown; }
+
 bool VrSpellCrystalHeld() { return gSpell.Told && gSpell.Made; }
 
 void ShowVrSpellCrystal(oot3d::recomp::a32::MemoryBus &memory, uint32_t player, const float hand[12], uint64_t renderers[2]) {

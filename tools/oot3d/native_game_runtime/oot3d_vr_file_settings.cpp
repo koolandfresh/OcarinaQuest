@@ -258,6 +258,10 @@ void PutInEffect(int file) {
         lines.try_emplace("field_enemies", "1");
         lines.try_emplace("cave_of_trials", "1");
         lines.try_emplace("king_zora_speed", "1");
+        lines.try_emplace("dialogue_position", "above");
+        lines.try_emplace("dialogue_opacity", "0.8");
+        lines.try_emplace("dialogue_size", "1");
+        lines.try_emplace("bottle_trigger", "0");
 #if defined(_WIN32)
         // A set from a version that had the lighting on by default: off once, as vr.cfg's own
         if (lines.find(Fast::Vr::kLightingChosenKey) == lines.end()) lines["vr_lighting"] = lines["vr_shadows"] = "0";

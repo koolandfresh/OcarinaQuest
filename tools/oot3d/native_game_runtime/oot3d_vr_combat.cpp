@@ -1269,6 +1269,7 @@ struct BottleSwing {
     int CatchSlot = -1;
     unsigned CatchPick = 0;
     bool Owns = false, ShowGlass = false;
+    bool ByTrigger = false;   // Filled, and used by the item trigger (vr.cfg bottle_trigger)
     int Slot = -1;
     double TapUntil = -1.0, Next = -1.0;
 };
@@ -6291,8 +6292,9 @@ bool VrDivePressA() { return Now() < gDiveTapUntil; }
 
 bool VrBottleButton(int* slot, bool* hold) {
     if (slot != nullptr) *slot = gBottle.Slot;
-    if (hold != nullptr) *hold = Now() < gBottle.TapUntil;
-    return gBottle.Owns;
+    const bool tap = Now() < gBottle.TapUntil;
+    if (hold != nullptr) *hold = tap;
+    return gBottle.Owns && (tap || !gBottle.ByTrigger);   // Else the button is the item trigger's
 }
 
 bool VrHandAtShoulder() { return gAtShoulder; }
@@ -10559,6 +10561,7 @@ void UpdateBottle(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
              item != 0x1EU;
     b.ShowGlass = b.Owns && (item == 0x14U || BottleDrinkable(item) || BottlePourable(item)) &&
                   !gSlotOff[slot] && !VrWheelContextBlocked();
+    b.ByTrigger = b.Owns && item != 0x14U && Fast::Vr::CurrentSettings().BottleTrigger;
     static unsigned pick = 0;
     static double window = -1.0, pendingCatch = -1.0;
     struct Lip { double Time; std::array<float, 3> Point; };
@@ -10659,7 +10662,8 @@ void UpdateBottle(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
                 if (swung) break;
             }
         } else {
-            const auto step = use.Update(sample.Time, epoch, sample.Valid && now >= b.Next, BottleDrinkable(item), BottlePourable(item),
+            const auto step = use.Update(sample.Time, epoch, sample.Valid && now >= b.Next, BottleDrinkable(item),
+                                         BottlePourable(item) && !b.ByTrigger,
                                          atMouth, opening[1],
                                          {sample.Grip.Position[0], sample.Grip.Position[1], sample.Grip.Position[2]});
             if (step != mmvr::BottleGestureAction::None) action = step;

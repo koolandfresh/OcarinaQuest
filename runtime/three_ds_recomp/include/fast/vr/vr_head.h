@@ -22,6 +22,9 @@
 
 namespace Fast::Vr {
 
+struct DialoguePage;      // vr_dialogue.h
+struct DialogueSpeaker;
+
 struct Pose {
     float Orientation[4] = {0.0F, 0.0F, 0.0F, 1.0F};   // x, y, z, w
     float Position[3] = {0.0F, 0.0F, 0.0F};            // metres
@@ -306,6 +309,9 @@ struct Settings {
     bool FirstPersonCutscenes = false;
     // The Megaton Hammer's blow on the trigger (hammer_trigger): for seated play; off, only the swing strikes
     bool HammerTrigger = false;
+    // What a bottle holds drunk or let out with the trigger instead of a shake (bottle_trigger), for anyone a shake is
+    // hard for; an empty one always catches by its swing
+    bool BottleTrigger = false;
     // The first-person town (the Market, its Entrance, the back alley, the Temple of Time's front built up
     // for first person: walls, houses, backdrops, joined areas). On by default (vr.cfg first_person_town; the
     // older town_rebuild line is ignored). Off: the game's own town models, made for its fixed cameras, gaps and
@@ -402,6 +408,11 @@ struct Settings {
     // four times as long) .. 2 (twice as fast); 1 as the game (the clock's own steps scaled, its
     // jumps - the Sun's Song, sleeping, a scene's arrival - left alone)
     float DaySpeed = 1.0F;
+    // Where the bubble with what someone says stands: above their head, or in front of them at a comfortable height.
+    // DialogueOnPanel: no bubble, but the game's own box on the panel ahead, which goes with the head
+    bool DialogueInFront = false, DialogueOnPanel = false;
+    // The dark background behind those words, 0 (none) .. 1 (solid), and the size of bubble and words together
+    float DialogueOpacity = 0.8F, DialogueSize = 1.0F;
     // How fast King Zora shuffles aside for Ruto's letter against the game's own pace, 1 .. 5
     float KingZoraSpeed = 1.0F;
     // Follow a Z-targeted enemy. 0 = Off, 1 = Gentle (what an older file's on means), 2 = Tight.
@@ -643,6 +654,15 @@ inline constexpr uint8_t kRenderHudOnWrists = 4U;
 inline constexpr uint8_t kRenderHudMirrored = 8U;
 inline constexpr uint8_t kRenderHorseStamina = 16U;   // Native carrots on this HUD image
 void SetRenderMenu(uint8_t bits);
+// The dialogue page of the HUD picture being drawn, tagged and used as its menu state is: that part of the picture is
+// shown over a bubble in the room (vr_dialogue.h), not on the panel ahead
+void SetRenderDialogue(const DialoguePage& page);
+// Who speaks now (game thread, each frame of a conversation)
+void SetDialogueSpeaker(const DialogueSpeaker& speaker);
+[[nodiscard]] DialogueSpeaker LatestDialogueSpeaker();
+// A place on the game's top screen (400 x 240, y down) on the HUD panel, both as parts of the panel (0 .. 1), and the
+// panel's width one of the top screen's pixels takes
+void TopScreenOnPanel(float x, float y, float panelAspect, float out[2], float* pixel);
 // The smooth transitions (the curtain, the menu panel's fade and its place by its picture, play kept in first person
 // to its end, the game over's panel): on unless TRIAEVUM_VR_TRANSITIONS=0: hard switches, for
 // comparison

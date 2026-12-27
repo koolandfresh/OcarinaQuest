@@ -1,6 +1,7 @@
 // Native A32 window session: one frame of the loop and the renderer-side work it schedules.
 #include "oot3d_native_a32_window_session.h"
 #include "oot3d_overlay_acceptance_driver.h"
+#include "fast/vr/vr_dialogue.h"
 #include "fast/vr/vr_head.h"
 #include "oot3d_hang_watchdog.h"
 #include "oot3d_vr_camera.h"
@@ -17,6 +18,7 @@
 #include "oot3d_vr_file_settings.h"
 #include "oot3d_vr_sound.h"
 #include "oot3d_vr_audio3d.h"
+#include "oot3d_vr_dialogue_bubble.h"
 #include "oot3d_vr_item_get.h"
 
 #include <chrono>
@@ -797,6 +799,8 @@ bool NativeA32WindowSession::RunFrame() {
   UpdateVrCombat(process.Memory());
   // The received item held in front of the head, and the Gold Skulltula token's message closing by itself
   UpdateVrItemGet(process.Memory());
+  // What someone says, in a bubble by them
+  UpdateVrDialogue(process);
   if constexpr (Randomizer::Enabled) {
     Randomizer::Wallet.Update(process.Memory());
     Randomizer::Hands.Update(process);
@@ -3136,7 +3140,18 @@ bool NativeA32WindowSession::RunFrame() {
                                                   (Fast::Vr::HudOnWrists() ? Fast::Vr::kRenderHudOnWrists : 0U) |
                                                   (Fast::Vr::WorldMirrored() ? Fast::Vr::kRenderHudMirrored : 0U) |
                                                   (horseStamina ? Fast::Vr::kRenderHorseStamina : 0U));
-    renderStream.Submit([menuBits] { Fast::Vr::SetRenderMenu(menuBits); });
+    // ... and with the dialogue page of the game's frame it shows
+    Fast::Vr::DialoguePage dialogue;
+    if (presentedNativeLabels && presentedNativeLabels->DialoguePage) {
+      dialogue.Shown = true;
+      std::copy_n(presentedNativeLabels->DialoguePage->begin(), 4, dialogue.Bubble);
+      std::copy_n(presentedNativeLabels->DialoguePage->begin() + 4, 4, dialogue.Image);
+      dialogue.Wood = presentedNativeLabels->DialogueWood;
+    }
+    renderStream.Submit([menuBits, dialogue] {
+      Fast::Vr::SetRenderMenu(menuBits);
+      Fast::Vr::SetRenderDialogue(dialogue);
+    });
   }
   // The VR pause panel, on the same canvas (the HUD panel's picture), its icons the pause
   // screens' item atlas (or the Boss Challenge's cover over its menu between its screens)
@@ -4836,6 +4851,8 @@ void NativeA32WindowSession::RecordNativeButtonLabels() {
     record.ThroughDraw = lastSubmittedDrawId;
     if (!Oot3dNativeGame::ReadTopScreenOcarinaStaffNotes(processStorage->Memory(), &record.StaffNotes))
       record.StaffNotes.clear();
+    record.DialoguePage = ReadVrDialoguePage(processStorage->Memory());
+    record.DialogueWood = VrDialogueOnWood();
     nativeLabelFrames.Record(std::move(record));
     return;
   }
@@ -4867,6 +4884,10 @@ void NativeA32WindowSession::RecordNativeButtonLabels() {
   record.ThroughDraw = lastSubmittedDrawId;
   if (!Oot3dNativeGame::ReadTopScreenOcarinaStaffNotes(process.Memory(), &record.StaffNotes))
     record.StaffNotes.clear();
+  if (Fast::Vr::Running()) {
+    record.DialoguePage = ReadVrDialoguePage(process.Memory());
+    record.DialogueWood = VrDialogueOnWood();
+  }
   // The Items labels while the page is redrawn on the upper screen.
   if (widescreenProjection.TopScreenPausePageRedrawActive &&
       !Oot3dNativeGame::ReadTopScreenItemsPageButtonLabels(process.Memory(), &record.ItemsLabels))

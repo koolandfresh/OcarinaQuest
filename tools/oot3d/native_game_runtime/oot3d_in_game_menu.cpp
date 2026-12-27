@@ -705,6 +705,9 @@ void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
   toggle("Hammer with trigger", "hammer_trigger",
          "Press the trigger to strike with the Megaton Hammer. Useful when playing seated.",
          [](const auto &v) { return v.HammerTrigger; });
+  toggle("Bottles with trigger", "bottle_trigger",
+         "Press the trigger to drink or pour out what a bottle holds, if shaking the controller is difficult for you.",
+         [](const auto &v) { return v.BottleTrigger; });
   toggle("Climb by hand", "hand_climb", "Hold a trigger and pull yourself up ladders, vines and ledges.",
          [](const auto &v) { return v.HandClimb; });
   toggle("Show grab markers", "grab_cue", "Show where to grab movable objects with the trigger.",
@@ -837,10 +840,26 @@ void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
          {{"In front", "forward"}, {"Right wrist", "wrist"}},
          [](const auto &v) { return v.RidingStaminaWrist ? 1 : 0; });
   card("In front of you");
-  number("Panel distance", "hud_distance", "Move dialogue, timers and other messages closer or farther away.", 75, 600, 25, 100.0F, "%.2f m",
+  choice("Dialogue position", "dialogue_position",
+         "See what people say above their head, in front of them near your eye level, or in the game's own box, which stays "
+         "ahead of you as you turn your head.",
+         {{"Above speaker", "above"}, {"In front", "front"}, {"Follow head", "head"}},
+         [](const auto &v) { return v.DialogueOnPanel ? 2 : v.DialogueInFront ? 1 : 0; });
+  tip("Above speaker and In front stay off faces. With both, shopkeepers' text is always in front and a sign's always above it.");
+  needs([](const auto &v) { return v.HudLayer; }, "Enable the dialogue layer first.");
+  number("Dialogue size", "dialogue_size", "Resize dialogue, its words and background together.", 50, 200, 10, 100.0F, "%.0f%%",
+         [](const auto &v) { return v.DialogueSize; }, 100.0F);
+  constexpr const char *kBesideSpeaker = "For Above speaker and In front. Follow head uses Panel distance and Panel width.";
+  const auto beside = [](const auto &v) { return v.HudLayer && !v.DialogueOnPanel; };
+  needs(beside, kBesideSpeaker);
+  number("Dialogue opacity", "dialogue_opacity",
+         "Change how see-through the dark background is. The words and the wooden boards of signs stay the same.",
+         0, 100, 10, 100.0F, "%.0f%%", [](const auto &v) { return v.DialogueOpacity; }, 100.0F);
+  needs(beside, kBesideSpeaker);
+  number("Panel distance", "hud_distance", "Move timers and other messages closer or farther away. Farther also makes dialogue smaller.", 75, 600, 25, 100.0F, "%.2f m",
          [](const auto &v) { return v.HudDistance; });
   needs([](const auto &v) { return v.HudLayer; }, "Enable the dialogue layer first.");
-  number("Panel width", "hud_width", "Resize the panel used for dialogue, timers and other messages.", 100, 600, 25, 100.0F, "%.2f m",
+  number("Panel width", "hud_width", "Resize timers, messages and the letters of dialogue.", 100, 600, 25, 100.0F, "%.2f m",
          [](const auto &v) { return v.HudWidth; });
   needs([](const auto &v) { return v.HudLayer; }, "Enable the dialogue layer first.");
   number("Banner size", "area_name_size", "Resize area and boss names.", 50, 200, 10, 100.0F, "%.0f%%",
@@ -984,9 +1003,6 @@ void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
     };
   };
 #if defined(_WIN32)
-  sharedEffect("Reflections", "vr_reflections",
-           "Show water reflections with per-pixel lighting across all files. Can reduce frame rate.",
-           &Fast::Vr::Settings::Reflections);
   sharedEffect("Grass", "vr_grass",
            "Add moving grass across all files. Can reduce frame rate in open fields.",
            &Fast::Vr::Settings::Grass);
