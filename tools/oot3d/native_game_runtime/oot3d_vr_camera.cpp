@@ -4258,6 +4258,13 @@ void UpdateVrKingZora(oot3d::recomp::a32::MemoryBus &memory) {
     }
     uint32_t action = 0U;
     if (actor == 0U || id != kKingZora || !memory.Read32(actor + kAction, &action)) return;
+    // The game runs him only while its view has him. With the head turned from him as he speaks he would miss the end of
+    // his words, never set off, and hear nothing more until the area is entered again: he is always run instead (0x10)
+    constexpr uint32_t kFlags = 0x4U, kAlwaysRun = 0x10U;
+    uint32_t flags = 0U;
+    if ((action == kWaits || action == kSetsOff || action == kShuffles) && Fast::Vr::Active() && gFirstPerson.load() &&
+        memory.Read32(actor + kFlags, &flags) && (flags & kAlwaysRun) == 0U)
+        (void)memory.Write32(actor + kFlags, flags | kAlwaysRun);
     // Tests: TRIAEVUM_VR_TEST_KING_ZORA=<seconds>: he sets off that long after he is first met; his way traced
     static const float test = [] {
         const char *value = std::getenv("TRIAEVUM_VR_TEST_KING_ZORA");
@@ -4309,11 +4316,9 @@ float VrTownFarPlane(oot3d::recomp::a32::MemoryBus &memory, float gameFar) {
     }();
     if (!(wanted > 0.0F) || !VrTownRebuild() || !Fast::Vr::Running() || !gFirstPerson.load() || !std::isfinite(gameFar)) return gameFar;
     const int scene = VrCurrentScene(memory);
-#if !defined(__ANDROID__)
     // From the drawbridge all of Hyrule Field is drawn (oot3d_vr_town.cpp): out to its far hills
     constexpr float kFieldFar = 28000.0F;
     if ((scene == 27 || scene == 29) && gameFar < kFieldFar) return kFieldFar;
-#endif
     if (gameFar >= wanted) return gameFar;
     static int traced = -1;
     if (scene != traced) {

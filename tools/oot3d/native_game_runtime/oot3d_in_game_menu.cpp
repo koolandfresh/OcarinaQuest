@@ -951,9 +951,11 @@ void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
   sharedEffect("Grass", "vr_grass",
            "Add moving grass across all files. Can reduce frame rate in open fields.",
            &Fast::Vr::Settings::Grass);
+#endif
   sharedEffect("3D models", "models_3d",
            "Show fences, ladders, railings, bars and vines as 3D models across all files. Off shows the game's flat ones.",
            &Fast::Vr::Settings::Models3d);
+#if defined(_WIN32)
   constexpr const char *kHdTexturesHelp =
       "Use your own texture pack across all files. The game reads it from the Textures folder next to "
       "OcarinaQuest-VR.exe when it starts. Large packs use more memory.";

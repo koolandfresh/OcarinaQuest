@@ -88,6 +88,8 @@ struct DrawnHands {
         int Motion = 0;
     };
     Thing Things[3];
+    // A thing held in hand 0 that is a model of its own (its renderers, 0: none): it goes with that hand
+    uint64_t HandItem[2] = {0U, 0U};
     // A fired hook's chain, from the hook to the hand (the world): its end at the hand alone goes with hand 1
     bool ChainValid = false;
     float ChainHook[3] = {}, ChainHand[3] = {};
@@ -200,13 +202,9 @@ struct Settings {
     // program, on a standalone headset in the app's own files folder, found at start): the game drawn with
     // the pack's textures, or with its own (vr.cfg hd_textures). Without a pack there it changes nothing.
     bool HdTextures = true;
-    // Fences, ladders, railings, bars, wire and vines modelled in 3D from the game's own flat ones (PC only,
-    // vr.cfg models_3d); off: the flat ones
-#if defined(__ANDROID__)
-    bool Models3d = false;
-#else
+    // Fences, ladders, railings, bars, wire and vines modelled in 3D from the game's own flat ones
+    // (vr.cfg models_3d); off: the flat ones
     bool Models3d = true;
-#endif
 #if defined(__ANDROID__)
     // A standalone headset (Quest): the graphics settings' per-pixel lighting and shadow maps
     // cost several times the game's own lighting for each eye, so they are off unless asked for

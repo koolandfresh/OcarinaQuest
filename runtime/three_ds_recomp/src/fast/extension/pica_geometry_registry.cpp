@@ -12,6 +12,13 @@ namespace {
 constexpr uint64_t kFnvOffset = 1469598103934665603ULL;
 constexpr uint64_t kFnvPrime = 1099511628211ULL;
 
+// A standalone headset shares its memory between the game, the graphics driver and the system.
+#if defined(__ANDROID__)
+constexpr size_t kMostPayloadBudget = size_t{ 96U } << 20U;
+#else
+constexpr size_t kMostPayloadBudget = std::numeric_limits<size_t>::max();
+#endif
+
 template <typename Value> void HashValue(uint64_t& hash, const Value& value) {
     const auto* bytes = reinterpret_cast<const uint8_t*>(&value);
     for (size_t index = 0; index < sizeof(Value); ++index) {
@@ -163,7 +170,7 @@ struct PicaGeometryRegistry::Impl {
 };
 
 PicaGeometryRegistry::PicaGeometryRegistry(size_t capacity, size_t payloadBudget)
-    : mImpl(std::make_unique<Impl>(capacity, payloadBudget)) {
+    : mImpl(std::make_unique<Impl>(capacity, std::min(payloadBudget, kMostPayloadBudget))) {
 }
 
 PicaGeometryRegistry::~PicaGeometryRegistry() = default;

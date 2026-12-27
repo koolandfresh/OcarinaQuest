@@ -26,6 +26,10 @@
 #include <utility>
 #include <vector>
 
+#if defined(__ANDROID__)
+#include <sys/resource.h>
+#endif
+
 namespace Oot3dVrSolid {
 
 using SharedBytes = std::shared_ptr<const std::vector<uint8_t>>;
@@ -475,6 +479,10 @@ inline void BuildLater(std::function<void()> job) {
         builder.Jobs.push_back(std::move(job));
         if (!builder.Thread.joinable())
             builder.Thread = std::thread([&builder] {
+#if defined(__ANDROID__)
+                // Below the game's, the renderer's and the headset's threads: a standalone headset has no core to spare
+                setpriority(PRIO_PROCESS, 0, 10);   // the calling thread
+#endif
                 for (;;) {
                     std::function<void()> next;
                     {

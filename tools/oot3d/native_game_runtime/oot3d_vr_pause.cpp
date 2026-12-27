@@ -1204,6 +1204,11 @@ constexpr MapPoint kPoints[12] = {
     {116, 165, 416, 96, 18, 0x1F, 6}, {148, 79, 416, 128, 11, 0x0F, 19}, {164, 40, 416, 160, 14, 0x0F, 14},
     {186, 80, 416, 192, 10, 0x03, 0}, {197, 24, 416, 224, 15, 0xFF, 16}, {213, 46, 320, 0, 16, 0xFF, 1},
     {243, 87, 320, 32, 13, 0x0F, 10}, {268, 104, 320, 64, 12, 0x07, 4},  {291, 54, 320, 96, 17, 0xFF, 7}};
+// The Cave of Trials is a room of Dampe's grave, so the save has Link in the graveyard's area there: on the map he is in
+// Hyrule Field, the frame round the place of the cave's entrance in its south-east
+constexpr float kTrialsFrame[4] = {189, 107, 23, 21};
+int MapArea() { return VrTrialsHoldRooms() ? 0 : g.Save.Area; }
+const float* MapAreaFrame() { return VrTrialsHoldRooms() ? kTrialsFrame : kAreaFrames[g.Save.Area]; }
 constexpr int kHitMapPoint = 900;   // + point
 constexpr int kHitMapRow = 920;     // + point: its row in the list of places
 // The points' names: the 3DS page's own labels (menu_map_parts01's twelve pictures), west to east
@@ -1221,6 +1226,7 @@ std::optional<oot3d::ui::UiTextureIdentity> gCursor;   // menu_cursor00 (128 x 1
 
 void DrawHyruleOverlays(std::vector<UiPrimitive>& out, float mx, float my, float k, bool mirror) {
     const auto& s = g.Save;
+    const int area = MapArea();
     // Mirrored: a mark `w` wide at page x lands at 320 - x - w
     const auto pageX = [&](float x, float w) { return mx + k * (mirror ? 320.0F - x - w : x); };
     // Clouds over the areas not yet visited (save +0xF50, a bit an area; mirrored, each cloud flipped too)
@@ -1229,8 +1235,8 @@ void DrawHyruleOverlays(std::vector<UiPrimitive>& out, float mx, float my, float
             Piece(out, gClouds, 256.0F, 256.0F, mirror ? c.U + c.W : c.U, c.V, mirror ? -c.W : c.W, c.H, pageX(c.X, c.W),
                   my + k * c.Y, k * c.W, k * c.H, kLHover);
     // The current area's cyan frame (menu_cursor00's corner at 0,32 - mirrored for the others - and its edge)
-    if (s.Area >= 0 && s.Area < 22) {
-        const float* r = kAreaFrames[s.Area];
+    if (area >= 0 && area < 22) {
+        const float* r = MapAreaFrame();
         const float x = pageX(r[0], r[2]), y = my + k * r[1], w = k * r[2], h = k * r[3], c = k * 8.0F;
         const auto corner = [&](float px, float py, bool flipX, bool flipY) {
             Piece(out, gCursor, 128.0F, 128.0F, flipX ? 8.0F : 0.0F, flipY ? 40.0F : 32.0F, flipX ? -8.0F : 8.0F,
@@ -1251,12 +1257,12 @@ void DrawHyruleOverlays(std::vector<UiPrimitive>& out, float mx, float my, float
     };
     const int shown = MapPointShown();
     // Where Link is: the frame's name - its point's where it has one, else the place's own
-    if (s.Area >= 0 && s.Area < 22) {
+    if (area >= 0 && area < 22) {
         std::string name = SceneName(s.Scene);
         bool own = false;   // The point shown is Link's own: its ring's label says it
         for (int index = 0; index < 12; ++index)
-            if (kPoints[index].Area == s.Area && !VrTrialsHoldRooms()) name = kPointNames[index], own = index == shown;
-        const float* r = kAreaFrames[s.Area];
+            if (kPoints[index].Area == area && !VrTrialsHoldRooms()) name = kPointNames[index], own = index == shown;
+        const float* r = MapAreaFrame();
         // Beside the frame's middle - or by its foot, out of the way of a ringed point's own name at that height
         float mid = my + k * (r[1] + r[3] * 0.5F);
         if (shown >= 0 && std::fabs(my + k * (kPoints[shown].Y + 8.0F) - mid) < 10.0F) mid = my + k * (r[1] + r[3]) - 6.0F;
@@ -1269,7 +1275,7 @@ void DrawHyruleOverlays(std::vector<UiPrimitive>& out, float mx, float my, float
         if ((s.Visited >> p.Area & 1U) == 0U) continue;
         const float x = pageX(p.X, 16.0F), y = my + k * p.Y, side = k * 16.0F;
         const int id = kHitMapPoint + index;
-        const bool here = p.Area == s.Area;
+        const bool here = p.Area == area;
         Piece(out, gCursor, 128.0F, 128.0F, 16.0F, 32.0F, 16.0F, 16.0F, x, y, side, side, kLIcon + 1U);
         if (here) Piece(out, gCursor, 128.0F, 128.0F, 32.0F, 32.0F, 16.0F, 16.0F, x - side * 0.25F, y - side * 0.25F,
                         side * 1.5F, side * 1.5F, kLIcon + 1U);
@@ -1517,7 +1523,7 @@ void DrawMap(std::vector<UiPrimitive>& out, const std::optional<oot3d::ui::UiTex
         const auto& p = kPoints[index];
         const float ry = rowsTop + static_cast<float>(index) * pitch, mid = ry + pitch * 0.5F;
         const float bx = rx + 5.0F, bw = rw - 10.0F, bh = pitch - 0.8F;
-        const bool visited = (s.Visited >> p.Area & 1U) != 0U, here = visited && p.Area == s.Area;
+        const bool visited = (s.Visited >> p.Area & 1U) != 0U, here = visited && p.Area == MapArea();
         if (!visited) continue;   // a place not visited: its row stays blank
         if (index == shown) {
             Round(out, bx, ry + 0.4F, bw, bh, 3.0F, Hex(0xFFE9A0, 0.8F), kLRaise);

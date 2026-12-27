@@ -280,6 +280,9 @@ bool VrDoorInFront();
 bool VrLinkInTalk();
 // A child holds the Hylian Shield in his hand. It is too big for him: no sword with it.
 bool VrBigShieldUp();
+// The spell (its item: 0x05 Din's Fire, 0x0D Farore's Wind, 0x13 Nayru's Love) that the trigger would cast now, for its
+// crystal in the hand (oot3d_vr_item_get.h); 0xFF: none chosen, or not to be used where he is or in what he does.
+uint8_t VrSpellInHand();
 // The item wheel waits while Link carries something, climbs by hand, or the dominant hand's grip is the shoulder
 // holster's (Majora's Mask VR's holsterGripClaimed).
 bool VrWheelBlockedByPlayer();

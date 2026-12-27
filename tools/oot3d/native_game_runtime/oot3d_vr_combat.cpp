@@ -13,6 +13,7 @@
 #include "oot3d_vr_camera.h"
 #include "oot3d_vr_fishing.h"
 #include "oot3d_vr_input.h"
+#include "oot3d_vr_item_get.h"
 #include "oot3d_vr_pause.h"
 #include "oot3d_vr_rooms.h"
 #include "oot3d_vr_sound.h"
@@ -5519,6 +5520,7 @@ void ApplyVrCombatHook(uint32_t pc, oot3d::recomp::a32::GuestState& state, oot3d
         !memory.Read32(player + kActorScaleY, &scaleBits) || !(std::bit_cast<float>(scaleBits) >= 0.0F))
         return;   // Another actor's, or the reflection's pass
     if (bone != 16U && bone != 20U && bone != 24U) return;
+    if (bone == 24U) SettleVrSpellCrystal(memory, player);
     // The script chooses the visible meshes. In Link's POV only their poses follow the grips.
     // Stay out of the gameplay overrides below, including sword collision and aiming.
     if (VrStoryCutscene()) {
@@ -5814,6 +5816,9 @@ void ApplyVrCombatHook(uint32_t pc, oot3d::recomp::a32::GuestState& state, oot3d
                 if (c.BigShield) gHandFrame.Hands[1].Valid = false;
                 gHandFrame.CameraValid = VrSubmittedView(gHandFrame.Eye, gHandFrame.At, gHandFrame.Up);
                 if (gHandFrame.CameraValid) FillShieldPair(&gHandFrame);
+                // The spell in hand: its crystal, drawn after him, in his hand as it is placed this frame
+                if (float hand[12]; gHandFrame.Placed[0] && ReadMatrix(memory, world - 8U * 0x30U, hand))
+                    ShowVrSpellCrystal(memory, player, hand, gHandFrame.HandItem);
                 PublishHandFrame();
             }
             // His body down to his boots (FeetShown), but not while the game is paused: with his bones collapsed to
@@ -5927,6 +5932,13 @@ void ApplyVrCombatHook(uint32_t pc, oot3d::recomp::a32::GuestState& state, oot3d
                 (void)memory.Write8(vis + open, 0U);
                 (void)memory.Write8(vis + grip, 1U);
                 (void)memory.Write8(vis + grip + 1, 1U);
+            }
+            // His hand closed on the spell's crystal
+            const uint32_t closed = VrSpellCrystalHeld() ? (child ? 1U : 14U) : 0xFFU;
+            if (bone == 24U && closed < count && held == 0U && !showAll && !gPausedNow && memory.Read8(vis + open, &shown) &&
+                shown != 0U) {
+                (void)memory.Write8(vis + open, 0U);
+                (void)memory.Write8(vis + closed, 1U);
             }
             Fast::Vr::SetPlayerHands(renderer, leftController != 0);
             // The Hover Boots' gold glow under his feet as he hovers: it is its own model, drawn with his and so hidden
@@ -6218,6 +6230,18 @@ bool VrLinkInTalk() { return (gFlags1 & (0x40U | 0x20000000U)) != 0U; }
 bool VrBigShieldUp() { return gCombat.BigShield; }
 bool VrWheelBlockedByPlayer() { return Fishing::Active() || (gFlags1 & 0x800U) != 0U || gClimb.Active || gShoulderGripClaimed; }
 void VrRequestEmptyHands() { gEmptyHands = true; }
+uint8_t VrSpellInHand() {
+    // What he does with his hands or the game with him (stateFlags1): leaving, talking, dying, receiving, carrying,
+    // hanging, climbing, riding, swimming, and a scene played with him, which a cast is
+    constexpr uint32_t kBusy = 0x00000001U | 0x00000040U | 0x00000080U | 0x00000400U | 0x00000800U | 0x00002000U |
+                               0x00004000U | 0x00200000U | 0x00800000U | 0x08000000U | 0x10000000U | 0x20000000U;
+    const int slot = VrWheel().Selected;
+    if (slot < 0 || slot > 3 || gSlotOff[slot] || gHeldAction != 0U || gPausedNow || (gFlags1 & kBusy) != 0U ||
+        VrWheelContextBlocked() || VrWheelBlockedByPlayer())
+        return 0xFFU;
+    const uint8_t item = gSlotItems[slot];
+    return item == 0x05U || item == 0x0DU || item == 0x13U ? item : static_cast<uint8_t>(0xFFU);
+}
 bool VrTakeEmptyHands() {
     // Consume the VR cutscene stow request without unequipping the rental
     // pole after a catch. The pond still ends the rental and takes its pole.

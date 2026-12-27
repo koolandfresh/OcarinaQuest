@@ -41,7 +41,7 @@ I heavily recommended using a usb c power bank while playing.
 
 - **Fully explorable market/town** The town/market in both eras is now in full first person view, with adjustments made to finish incomplete buildings. The temple of time courtyard/market is now seamless. On the Quest 3 version, I've had to move some NPCs to the back alley and drawbridge area to reduce the hit on framerate. On PCVR, everyone is in their original spots in the Market. The Castle Courtyard stealth area is now also in first person.
 
-- **3D fences, ladders and vines on PCVR** - the original's flat scenery now has real depth when you walk up to it. You can switch it off in the menu.
+- **3D fences, ladders and vines** - the original's flat scenery now has real depth when you walk up to it, on both Quest 3 and PCVR. You can switch it off in the menu.
 
 - **Adjusted combat for VR** (shield parry, blocking, auto-turn lock-on)
 
@@ -63,7 +63,7 @@ I heavily recommended using a usb c power bank while playing.
 
 -  **3D binaural surround sound** 
 
-- **All weapons fully implemented into VR**, such as real bow and slingshot motions. Icons beside the bow show which magic arrow you have picked
+- **All weapons fully implemented into VR**, such as real bow and slingshot motions. Icons beside the bow show which magic arrow you have picked, and Link holds the crystal of the spell you have chosen
 
 - **Motion based climbing** - you can manually climb vines and ladders using the VR controllers (or walk towards it and keep walking to climb with the analog stick)
 
@@ -105,9 +105,11 @@ The screenshots below were taken on PCVR with a texture pack loaded.
 | ![Ganon's Tower with an HD texture pack](screenshots/hd-textures-ganons-tower.webp) | ![Hyrule Field with an HD texture pack and grass](screenshots/hd-textures-hyrule-field.webp) |
 | ![The Hookshot in a dungeon with an HD texture pack](screenshots/hd-textures-hookshot.webp) | ![Stalfos in a dungeon with an HD texture pack](screenshots/hd-textures-stalfos.webp) |
 
-## 3D scenery on PCVR
+## 3D scenery
 
-The original game draws its fences, ladders, railings, bars and vines as flat pictures, which stand out in VR. From version 1.2, the Windows PCVR version shows them as 3D models, built from your own copy of the game. They also work with HD texture packs. Turn them on or off under **Settings > Graphics > 3D models**.
+The original game draws its fences, ladders, railings, bars and vines as flat pictures. On a small screen you hardly notice, but in VR you see depth with both eyes and can lean in close, so they look like painted card. OcarinaQuest shows them as 3D models, built from your own copy of the game: on Windows PCVR from version 1.2, and on Quest 3 from version 1.3.10. They also work with HD texture packs. Turn them on or off under **Settings > Graphics > 3D models**.
+
+Some objects are still flat, such as Hyrule Castle's gate. The plan is to turn more of them into 3D models in future updates.
 
 These comparison screenshots were taken on PCVR without a texture pack.
 
@@ -119,6 +121,23 @@ These comparison screenshots were taken on PCVR without a texture pack.
 The Forest Temple with an HD texture pack:
 
 ![Vines in the Forest Temple in 3D, with an HD texture pack](screenshots/3d-models-forest-temple.webp)
+
+On Quest 3, with an HD texture pack:
+
+| | |
+|---|---|
+| ![Hanging vines in the Forest Temple in 3D on Quest 3](screenshots/quest-3d-vines.webp) | ![The ladder at the Lake Hylia laboratory in 3D on Quest 3](screenshots/quest-3d-ladder.webp) |
+| ![A barbed-wire fence in Hyrule Field in 3D on Quest 3](screenshots/quest-3d-fence.webp) | |
+
+## Your chosen spell in Link's hand
+
+On the 3DS, the touch screen always shows which items are on your buttons. In VR you pick them from a wheel that closes again, so your hands have to show what is selected. You can see the bow, a bomb or a bottle, but a spell left Link's hand empty. As a spell stays selected after you cast it, it was easy to forget and spend more magic on a second cast by accident.
+
+From version 1.3.10, Link holds the crystal of Din's Fire, Farore's Wind or Nayru's Love for as long as that spell is selected.
+
+If you can see the crystal, your sword hand's trigger casts the spell. Tap the grip to put it away.
+
+![The crystals of the three spells in Link's hand, on PCVR](screenshots/spell-crystals.webp)
 
 ## The town on PCVR
 
@@ -141,6 +160,12 @@ From version 1.3, the Quest 3 version has most of the town improvements made for
 | Version 1.0 | Version 1.3 |
 |---|---|
 | ![The north street on Quest in version 1.0](screenshots/quest-town-north-street-before.webp) | ![The north street on Quest in version 1.3](screenshots/quest-town-north-street-after.webp) |
+
+From version 1.3.10, you also see the real Hyrule Field from the drawbridge, in both eras. It used to be a flat picture, which works on a screen but shows its lack of depth in VR when you walk up to the gate. These pictures were taken on a Quest 3 with an HD texture pack.
+
+| Child Link | Adult Link |
+|---|---|
+| ![Hyrule Field from the drawbridge on Quest 3](screenshots/quest-hyrule-field-child.webp) | ![Hyrule Field from the town gate on Quest 3](screenshots/quest-hyrule-field-adult.webp) |
 
 ## Notes on VR implementation
 
@@ -203,6 +228,7 @@ On the file select screen, open **Options** and choose your **Sword hand**. The 
 | Use the bow | Pull the trigger behind your shield shoulder. Use your sword hand’s trigger to grab the string, draw and release. |
 | Change arrows | With the bowstring drawn, press your sword hand’s grip. The icons beside the bow show your choice. |
 | Select an item | Hold the sword-hand grip, move to an item on the wheel and release. Tap the grip to put it away. |
+| Cast a spell | Choose it on the item wheel, then pull your sword hand's trigger. Link holds the spell's crystal while it is ready. |
 | Change gear | Hold **Y**, point your shield hand at the gear you want and release **Y**. |
 | Play the Ocarina | Pull the shield-hand trigger near your mouth. Use either stick’s four directions and **A** for the five notes. |
 | Pause | Press **Menu**, then choose **How to play** for the full controls guide. On PC, the default for pause/menu is pressing both sticks in at once, due to conflicts with the menu button and Virtual Desktop (there is a toggle option regardless) |

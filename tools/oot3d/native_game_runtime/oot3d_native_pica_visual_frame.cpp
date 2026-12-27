@@ -290,6 +290,11 @@ void MarkVrHandDraws(std::vector<Oot3dPicaVulkanDrawPlan>& draws, Fast::Vr::Appl
             for (const auto& thing : record->Things)
                 if (thing.Actor != 0U && static_cast<uint32_t>(identity) == thing.Actor)
                     plan.VrHandMotion = static_cast<int8_t>(thing.Motion);
+        // A thing held in the first hand, a model of its own drawn with Link's
+        if (found[0] && plan.CompositionDomain == Oot3dPicaCompositionDomain::Scene)
+            for (const uint64_t item : record->HandItem)
+                if (item != 0U && plan.Composition.TemporalIdentity.Instance == item)
+                    plan.VrHandMotion = 0;
         uint32_t first = 0U, count = 0U;
         if (!palette(plan, &first, &count)) continue;
         for (uint32_t slot = 0; slot < count; ++slot) {

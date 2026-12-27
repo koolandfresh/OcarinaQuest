@@ -849,6 +849,7 @@ bool NativeA32WindowSession::RunFrame() {
                   !VrWheelBlockedByPlayer(),
                   process.Memory());
     ApplyVrWheelPick(process);   // The wheel's pick put on Item II, by the game's own swap
+    UpdateVrSpellCrystal(process);   // A spell's: its crystal in the hand
   }
   UpdateScenePresentation();
 #if defined(__APPLE__)

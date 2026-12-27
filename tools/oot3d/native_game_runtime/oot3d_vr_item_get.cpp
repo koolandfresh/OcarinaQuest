@@ -4,6 +4,7 @@
 #include "oot3d_vr_item_get.h"
 
 #include "oot3d_vr_camera.h"
+#include "oot3d_vr_combat.h"
 #include "oot3d_vr_input.h"
 #include "oot3d_vr_pause.h"
 #include "oot3d_vr_wheel.h"
@@ -11,12 +12,16 @@
 #include "fast/vr/vr_head.h"
 
 #include <algorithm>
+#include <array>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <initializer_list>
 #include <iterator>
+#include <string>
+#include <utility>
 
 namespace Oot3dA32Window {
 namespace {
@@ -186,6 +191,111 @@ float TradeItemSize() {
     return kTradeItemMetres * std::max(1.0F, Fast::Vr::UnitsPerMetre()) / units;
 }
 
+// The spell in hand's crystal (oot3d_vr_item_get.h). The place the game keeps for the one item it shows, in the player:
+// its file's size (0: none), the request reading it (0: none), where it is read to, and whether it is still to be made
+// into models; and the game's functions for it, as Player's own code uses them for an item to receive.
+constexpr uint32_t kShownFile = 0x1CCU, kShownRequest = 0x1D0U, kShownBuffer = 0x24CU, kShownLoading = 0x250U;
+constexpr uint32_t kReleaseShown = 0x00346FB0U;   // (its place): what was there let go
+constexpr uint32_t kFileSize = 0x00324FD0U;       // (its name) -> its size
+constexpr uint32_t kFilePath = 0x00324F44U;       // (out, its name, characters at most): the name in 16-bit characters
+constexpr uint32_t kFileRequest = 0x00324EACU;    // (path, to, size, 0; 0 on the stack) -> the request, 0 when refused
+constexpr uint32_t kFilePathCharacters = 0x106U;
+constexpr uint32_t kObjectFiles = 0x0053CCF4U, kObjectFileStep = 0x44U, kObjectFileSize = 0x40U;   // name, then size
+constexpr uint32_t kSpellObject = 349U;   // zelda_gi_goddess: the three crystals
+constexpr float kSpellModelHeight = 76.0F;   // from tip to tip, the model's units
+constexpr uint32_t kSaveLinkAge = 0x00587958U + 0x04U;   // 0 an adult, else a child
+struct SpellModel {
+    uint8_t Item;
+    int16_t Draw;   // the get-item model drawn (player +0x224E)
+};
+constexpr SpellModel kSpellModels[] = {
+    {0x05U, 100},   // Din's Fire
+    {0x0DU, 101},   // Farore's Wind
+    {0x13U, 102},   // Nayru's Love
+};
+struct SpellCrystal {
+    uint8_t Item = 0xFFU;       // the spell whose crystal the game's place holds (0xFF: not ours)
+    int16_t Draw = 0;
+    uint32_t Player = 0U, Size = 0U, Request = 0U;
+    uint32_t Models[2] = {};    // their handles once made
+    bool Made = false;
+    bool Told = false;          // the game told to draw it (player +0x224E) and not come to it yet
+    float Matrix[12] = {};      // where it is held
+    std::chrono::steady_clock::time_point Drawn{}, Next{};
+};
+SpellCrystal gSpell;
+bool gSpellShown = false;   // The item placed this frame is the crystal (kGetItemDrawModel)
+
+bool SpellTrace() {
+    static const bool trace = std::getenv("TRIAEVUM_VR_SPELL_TRACE") != nullptr;
+    return trace;
+}
+
+// How the crystal is held: along the fist as a sword's hilt is (the hand bone's x, toward the thumb), its lower end in the
+// closed hand and the rest standing out of it. The place of its middle and its height, in the bone's own units: it is as
+// large as the hand is, whatever size the hands are set to. The fist's upper side is at x 299 of a child's, 313 of an adult's,
+// and a child's is the narrower, nearer its fingers (the lower z).
+struct SpellHold {
+    float At[2][3] = {{385.0F, 290.0F, -115.0F}, {400.0F, 420.0F, -40.0F}};   // a child's hand, an adult's
+    float Height[2] = {420.0F, 460.0F};
+};
+const SpellHold &SpellHeld() {
+    // Tests: TRIAEVUM_VR_SPELL_HOLD="x,y,z,height" - for both
+    static const SpellHold hold = [] {
+        SpellHold out;
+        float v[4];
+        if (const char *value = std::getenv("TRIAEVUM_VR_SPELL_HOLD");
+            value != nullptr && std::sscanf(value, "%f,%f,%f,%f", &v[0], &v[1], &v[2], &v[3]) == 4) {
+            for (auto &at : out.At)
+                for (int axis = 0; axis < 3; ++axis) at[axis] = v[axis];
+            out.Height[0] = out.Height[1] = v[3];
+        }
+        return out;
+    }();
+    return hold;
+}
+
+// The crystal's whole matrix from the hand's: its length along the fist, turned with it (never mirrored, as a hand is that
+// holds with the other controller)
+bool HoldSpellCrystal(const float hand[12], bool child, float out[12]) {
+    const SpellHold &hold = SpellHeld();
+    const float *at = hold.At[child ? 0 : 1];
+    float along[3], ahead[3];
+    float x = 0.0F, y = 0.0F;
+    for (int row = 0; row < 3; ++row) along[row] = hand[row * 4], ahead[row] = hand[row * 4 + 1], x += along[row] * along[row], y += ahead[row] * ahead[row];
+    x = std::sqrt(x), y = std::sqrt(y);
+    if (!(x > 1.0e-6F) || !(y > 1.0e-6F)) return false;
+    for (int row = 0; row < 3; ++row) along[row] /= x, ahead[row] /= y;
+    const float side[3] = {ahead[1] * along[2] - ahead[2] * along[1], ahead[2] * along[0] - ahead[0] * along[2],
+                           ahead[0] * along[1] - ahead[1] * along[0]};
+    const float scale = hold.Height[child ? 0 : 1] * x / kSpellModelHeight;
+    for (int row = 0; row < 3; ++row) {
+        out[row * 4] = ahead[row] * scale, out[row * 4 + 1] = along[row] * scale, out[row * 4 + 2] = side[row] * scale;
+        out[row * 4 + 3] = hand[row * 4 + 3] + hand[row * 4] * at[0] + hand[row * 4 + 1] * at[1] + hand[row * 4 + 2] * at[2];
+        if (!std::isfinite(out[row * 4 + 3])) return false;
+    }
+    return true;
+}
+
+// The game about to draw the crystal
+void PlaceSpellCrystal(oot3d::recomp::a32::GuestState &state, oot3d::recomp::a32::MemoryBus &memory, uint32_t player) {
+    gSpell.Told = false;
+    (void)memory.Write16(player + kPlayerGetItemDraw, 0U);   // Read by now: nothing else of the game's is to meet it
+    state.vfp[18] = std::bit_cast<uint32_t>(gSpell.Matrix[3]);   // (the light it is drawn in is taken from here)
+    state.vfp[20] = std::bit_cast<uint32_t>(gSpell.Matrix[7]);
+    state.vfp[19] = std::bit_cast<uint32_t>(gSpell.Matrix[11]);
+    gSpellShown = true;
+    gSpell.Drawn = std::chrono::steady_clock::now();
+    uint64_t renderers[2];
+    KeepModelsShown(player, memory, renderers);
+    if (static uint32_t placed = 0U; SpellTrace() && (placed++ % 30U) == 0U)
+        std::fprintf(stderr, "TRIAEVUM_VR spell 0x%02X: crystal %d in the hand at %.1f %.1f %.1f, %.3f m tall (renderers %08llX %08llX)\n", gSpell.Item,
+                     gSpell.Draw, gSpell.Matrix[3], gSpell.Matrix[7], gSpell.Matrix[11],
+                     kSpellModelHeight * std::hypot(gSpell.Matrix[1], gSpell.Matrix[5], gSpell.Matrix[9]) /
+                         std::max(1.0F, Fast::Vr::UnitsPerMetre()),
+                     static_cast<unsigned long long>(renderers[0]), static_cast<unsigned long long>(renderers[1]));
+}
+
 // A trade item: just above the dominant hand's grip (world up), following it. False: the hand is not tracked.
 bool PlaceTradeItem(oot3d::recomp::a32::GuestState &state, oot3d::recomp::a32::MemoryBus &memory, uint32_t player,
                     uint8_t exchange) {
@@ -224,6 +334,11 @@ void PlaceGetItem(oot3d::recomp::a32::GuestState &state, oot3d::recomp::a32::Mem
     const uint32_t play = state.r[5], player = state.r[7];
     gTradeShown = false;
     gReceivedShown = false;
+    gSpellShown = false;
+    if (gSpell.Told && player == gSpell.Player) {
+        PlaceSpellCrystal(state, memory, player);
+        return;
+    }
     float stick[4];
     if (play == 0U || player == 0U || !VrFirstPersonStick(stick) || Fast::Vr::GameCinema() || VrCutsceneCamera()) {
         gView.Anchored = false;
@@ -422,9 +537,87 @@ constexpr uint32_t kTokenReady = 0x003ADD30U;      // En_Si: after the grappling
 
 constexpr uint32_t kRefillDraw = 0x0022B6FCU;  // EnItem00_Draw, after copying the actor matrix to the model
 constexpr uint32_t kRefillCollected = 0x002B175CU;
+constexpr uint32_t kKingZoraOnScreen = 0x001B6904U;      // En_Kz's update (r4): his place on the top screen worked out (s16 x sp +8, y sp +4)
+constexpr uint32_t kSilverRupeeDraw = 0x002692D8U;       // En_G_Switch's draw, after copying its matrix (sp +4)
+constexpr uint32_t kSilverRupeeCollected = 0x001745ACU;  // its action from the touch until it goes
 
 bool RefillType(uint16_t type) {
     return type <= 5U || (type >= 8U && type <= 0x10U) || type == 0x13U || type == 0x14U;
+}
+
+// Where a refill rises as it is collected: above the dominant hand, the same world-up offset as a trade item's,
+// independent of wrist roll. Never a stale pose or the other controller if tracking drops.
+bool AboveDominantHand(float target[3]) {
+    float stick[4];
+    if (!VrFirstPersonStick(stick) || Fast::Vr::GameCinema() || VrCutsceneCamera()) return false;
+    Fast::Vr::HandSample hand;
+    if (!Fast::Vr::LatestHand(Fast::Vr::DominantHand(), &hand) || !hand.Valid ||
+        !VrTrackingPointToWorld(hand.Grip.Position, target)) return false;
+    target[1] += kAboveHandMetres * std::max(1.0F, Fast::Vr::UnitsPerMetre());
+    return true;
+}
+
+// A rupee's share of its matrix's size there: the large ones use the same mesh at up to three times the usual scale.
+float RupeeScale(const float m[12]) {
+    const float height = std::hypot(m[1], m[5], m[9]);
+    return Fast::Vr::UnitsPerMetre() * 0.005F * (height > 0.018F ? 0.018F / height : 1.0F);
+}
+
+// King Zora speaks to Link, and takes the letter, only while he is on the top screen (x -30 to 360, y -10 to 240): the game's
+// view from behind Link always has him there. In first person he counts as on it for as long as the head is turned to him, 45
+// degrees to either side as that screen shows, however far up or down it looks. How near and where Link stands stay his own test.
+void SeeKingZora(oot3d::recomp::a32::MemoryBus &memory, uint32_t actor, uint32_t place) {
+    uint16_t x = 0U, y = 0U;
+    uint32_t at[2] = {};
+    Fast::Vr::HeadState head;
+    float eye[3], ahead[3], look[3], crown[3], toward[3];
+    if (!memory.Read16(place + 4U, &x) || !memory.Read16(place, &y)) return;
+    const int screenX = static_cast<int16_t>(x), screenY = static_cast<int16_t>(y);
+    if ((screenX >= -30 && screenX <= 360 && screenY >= -10 && screenY <= 240) || Fast::Vr::GameCinema() || VrCutsceneCamera() ||
+        !memory.Read32(actor + 0x28U, &at[0]) || !memory.Read32(actor + 0x30U, &at[1]) || !Fast::Vr::LatestHead(&head) ||
+        !VrTrackingPointToWorld(head.Head.Position, eye))
+        return;
+    // Which way the head is turned, level: the way it looks and, the further it tips over, the way its crown points
+    constexpr float kLook[3] = {0.0F, 0.0F, -1.0F}, kCrown[3] = {0.0F, 1.0F, 0.0F};
+    Fast::Vr::Rotate(head.Head.Orientation, kLook, look);
+    Fast::Vr::Rotate(head.Head.Orientation, kCrown, crown);
+    for (int axis = 0; axis < 3; ++axis)
+        ahead[axis] = head.Head.Position[axis] + (axis == 1 ? 0.0F : look[axis] - look[1] * crown[axis]);
+    if (!VrTrackingPointToWorld(ahead, toward)) return;
+    const float turnX = toward[0] - eye[0], turnZ = toward[2] - eye[2];
+    const float toX = std::bit_cast<float>(at[0]) - eye[0], toZ = std::bit_cast<float>(at[1]) - eye[2];
+    const bool turned = turnX * toX + turnZ * toZ > std::fabs(turnX * toZ - turnZ * toX);
+    if (static int told = -1; Trace() && told != static_cast<int>(turned)) {
+        told = static_cast<int>(turned);
+        std::fprintf(stderr, "TRIAEVUM_VR King Zora off the screen at %d %d, the head %s him\n", screenX, screenY,
+                     turned ? "turned to" : "turned away from");
+    }
+    if (!turned) return;
+    (void)memory.Write16(place + 4U, 200U);
+    (void)memory.Write16(place, 120U);
+}
+
+// A silver rupee just collected (a switch's, not a drop: En_G_Switch, type 1): the game shows it above Link for its last
+// frames. Only the matrix it is about to be drawn with is changed.
+void PlaceSilverRupee(oot3d::recomp::a32::MemoryBus &memory, uint32_t actor, uint32_t matrix) {
+    uint32_t action = 0U;
+    uint16_t type = 0U, timer = 0U;
+    float target[3], m[12];
+    if (!memory.Read32(actor + 0x1A4U, &action) || action != kSilverRupeeCollected || !memory.Read16(actor + 0x1A8U, &type) ||
+        type != 1U || !memory.Read16(actor + 0x1AEU, &timer) || timer == 0U || !AboveDominantHand(target))
+        return;
+    for (uint32_t i = 0U; i < 12U; ++i) {
+        uint32_t bits = 0U;
+        if (!memory.Read32(matrix + i * 4U, &bits)) return;
+        m[i] = std::bit_cast<float>(bits);
+        if (!std::isfinite(m[i])) return;
+    }
+    const float scale = RupeeScale(m);
+    if (Trace())
+        std::fprintf(stderr, "TRIAEVUM_VR silver rupee timer %u size %.4f scale %.3f pos %.1f %.1f %.1f target %.1f %.1f %.1f\n", timer,
+                     std::hypot(m[1], m[5], m[9]), scale, m[3], m[7], m[11], target[0], target[1], target[2]);
+    for (uint32_t i = 0U; i < 12U; ++i)
+        (void)memory.Write32(matrix + i * 4U, std::bit_cast<uint32_t>(i % 4U == 3U ? target[i / 4U] : m[i] * scale));
 }
 
 // Only change the model copy. The native pickup position, lifetime, award
@@ -438,14 +631,8 @@ void PlaceRefill(oot3d::recomp::a32::MemoryBus &memory, uint32_t actor) {
         !memory.Read16(actor + 0x1B2U, &timer) || !timer ||
         !memory.Read32(actor + 0x210U, &model) || !model) return;
 
-    float stick[4], target[3];
-    if (!VrFirstPersonStick(stick) || Fast::Vr::GameCinema() || VrCutsceneCamera()) return;
-    // Follow the same world-up offset as a trade item, independent of wrist roll.
-    // Never substitute a stale pose or the other controller if tracking drops.
-    Fast::Vr::HandSample hand;
-    if (!Fast::Vr::LatestHand(Fast::Vr::DominantHand(), &hand) || !hand.Valid ||
-        !VrTrackingPointToWorld(hand.Grip.Position, target)) return;
-    target[1] += kAboveHandMetres * std::max(1.0F, Fast::Vr::UnitsPerMetre());
+    float target[3];
+    if (!AboveDominantHand(target)) return;
 
     float m[12];
     for (uint32_t i = 0; i < 12; ++i) {
@@ -454,12 +641,8 @@ void PlaceRefill(oot3d::recomp::a32::MemoryBus &memory, uint32_t actor) {
         m[i] = std::bit_cast<float>(bits);
         if (!std::isfinite(m[i])) return;
     }
-    // Large rupees use the same mesh at up to three times the usual scale.
-    float scale = Fast::Vr::UnitsPerMetre() * 0.005F;
-    if (type <= 2U || type == 0x13U || type == 0x14U) {
-        const float height = std::hypot(m[1], m[5], m[9]);
-        if (height > 0.018F) scale *= 0.018F / height;
-    }
+    const bool rupee = type <= 2U || type == 0x13U || type == 0x14U;
+    const float scale = rupee ? RupeeScale(m) : Fast::Vr::UnitsPerMetre() * 0.005F;
     if (Trace() && timer == 15U) std::fprintf(stderr, "TRIAEVUM_VR refill %02X timer %u scale %.3f original %.3f %.3f %.3f pos %.1f %.1f %.1f target %.1f %.1f %.1f\n",
                                type, timer, scale, m[0], m[5], m[10], m[3], m[7], m[11], target[0], target[1], target[2]);
     for (uint32_t i = 0; i < 12; ++i) {
@@ -563,7 +746,8 @@ void TouchPickup(uint32_t pc, oot3d::recomp::a32::GuestState &state, oot3d::reco
 
 std::vector<uint32_t> VrItemGetHooks() {
     if (!Fast::Vr::Requested()) return {};
-    std::vector<uint32_t> hooks{kRefillDraw, kGetItemDrawPlace, kGetItemDrawModel, kDropRangeReturn, kDropOffer, kTokenReady};
+    std::vector<uint32_t> hooks{kRefillDraw, kKingZoraOnScreen, kSilverRupeeDraw, kGetItemDrawPlace, kGetItemDrawModel, kGetItemDrawPosed,
+                                kDropRangeReturn, kDropOffer, kTokenReady};
     if (!TokenAsGame())
         hooks.insert(hooks.end(), {kEnSiTouch, kEnSiTouchTextReturn, kEnSiBrought, kEnSiBroughtTextReturn, kEnSiWaitText,
                                    kEnSiWaitTextEnd});
@@ -571,7 +755,7 @@ std::vector<uint32_t> VrItemGetHooks() {
 }
 
 bool IsVrItemGetHook(uint32_t pc) {
-    return pc == kRefillDraw || pc == kDropRangeReturn || pc == kDropOffer || pc == kTokenReady ||
+    return pc == kRefillDraw || pc == kKingZoraOnScreen || pc == kSilverRupeeDraw || pc == kGetItemDrawPosed || pc == kDropRangeReturn || pc == kDropOffer || pc == kTokenReady ||
            pc == kGetItemDrawPlace || pc == kGetItemDrawModel || pc == kEnSiTouch || pc == kEnSiTouchTextReturn || pc == kEnSiBrought ||
            pc == kEnSiBroughtTextReturn || pc == kEnSiWaitText || pc == kEnSiWaitTextEnd;
 }
@@ -592,6 +776,16 @@ void ApplyVrItemGetHook(uint32_t pc, oot3d::recomp::a32::GuestState &state, oot3
     case kGetItemDrawModel:   // Its models' scale (s20): a trade item above the hand smaller, a received item larger
         if (gTradeShown) state.vfp[20] = std::bit_cast<uint32_t>(0.175F * TradeItemSize());
         else if (gReceivedShown) state.vfp[20] = std::bit_cast<uint32_t>(0.175F * ReceivedItemSize());
+        return;
+    case kGetItemDrawPosed:   // The crystal in the hand: its own turn left out
+        for (uint32_t i = 0U; gSpellShown && i < 12U; ++i)
+            (void)memory.Write32(state.r[13] + 0x60U + i * 4U, std::bit_cast<uint32_t>(gSpell.Matrix[i]));
+        return;
+    case kKingZoraOnScreen:
+        SeeKingZora(memory, state.r[4], state.r[13] + 4U);
+        return;
+    case kSilverRupeeDraw:
+        PlaceSilverRupee(memory, state.r[4], state.r[13] + 4U);
         return;
     // En_Si's actions set Link's freeze timer (actor +0x118) as they show the message and each update until it
     // closes: the value from before is put back after the write (r6 the player at the text returns, r4 at the wait's
@@ -628,10 +822,140 @@ void UpdateVrItemGet(oot3d::recomp::a32::MemoryBus &memory) {
     gTradeShown = false;
     gReceivedShown = false;
     PlacePanel(false);
-    if (gModelsShown) {
+    // The crystal's models stay in the eyes' pictures between the game's draws of them
+    if (gModelsShown && std::chrono::steady_clock::now() - gSpell.Drawn > std::chrono::milliseconds(200)) {
         gModelsShown = false;
         Fast::Vr::SetPlayerGetItemModels(0U, 0U);
     }
+}
+
+void SettleVrSpellCrystal(oot3d::recomp::a32::MemoryBus &memory, uint32_t player) {
+    if (!std::exchange(gSpell.Told, false)) return;
+    // Not come to in the last frame (its file still being read)
+    uint16_t shown = 0U;
+    if (player == gSpell.Player && memory.Read16(player + kPlayerGetItemDraw, &shown) &&
+        (shown & 0x7FFFU) == static_cast<uint16_t>(gSpell.Draw))
+        (void)memory.Write16(player + kPlayerGetItemDraw, 0U);
+}
+
+bool VrSpellCrystalHeld() { return gSpell.Told && gSpell.Made; }
+
+void ShowVrSpellCrystal(oot3d::recomp::a32::MemoryBus &memory, uint32_t player, const float hand[12], uint64_t renderers[2]) {
+    auto &c = gSpell;
+    float stick[4];
+    uint16_t shown = 0U;
+    uint32_t request = 0U, size = 0U;
+    if (c.Item == 0xFFU || player != c.Player || VrSpellInHand() != c.Item || !VrFirstPersonStick(stick) ||
+        Fast::Vr::GameCinema() || VrCutsceneCamera() || !memory.Read16(player + kPlayerGetItemDraw, &shown) || shown != 0U ||
+        !memory.Read32(player + kShownRequest, &request) || !(request == 0U || request == c.Request) ||
+        !memory.Read32(player + kShownFile, &size) || size != c.Size)
+        return;
+    uint32_t age = 0U;
+    if (!memory.Read32(kSaveLinkAge, &age) || !HoldSpellCrystal(hand, age != 0U, c.Matrix) ||
+        !memory.Write16(player + kPlayerGetItemDraw, static_cast<uint16_t>(c.Draw)))
+        return;
+    c.Told = true;
+    for (uint32_t slot = 0U; c.Made && slot < 2U; ++slot) {
+        uint32_t renderer = 0U;
+        if (c.Models[slot] != 0U && memory.Read32(c.Models[slot] + 0x14U, &renderer)) renderers[slot] = renderer;
+    }
+}
+
+void UpdateVrSpellCrystal(Oot3dNativeGame::NativeA32Process &process) {
+    if (!Fast::Vr::Requested()) return;
+    auto &memory = process.Memory();
+    auto &c = gSpell;
+    uint32_t play = 0U, player = 0U, size = 0U, request = 0U, models[2] = {};
+    uint16_t shown = 0U;
+    uint8_t kind = 0U, loading = 0U;
+    if (!memory.Read32(kPlayPointer, &play) || play == 0U || !memory.Read8(play + 0x100U, &kind) || kind != 3U ||
+        !memory.Read32(play + kPlayPlayer, &player) || player == 0U || !memory.Read32(player + kShownFile, &size) ||
+        !memory.Read32(player + kShownRequest, &request) || !memory.Read32(player + kPlayerGetItemModels, &models[0]) ||
+        !memory.Read32(player + kPlayerGetItemModels + 4U, &models[1]) || !memory.Read8(player + kShownLoading, &loading) ||
+        !memory.Read16(player + kPlayerGetItemDraw, &shown)) {
+        c = {};
+        return;
+    }
+    // Still the crystal's: the same file, its request or the models made of it, and no item of the game's shown since
+    if (c.Item != 0xFFU) {
+        bool ours = player == c.Player && size == c.Size && (request == 0U || request == c.Request) &&
+                    (shown == 0U || (c.Told && (shown & 0x7FFFU) == static_cast<uint16_t>(c.Draw)));
+        if (ours && c.Made) ours = models[0] == c.Models[0] && models[1] == c.Models[1];
+        if (ours && !c.Made && request == 0U && loading == 0U && models[0] != 0U) {
+            c.Made = true;
+            c.Request = 0U;
+            c.Models[0] = models[0], c.Models[1] = models[1];
+            if (SpellTrace()) std::fprintf(stderr, "TRIAEVUM_VR spell 0x%02X: its crystal made\n", c.Item);
+        }
+        if (!ours) {
+            if (SpellTrace())
+                std::fprintf(stderr, "TRIAEVUM_VR spell 0x%02X: its crystal's place taken by the game (size %u, request %08X, item %d)\n",
+                             c.Item, size, request, static_cast<int16_t>(shown));
+            // Its number is not left behind for the models of another file
+            if (c.Told && player == c.Player && (shown & 0x7FFFU) == static_cast<uint16_t>(c.Draw)) {
+                (void)memory.Write16(player + kPlayerGetItemDraw, 0U);
+                shown = 0U;
+            }
+            const auto next = c.Next;
+            c = {};
+            c.Next = next;
+        }
+    }
+    const uint8_t item = VrSpellInHand();
+    if (SpellTrace()) {
+        static uint8_t last = 0xFFU;
+        if (item != last) std::fprintf(stderr, "TRIAEVUM_VR spell in hand: 0x%02X (was 0x%02X)\n", item, last);
+        last = item;
+    }
+    // (player +0x172B is no sign of an item on show: it is also set by whoever near him would take one)
+    if (item == 0xFFU || item == c.Item || shown != 0U || std::chrono::steady_clock::now() < c.Next ||
+        VrModelFactoryBusy(memory))
+        return;
+    // A request still being read is the game's to finish (its status, +8: 1 once done)
+    uint8_t done = 0U;
+    if (request != 0U && !(request == c.Request && memory.Read8(request + 8U, &done) && done == 1U)) return;
+    const auto *model = std::find_if(std::begin(kSpellModels), std::end(kSpellModels),
+                                     [item](const SpellModel &entry) { return entry.Item == item; });
+    uint32_t buffer = 0U, bytes = 0U;
+    const uint32_t file = kObjectFiles + kSpellObject * kObjectFileStep;
+    if (model == std::end(kSpellModels) || !memory.Read32(player + kShownBuffer, &buffer) || buffer == 0U ||
+        !memory.Read32(file + kObjectFileSize, &bytes))
+        return;
+    c = {};
+    c.Next = std::chrono::steady_clock::now() + std::chrono::seconds(2);   // (a refusal is not asked again at once)
+    std::string error;
+    const auto call = [&process, &error](uint32_t function, std::array<uint32_t, 4> arguments, uint32_t *result) {
+        auto state = process.PrimaryThreadState();
+        const uint32_t path = (state.r[13] - 0x400U) & ~7U;
+        state.r[13] = path - 0x40U;
+        for (uint32_t index = 0U; index < 4U; ++index) state.r[index] = arguments[index];
+        if (function == kFilePath || function == kFileRequest) state.r[0] = path;
+        if (!process.Memory().Write32(state.r[13], 0U) ||
+            !process.InvokeFunctionWithState(function, state, 0x60000000U, &error))
+            return false;
+        if (result != nullptr) *result = state.r[0];
+        return true;
+    };
+    const char *step = "its size";
+    bool ok = bytes != 0U || (call(kFileSize, {file}, &bytes) && bytes != 0U && memory.Write32(file + kObjectFileSize, bytes));
+    if (ok) step = "its place", ok = call(kReleaseShown, {player + kShownFile}, nullptr);
+    if (ok) step = "its name", ok = call(kFilePath, {0U, file, kFilePathCharacters}, nullptr);
+    if (ok) step = "its request", ok = call(kFileRequest, {0U, buffer, bytes, 0U}, &request) && request != 0U;
+    if (!ok) {
+        std::fprintf(stderr, "TRIAEVUM_VR spell 0x%02X: no crystal, %s refused %s\n", item, step, error.c_str());
+        return;
+    }
+    (void)memory.Write32(player + kShownFile, bytes);
+    (void)memory.Write8(player + kShownLoading, 1U);
+    (void)memory.Write32(player + kShownRequest, request);
+    c.Item = item;
+    c.Draw = model->Draw;
+    c.Player = player;
+    c.Size = bytes;
+    c.Request = request;
+    if (SpellTrace())
+        std::fprintf(stderr, "TRIAEVUM_VR spell 0x%02X: its crystal asked for (%u bytes to %08X, request %08X)\n", item, bytes, buffer,
+                     request);
 }
 
 } // namespace Oot3dA32Window

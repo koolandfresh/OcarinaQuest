@@ -697,11 +697,7 @@ bool ApplySetting(Settings& config, const std::string& key, const std::string& v
     else if (key == "vr_shadows") config.Shadows = on;
 #endif
     else if (key == "hd_textures") config.HdTextures = on;
-#if defined(__ANDROID__)
-    else if (key == "models_3d") config.Models3d = false;
-#else
     else if (key == "models_3d") config.Models3d = on;
-#endif
     else if (key == "foveation") config.Foveation = static_cast<int>(integer(0, 3));
     else if (key == "vr_msaa") {
         const int samples = static_cast<int>(integer(0, 4));
@@ -1528,8 +1524,14 @@ bool FakeHandAt(int hand, double t, HandSample* out) {
             const char* value = std::getenv("TRIAEVUM_VR_FAKE_OFF_TURN");
             return value != nullptr ? std::strtof(value, nullptr) * 0.0174532925F : 0.0F;
         }();
-        if (shieldHand && offTurn != 0.0F) {
-            const float sp = std::sin(offTurn * 0.5F), cp = std::cos(offTurn * 0.5F);
+        // TRIAEVUM_VR_FAKE_GRIP_TURN="<pitch>": both hands' grips so instead ("45": as a person holds the controllers)
+        static const float gripTurn = [] {
+            const char* value = std::getenv("TRIAEVUM_VR_FAKE_GRIP_TURN");
+            return value != nullptr ? std::strtof(value, nullptr) * 0.0174532925F : 0.0F;
+        }();
+        const float turnUp = shieldHand && offTurn != 0.0F ? offTurn : gripTurn;
+        if (turnUp != 0.0F) {
+            const float sp = std::sin(turnUp * 0.5F), cp = std::cos(turnUp * 0.5F);
             // The heading's turn about y, then the pitch about the turned grip's x: q = (0,sy,0,cy) * (sp,0,0,cp)
             sample.Grip.Orientation[0] = cy * sp, sample.Grip.Orientation[1] = sy * cp;
             sample.Grip.Orientation[2] = -sy * sp, sample.Grip.Orientation[3] = cy * cp;

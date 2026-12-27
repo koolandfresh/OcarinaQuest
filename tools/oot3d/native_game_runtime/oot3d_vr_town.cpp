@@ -6,15 +6,9 @@
 #include "oot3d_vr_camera.h"
 #include "oot3d_vr_combat.h"
 #include "oot3d_vr_randomizer_travel.h"
-#ifndef __ANDROID__
 #include "fast/extension/pica_texture_decode.h"
 #include "oot3d/renderer/azahar_texture_pack.h"
 #include "oot3d_vr_solid_models.h"
-#else
-namespace Oot3dVrSolid {
-struct Known;
-}
-#endif
 #include "oot3d_vr_court_wall.h"
 #include "oot3d_vr_zone_vis.h"
 
@@ -2052,13 +2046,9 @@ constexpr float kPictureSide = 1.19175359F, kPictureUp = 1.15262F, kPictureDown 
 // light as it changes (a dusk tints it, as it does the street).
 constexpr float kNoonShade = 124.0F, kNoonLight = 0.5098F;
 
-// Hyrule Field from the drawbridge. On the PC all of it is drawn as its own meshes (scene 81), and no picture of it;
-// the Quest keeps its picture, with those meshes near the gate alone.
-#if defined(__ANDROID__)
-constexpr bool kWholeField = false;
-#else
+// Hyrule Field from the drawbridge: all of it drawn as its own meshes (scene 81), and no picture of it. Off: its
+// picture, with those meshes near the gate alone.
 constexpr bool kWholeField = true;
-#endif
 constexpr float kFieldShiftZ = 2244.0F;   // its world in the Market Entrance's: this much on in z
 
 // Its light through the day: the ambient light and the haze - where it begins, where it is whole, its colour
@@ -4612,9 +4602,8 @@ struct PieceModels {
 };
 
 // ---- 3D models ------------------------------------------------------------------------------------
-// The game's flat fences, ladders, railings, bars, wire and vines as solid models made from them (oot3d_vr_solid_*.h),
-// on the PC: vr.cfg models_3d. A draw of theirs keeps the triangles no model stands in for; the models are draws after it.
-#ifndef __ANDROID__
+// The game's flat fences, ladders, railings, bars, wire and vines as solid models made from them (oot3d_vr_solid_*.h):
+// vr.cfg models_3d. A draw of theirs keeps the triangles no model stands in for; the models are draws after it.
 // TRIAEVUM_VR_TEST_MODELS=n: on and off in turn, n seconds each (comparisons)
 bool Models3dOn() {
     static const int turn = [] {
@@ -4635,9 +4624,7 @@ Oot3dVrSolid::Picture DecodedPicture(const Oot3dNativeGame::Oot3dPicaTextureStat
     picture.Width = state.Width, picture.Height = state.Height;
     return picture;
 }
-#endif
 
-#ifndef __ANDROID__
 // The picture the player's texture pack has in place of one of the game's, made small; else none.
 // Waits for the pack: for the models' own thread.
 Oot3dVrSolid::Picture PackOutlineOf(const Oot3dNativeGame::Oot3dPicaTextureState &state, std::span<const uint8_t> bytes, uint64_t contentHash,
@@ -4691,6 +4678,14 @@ Oot3dNativeGame::Oot3dPicaCullMode SolidCull(Oot3dNativeGame::Oot3dPicaCullMode 
     return cull != Cull::KeepAll ? cull : VrWorldMirrored() ? Cull::KeepClockwise : Cull::KeepCounterClockwise;
 }
 
+// How far from the gate the fences of Hyrule Field are models in the view from the drawbridge: a standalone headset
+// leaves those further off flat, a few pixels high from there
+#if defined(__ANDROID__)
+constexpr float kFieldModelsReach = 2500.0F;
+#else
+constexpr float kFieldModelsReach = 1.0e9F;
+#endif
+
 // A neighbour's flat fences as models: solid from any distance, without what is only shown from nearby
 void MakePieceModels(const LinkPiece &piece, const Oot3dVrSolid::Known &known, PieceModels &models) {
     const auto started = std::chrono::steady_clock::now();
@@ -4708,6 +4703,18 @@ void MakePieceModels(const LinkPiece &piece, const Oot3dVrSolid::Known &known, P
             std::copy(v.Colour, v.Colour + 4, flat[f][c].Colour);
             std::copy(v.St, v.St + 2, flat[f][c].St);
         }
+    }
+    const size_t all = flat.size();
+    if (kWholeField && piece.NoFog) {   // (the field's: those within reach of the gate alone)
+        size_t kept = 0U;
+        for (size_t f = 0; f < all; ++f) {
+            const bool close = std::any_of(flat[f].begin(), flat[f].end(), [](const auto &corner) {
+                return std::hypot(corner.Position[0], corner.Position[2] - 3000.0F) < kFieldModelsReach;
+            });
+            if (close) flat[kept] = flat[f], numbers[kept] = numbers[f], ++kept;
+        }
+        flat.resize(kept), numbers.resize(kept);
+        if (flat.empty()) return;   // (flat as it is)
     }
     Oot3dVrSolid::Picture outline;
     if (!known.Recipes.empty()) outline = PackOutlineOf(piece.Mesh->Texture->State, *piece.Mesh->Texture->Bytes, piece.Mesh->Texture->BaseHash, picture);
@@ -4738,11 +4745,11 @@ void MakePieceModels(const LinkPiece &piece, const Oot3dVrSolid::Known &known, P
     }
     const size_t solid = parts.size();
     if (solid == 0U) return;   // (flat as it is)
-    if (model.Replaced.size() < flat.size()) {   // the rest of the picture, flat
-        std::vector<bool> gone(flat.size(), false);
+    if (model.Replaced.size() < all) {   // the rest of the picture, flat
+        std::vector<bool> gone(all, false);
         for (const uint32_t f : model.Replaced) gone[f] = true;
         auto left = std::make_shared<std::vector<uint8_t>>();
-        for (size_t f = 0; f < flat.size(); ++f)
+        for (size_t f = 0; f < all; ++f)
             if (!gone[f]) left->insert(left->end(), piece.Indices->begin() + static_cast<std::ptrdiff_t>(f * 6U), piece.Indices->begin() + static_cast<std::ptrdiff_t>(f * 6U + 6U));
         LinkPiece own = part();
         own.Vertices = piece.Vertices;
@@ -4773,10 +4780,7 @@ void AddPieceModels(LinkPiece &piece) {
         piece.Models->Known = known;   // (made as it is first drawn)
     }
 }
-#else
-bool PieceAsModels(const LinkPiece &) { return false; }
-Oot3dNativeGame::Oot3dPicaCullMode SolidCull(Oot3dNativeGame::Oot3dPicaCullMode cull) { return cull; }
-#endif
+
 // Its largest texture coordinate as it is drawn
 float PieceExtent(const LinkPiece &piece) {
     if (!PieceAsModels(piece)) return piece.Extent;
@@ -5447,9 +5451,7 @@ const std::vector<LinkPiece> &LinkPieces(const TownLink &link) {
     }
     finish();
     for (size_t p = 0; p < pieces.size(); ++p) pieces[p].Owner = &pieces, pieces[p].Group = static_cast<uint16_t>(p);
-#ifndef __ANDROID__
     for (LinkPiece &one : pieces) AddPieceModels(one);
-#endif
     if (link.Override)
         if (const uint8_t walls = TownWallsChecked(link.Host); (walls & kCourtWallMask) != 0U)
             for (size_t zone = 0; zone < kCourtZones.size(); ++zone) CourtPieces(pieces, link.Host, walls, zone);
@@ -6514,9 +6516,7 @@ void JoinMoat(Oot3dPicaVulkanDrawPlan &plan, int scene) {
 } // namespace
 bool VrTownRebuild() { return TownRebuildOn(); }
 void StopVrTownModels() {
-#ifndef __ANDROID__
     Oot3dVrSolid::StopBuilding();
-#endif
 }
 
 void ApplyVrTownSceneCommand(uint32_t pc, oot3d::recomp::a32::GuestState &state,
@@ -7493,7 +7493,6 @@ void SetVolumeScale(oot3d::recomp::a32::MemoryBus &memory, uint32_t player, uint
     (void)memory.Write8(kVolumeScalesDirty + player, 1U);
 }
 
-#ifndef __ANDROID__
 uint64_t HashBytes(std::span<const uint8_t> bytes, uint64_t hash = 0xCBF29CE484222325ULL) {
     size_t i = 0U;
     for (; i + 8U <= bytes.size(); i += 8U) {
@@ -7984,7 +7983,6 @@ void AddSolidModels(Oot3dPicaVulkanDrawPlan &plan, int scene, std::vector<Oot3dP
         extra.push_back(std::move(copy));
     }
 }
-#endif
 
 } // namespace
 
@@ -8069,7 +8067,6 @@ bool VrTownTestHidden(const Oot3dPicaVulkanDrawPlan &plan) {
            hidden.contains(plan.Composition.NativeActorIdentity >> 32U);
 }
 
-#ifndef __ANDROID__
 // The ruined Entrance's two garden fences are its edit's own, modelled in Blender. The game's - a panel each, seen from
 // one side only - would come back as a model of its own through them where its draw is left to the game (gTownUnhosted).
 void HideRuinedGardenFences(Oot3dPicaVulkanDrawPlan &plan, int scene) {
@@ -8079,11 +8076,9 @@ void HideRuinedGardenFences(Oot3dPicaVulkanDrawPlan &plan, int scene) {
     for (const auto &link : TownLinks())
         if (link.Host == scene && link.Override) plan.VrNothingDrawn = true;
 }
-#endif
 
 void VrTownMeshes(Oot3dPicaVulkanDrawPlan &plan, oot3d::recomp::a32::MemoryBus &memory,
                   std::vector<Oot3dPicaVulkanDrawPlan> &extra) {
-#ifndef __ANDROID__
     // The fences' and ladders' texture packs' pictures: a model shows what lies under their clear texels
     static const bool filled = [] {
         std::unordered_set<uint64_t> textures;
@@ -8092,7 +8087,6 @@ void VrTownMeshes(Oot3dPicaVulkanDrawPlan &plan, oot3d::recomp::a32::MemoryBus &
         return true;
     }();
     (void)filled;
-#endif
     static const char *const traceFolder = std::getenv("TRIAEVUM_VR_MESH_TRACE");
     // TRIAEVUM_VR_TOWN_WALLS=0: none added (comparisons)
     const bool walls = VrTownRebuild();
@@ -8124,12 +8118,10 @@ void VrTownMeshes(Oot3dPicaVulkanDrawPlan &plan, oot3d::recomp::a32::MemoryBus &
         else if (gTownOwnBoxes.contains(scene)) AddTownPieces(plan, scene, true);
         if (plan.VertexCount != before || plan.SharedIndexBytes.get() != beforeIndices) plan.VrNothingDrawn = false;
         if (!dump) TintFountainWater(plan, scene);
-#ifndef __ANDROID__
         if (!dump) {
             HideRuinedGardenFences(plan, scene);
             AddSolidModels(plan, scene, extra);
         }
-#endif
     }
     if (dump) DumpTownDraw(plan, scene);
 }
