@@ -338,6 +338,9 @@ namespace {
 // Fields of OoT3D's Player actor.
 constexpr uint32_t kPlayPlayer = 0x20ACU;
 constexpr uint32_t kActorScaleY = 0x58U;
+// Link's upper-body action (player+0x2210) with the boomerang in hand: waiting, being raised for a throw, aimed.
+constexpr uint32_t kPlayerUpperAction = 0x2210U;
+constexpr uint32_t kBoomerangWaiting = 0x00208F18U, kBoomerangRaised = 0x0021FA90U, kBoomerangAimed = 0x00299C0CU;
 constexpr uint32_t kPlayerHeldItemAction = 0x1A9U;   // 3 Master, 4 Kokiri, 5 Giant's, 6 stick, 7 hammer, 16/17 hookshot
 constexpr uint32_t kPlayerModelHandle = 0x27CU;
 constexpr uint32_t kPlayerMeleeAnimation = 0x2226U;
@@ -5366,6 +5369,18 @@ void ApplyVrCombatHook(uint32_t pc, oot3d::recomp::a32::GuestState& state, oot3d
         if (memory.Read32(player + 0x1224U, &heldActor) && heldActor != 0U && memory.Read32(heldActor, &heldId) &&
             (heldId & 0xFFFFU) == 0x16U && memory.Read16(heldActor + 0x1CU, &heldParams) && heldParams != 10U)
             gHeldArrow = heldActor;
+        // The boomerang only waits in the hand: the game raises it by itself as it comes out, as if its button were
+        // held, and with no button held throws it at once unless Link stands idle. It is put back to waiting before
+        // that, wherever he is going, as the game does for an idle Link (0x299D3C). The hand's throw is ApplyVrThrow's.
+        uint32_t upperAction = 0U;
+        if (memory.Read32(player + kPlayerUpperAction, &upperAction) &&
+            (upperAction == kBoomerangRaised || upperAction == kBoomerangAimed)) {
+            (void)memory.Write32(player + kPlayerUpperAction, kBoomerangWaiting);
+            (void)memory.Write32(player + 0x2214U, 0U);   // Its blend, and the two counters the game clears with it
+            (void)memory.Write16(player + 0x2218U, 0U);
+            (void)memory.Write8(player + 0x221AU, 0U);
+            Trace("TRIAEVUM_VR boomerang: the game's own throw called off, it waits in the hand%s\n", "");
+        }
         bool swordHit = false;
         for (uint32_t quad : kPlayerSwordQuads) {
             uint8_t flags = 0U;
