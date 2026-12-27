@@ -53,6 +53,7 @@ struct Row {
     bool HasDefault = false;                 // DefaultValue is the row's default, written by "Reset this page"
     int DefaultValue = 0;
     bool Restart = false;                    // takes effect after a restart (the row's tag)
+    std::function<bool()> Waiting;           // kept outside vr.cfg: whether a change of it waits for the restart
     bool Advanced = false;                   // shown only with "Show advanced settings"
     // A caution about changing it, shown with its help (the pause panel's About pane: in red)
     std::string Warning;

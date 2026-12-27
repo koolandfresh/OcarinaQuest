@@ -51,7 +51,7 @@ I heavily recommended using a usb c power bank while playing.
 
 - **Proper throwing of objects** - want to lob pots at enemies, or throw bombs as far as you can? Yes, you can destroy all the pottery as you've never done so before.
 
-- **Rewritten text in all languages for new controls** - all text referring to 3DS controls has been rewritten for the new VR controls. Menus are currently English only.
+- **Rewritten text in all languages for new controls** - all text referring to 3DS controls has been rewritten for the new VR controls. Choose any language in your copy of the game under **Settings > Gameplay > Language**. Menus are currently English only.
 
 - **Master Quest**, complete with a mirrored world, accessible from the start
 

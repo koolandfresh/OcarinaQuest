@@ -2632,7 +2632,7 @@ void AskSettingsReset(Menu::Tab& tab) {
     bool hidden = false, shared = false;
     for (const auto& row : tab.Rows) {
         hidden |= row.Advanced && !gShowAdvanced;
-        shared |= row.SharedAcrossFiles;
+        shared |= row.SharedAcrossFiles && row.HasDefault;
     }
     const int file = VrSettingsFileShown();
     const std::string target = file < 0 ? "the current settings" :
@@ -2725,7 +2725,9 @@ void DrawSettingsAbout(std::vector<UiPrimitive>& out, const Menu::Tab& tab, floa
     if (row != nullptr && g.SettingsFocus != kSetAdvancedSwitch) fact("Recommended", row->RecommendedText);
     fact("Takes effect", effect);
     // "Restart to apply": while settings changed here wait for a restart, and the host can restart the game
-    const int waiting = Fast::Vr::PendingRestartSettings();
+    int waiting = Fast::Vr::PendingRestartSettings();
+    for (const auto& page : gSettingsMenu->Doc().Tabs)
+        for (const auto& other : page.Rows) waiting += other.Waiting && other.Waiting() ? 1 : 0;
     float foot = y + h;
     if (waiting > 0 && gRestartGame) {
         char text[48];

@@ -66,6 +66,22 @@ std::string Multiplier(int percent) {
   return text.data();
 }
 
+// A language's name with the accented letters that the shared ASCII labels (F1, the language report) leave out:
+// the menus' fonts have them
+std::string LanguageName(const std::string &label) {
+  if (label == "Francais") return "Fran\xC3\xA7" "ais"; // ç
+  if (label == "Espanol") return "Espa\xC3\xB1" "ol"; // ñ
+  return label;
+}
+
+// The chosen language's place among the copy's languages
+int LanguageIndex(const GameLanguageSettings &settings) {
+  const auto &available = settings.Available();
+  for (std::size_t index = 0; index < available.size(); ++index)
+    if (available[index].Code == settings.Selected()) return static_cast<int>(index);
+  return 0;
+}
+
 Row Heading(std::string key) {
   Row row;
   row.Key = std::move(key);
@@ -718,7 +734,30 @@ void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
   toggle("Reverse reel direction", "fishing_reverse_reel", "Change which way you turn the reel with your free hand.",
          [](const auto &v) { return v.FishingReverseReel; });
 
-  page("Gameplay", "Combat, aiming and the world");
+  page("Gameplay", "Language, combat, aiming and the world");
+  // The languages of the player's own copy of the game; one language leaves nothing to choose
+  if (mOwners.Language && mOwners.Language->Available().size() > 1U) {
+    card("Language");
+    Row row;
+    row.Key = "Language";
+    row.Kind = RowKind::Choice;
+    row.Help = "Choose the language of the game's text. These are the languages in your copy of the game.";
+    row.Tip = "Shared by every file in both quests. This menu stays in English.";
+    row.Note = "after a restart";
+    row.SharedAcrossFiles = true;
+    row.Restart = true;
+    for (const auto &language : mOwners.Language->Available()) row.Choices.push_back(LanguageName(language.Label));
+    row.Read = [this] { return LanguageIndex(*mOwners.Language); };
+    row.Write = [this](int value) -> WriteResult {
+      const auto &available = mOwners.Language->Available();
+      if (value < 0 || value >= static_cast<int>(available.size())) return {"No such language", true};
+      if (!mOwners.Language->Select(available[static_cast<std::size_t>(value)].Code))
+        return {"Not saved: " + mOwners.Language->Error(), true};
+      return {mOwners.Language->Selected() != mOwners.Language->BootLanguage() ? "Saved: after a restart" : ""};
+    };
+    row.Waiting = [this] { return mOwners.Language->Selected() != mOwners.Language->BootLanguage(); };
+    tab->Rows.push_back(std::move(row));
+  }
   card("Combat");
   toggle("Z-targeting", "lock_on",
          "Tap B to lock on to an enemy. Tap B again to release the target.",
@@ -2104,19 +2143,8 @@ void InGameMenu::BuildGameTab(Menu::Document &document) {
     row.Key = "Game language";
     row.Kind = RowKind::Choice;
     row.Help = "The game's text and voice language. It applies at the next full start of the game.";
-    // The menu's fonts have the accented letters the shared ASCII labels
-    // (F1, the language report) leave out.
-    for (const auto &language : mOwners.Language->Available()) {
-      if (language.Label == "Francais") row.Choices.emplace_back("Fran\xC3\xA7" "ais"); // ç
-      else if (language.Label == "Espanol") row.Choices.emplace_back("Espa\xC3\xB1" "ol"); // ñ
-      else row.Choices.push_back(language.Label);
-    }
-    row.Read = [this] {
-      const auto &available = mOwners.Language->Available();
-      for (std::size_t index = 0; index < available.size(); ++index)
-        if (available[index].Code == mOwners.Language->Selected()) return static_cast<int>(index);
-      return 0;
-    };
+    for (const auto &language : mOwners.Language->Available()) row.Choices.push_back(LanguageName(language.Label));
+    row.Read = [this] { return LanguageIndex(*mOwners.Language); };
     row.Write = [this](int value) -> WriteResult {
       const auto &available = mOwners.Language->Available();
       if (value < 0 || value >= static_cast<int>(available.size())) return {"Unknown language", true};
