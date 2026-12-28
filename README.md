@@ -267,7 +267,9 @@ AI was used in the development of this mod. If it had not been then it would not
 
 ## Source and credits
 
-Put together by myself - Rich (koolandfresh), situated at the decent enough Bournemouth coast. I first got Ocarina of Time in December 1998 after a couple years of following previews in N64 Magazine. Blew me away. Being able to put together a VR version the way I, a designer, deemed best was great fun. Never thought I'd be able to play Ocarina of Time in VR like this, 90s me would have told me to sod off if I said it were possible
+Put together by myself - Rich (koolandfresh), situated at the decent enough Bournemouth coast. I first got Ocarina of Time in December 1998 after a couple years of following previews in N64 Magazine. Blew me away. Being able to put together a VR version the way I, a designer, deemed best was great fun. Never thought I'd be able to play Ocarina of Time in VR like this, 90s me would have told me to sod off if I said it were possible.
+
+I've been working on romhacks and such projects since the days of Nesticle in the late 90s, this is just the latest.
 
 See [Building OcarinaQuest](BUILDING.md) for the toolchains, inputs and build steps for both platforms.
 
