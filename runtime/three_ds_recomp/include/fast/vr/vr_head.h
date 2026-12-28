@@ -83,6 +83,9 @@ struct DrawnHands {
     // What goes with a hand without being on its bone. The bone a bow's string is drawn on goes with hand 1.
     bool StringValid = false;
     float String[3] = {};
+    // The bone a Deku Stick is drawn on goes with hand 0
+    bool StickValid = false;
+    float Stick[3] = {};
     // Hand 0 is on what hand 1 holds (the string hand on the arrow): it goes with hand 1
     bool Together = false;
     // Actors drawn apart from his model, and the motion each goes with (RenderHandMotion's: a hand, or the chain)
@@ -947,6 +950,8 @@ bool RenderHeadMotion(float out[12]);
 // Late hands: a controller's grip as the renderer's late look takes it (predicted for when a picture
 // drawn now shows, as LatestRenderHead). False while it is not tracked.
 bool LatestRenderHand(int hand, Pose* out);
+// Whether that hand's controller was lost and found somewhere else since a sample of that time (HandSample::Time)
+bool HandJumpedSince(int hand, double time);
 // A hand's motion since its frame placed it (BeginPresentedView, from the drawn frame's DrawnHand and
 // LatestRenderHand): a rigid transform of the game camera's view (row-major 3x4 for column vectors,
 // game units) that the draw bridge puts on that hand's bone-palette matrices, before the head's motion.

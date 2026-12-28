@@ -3038,16 +3038,26 @@ bool OwnArrowHeld(oot3d::recomp::a32::MemoryBus& memory, uint32_t player) {
 }
 
 // What goes with Link's hands without being on their bones, for the late re-pose (Fast::Vr::DrawnHands), at his last bone:
-// the string's bone (`stringBone`, its matrix), the arrow or seed on it with a magic arrow's glow, the hookshot's hook in
-// the hand, and once fired its chain, which the game draws from the hook to player + 0x1240. False while he carries a
-// thing drawn apart from his model that has no hand of its own here (a bomb, a pot): his hands stay as the frame has them.
-bool NoteHandThings(oot3d::recomp::a32::MemoryBus& memory, uint32_t player, uint8_t held, uint32_t stringBone) {
+// the Deku Stick on that bone (`last`, its matrix), the string on the one before it, the arrow or seed on it with a magic
+// arrow's glow, the hookshot's hook in the hand, and once fired its chain, which the game draws from the hook to
+// player + 0x1240. False while he carries a thing drawn apart from his model that has no hand of its own here (a bomb, a
+// pot): his hands stay as the frame has them.
+bool NoteHandThings(oot3d::recomp::a32::MemoryBus& memory, uint32_t player, uint8_t held, uint32_t last) {
     static uint32_t hook = 0U;   // the hookshot's, known from the hand: fired, it is held no longer
     auto& frame = gHandFrame;
     const bool hookshot = held == 16U || held == 17U;
     if (!hookshot) hook = 0U;
     float bone[12];
-    if (held >= 8U && held <= 15U && ReadMatrix(memory, stringBone, bone) && bone[0] * bone[0] + bone[4] * bone[4] + bone[8] * bone[8] > 1.0e-12F) {
+    // The game puts the stick's bone on the left hand's (16) in this very callback, after this: at this place of it
+    uint8_t action = 0U;
+    if (memory.Read8(player + 0x1ACU, &action) && action == 6U && ReadMatrix(memory, last - 8U * 0x30U, bone)) {
+        constexpr float kStickInHand[3] = {-428.26F, 267.2F, -33.82F};   // 0x4C204C, 0x4C2048, 0x4C2044
+        for (int row = 0; row < 3; ++row)
+            frame.Stick[row] = bone[row * 4] * kStickInHand[0] + bone[row * 4 + 1] * kStickInHand[1] +
+                               bone[row * 4 + 2] * kStickInHand[2] + bone[row * 4 + 3];
+        frame.StickValid = true;
+    }
+    if (held >= 8U && held <= 15U && ReadMatrix(memory, last - 0x30U, bone) && bone[0] * bone[0] + bone[4] * bone[4] + bone[8] * bone[8] > 1.0e-12F) {
         for (int axis = 0; axis < 3; ++axis) frame.String[axis] = bone[axis * 4 + 3];
         frame.StringValid = true;
     }
@@ -5825,7 +5835,7 @@ void ApplyVrCombatHook(uint32_t pc, oot3d::recomp::a32::GuestState& state, oot3d
             // model (a bomb, a pot). An arrow or a seed, the hookshot's hook and its chain go with their hand
             // (NoteHandThings).
             if (bone == 24U) {
-                if (!NoteHandThings(memory, player, held, world - 0x30U))
+                if (!NoteHandThings(memory, player, held, world))
                     gHandFrame.Hands[0].Valid = gHandFrame.Hands[1].Valid = false;
                 // Nor the child's hand under his Hylian Shield: the shield hangs on his sheath's bone, put at the hand
                 // with its own offset, and would stay behind a moved fist.

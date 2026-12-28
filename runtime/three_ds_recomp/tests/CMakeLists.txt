@@ -51,6 +51,11 @@ target_compile_features(vr_cpu_boost_tests PRIVATE cxx_std_20)
 target_include_directories(vr_cpu_boost_tests PRIVATE ../include)
 add_test(NAME vr_cpu_boost_tests COMMAND vr_cpu_boost_tests)
 
+add_executable(vr_hand_jump_tests vr_hand_jump_tests.cpp)
+target_compile_features(vr_hand_jump_tests PRIVATE cxx_std_20)
+target_include_directories(vr_hand_jump_tests PRIVATE ../include)
+add_test(NAME vr_hand_jump_tests COMMAND vr_hand_jump_tests)
+
 add_executable(pica_spirv_shading_rate_tests pica_spirv_shading_rate_tests.cpp)
 target_compile_features(pica_spirv_shading_rate_tests PRIVATE cxx_std_20)
 target_include_directories(pica_spirv_shading_rate_tests PRIVATE ../include)

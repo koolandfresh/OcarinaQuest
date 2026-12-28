@@ -2298,14 +2298,21 @@ HelpTopic ActiveHelp(int page, const Fast::Vr::Settings& vr) {
         t.Keys[4] = {"A + X", "Reel faster"};
         t.Keys[5] = {"Y", "Focus"};
         break;
-    case kButtons:
-        t.Keys[4].What = "Bow at shoulder, Ocarina at mouth";
-        t.Keys[6].What = "Item, bowstring, charged strike";
-        if (vr.SwordButton) t.Keys[7].What = "Hold for items, tap empty for sword";
-        t.Keys[9].What = vr.LockOn ? "Lock on or release" : "Back in dialogue";
+    case kButtons: {
+        // Each found by its name, and a new one put right after the last: a gap in the list has no name to draw
+        const auto key = [&t](const char* name) -> HelpKey& {
+            return *std::find_if(std::begin(t.Keys), std::end(t.Keys) - 1, [name](const HelpKey& k) {
+                return name == nullptr ? k.Key == nullptr : k.Key != nullptr && std::strcmp(k.Key, name) == 0;
+            });
+        };
+        key("{O} trigger").What = "Bow at shoulder, Ocarina at mouth";
+        key("{D} trigger").What = "Item, bowstring, charged strike";
+        if (vr.SwordButton) key("{D} grip").What = "Hold for items, tap empty for sword";
+        key("B").What = vr.LockOn ? "Lock on or release" : "Back in dialogue";
         if (vr.HandThrow || vr.HandClimb)
-            t.Keys[13] = {"Triggers", vr.HandThrow && vr.HandClimb ? "Lift, grab or climb" : vr.HandThrow ? "Lift or grab" : "Climb"};
+            key(nullptr) = {"Triggers", vr.HandThrow && vr.HandClimb ? "Lift, grab or climb" : vr.HandThrow ? "Lift or grab" : "Climb"};
         break;
+    }
     }
     return t;
 }

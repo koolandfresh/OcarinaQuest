@@ -194,6 +194,12 @@ void MarkVrHandDraws(std::vector<Oot3dPicaVulkanDrawPlan>& draws, Fast::Vr::Appl
     const auto onString = [&](const Matrix& m) {
         return record->StringValid && std::hypot(m[3] - string[0], m[7] - string[1], m[11] - string[2]) < 0.05F;
     };
+    // Nor is a Deku Stick, on a bone of its own too: taken for one, it would leave both hands where the frame has them
+    float stick[3] = {};
+    if (record->StickValid) sight.Point(record->Stick, stick);
+    const auto onStick = [&](const Matrix& m) {
+        return record->StickValid && std::hypot(m[3] - stick[0], m[7] - stick[1], m[11] - stick[2]) < 0.05F;
+    };
     // Each hand's mesh: its bone's matrix and the wrist's point
     Matrix bone[2]{}, wrist[2]{};
     bool found[2] = {false, false}, clash = false;
@@ -206,7 +212,7 @@ void MarkVrHandDraws(std::vector<Oot3dPicaVulkanDrawPlan>& draws, Fast::Vr::Appl
             const Matrix m = matrixAt(plan, first + slot * 3U);
             const int k = kind(m);
             if (k == 1) ++points, point = m;
-            if (k == 2 && !rigid(m) && !onString(m)) ++wholes, whole = m;
+            if (k == 2 && !rigid(m) && !onString(m) && !onStick(m)) ++wholes, whole = m;
         }
         if (points != 1 || wholes != 1) continue;
         int side = -1;
@@ -303,6 +309,8 @@ void MarkVrHandDraws(std::vector<Oot3dPicaVulkanDrawPlan>& draws, Fast::Vr::Appl
             if (k == 0) continue;
             if (found[1] && k == 2 && onString(m))
                 plan.VrHandSlots[1] = static_cast<uint16_t>(plan.VrHandSlots[1] | (1U << slot));
+            if (found[0] && k == 2 && onStick(m))
+                plan.VrHandSlots[0] = static_cast<uint16_t>(plan.VrHandSlots[0] | (1U << slot));
             for (int side = 0; side < 2; ++side) {
                 if (!found[side]) continue;
                 const float at[3] = {wrist[side][3], wrist[side][7], wrist[side][11]};

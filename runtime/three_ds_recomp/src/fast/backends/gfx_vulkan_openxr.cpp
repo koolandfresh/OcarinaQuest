@@ -9,6 +9,7 @@
 #include "fast/vr/vr_ammo.h"
 #include "fast/vr/vr_cpu_boost.h"
 #include "fast/vr/vr_dialogue.h"
+#include "fast/vr/vr_hand_jump.h"
 #include "fast/vr/vr_picture_latch.h"
 #include "fast/vr/vr_even_pacing.h"
 #include "fast/vr/vr_picture_scale.h"
@@ -293,6 +294,7 @@ struct State {
     size_t HandNext[2] = {}, HandCount[2] = {};
     Pose RenderHand[2];                           // under HandMutex: the grips for the renderer's late look
     bool RenderHandValid[2] = {false, false};
+    HandJump HandJumps[2];                        // under HandMutex: every valid sample's grip
     std::mutex WheelMutex;                        // SetWheel
     bool WheelIsOpen = false;
     Pose WheelAnchor;
@@ -3589,9 +3591,10 @@ void BeginPresentedView(const AppliedView& drawn) {
         float offset[3], moved[3];
         Rotate(grip.Orientation, hand.Offset, offset);
         for (int axis = 0; axis < 3; ++axis) moved[axis] = grip.Position[axis] + offset[axis] - hand.Origin[axis];
-        // A controller lost and found again, or a frame from long ago: not a hand's motion in a picture's time
+        // A controller lost and found again since that frame took it: not its hand's motion, and the hand stays as the
+        // frame has it until a frame has the new place. A fast swing goes as far in a picture's time.
         const float distance = std::sqrt(moved[0] * moved[0] + moved[1] * moved[1] + moved[2] * moved[2]);
-        if (!(distance < 0.6F) || !(std::fabs(turn[3]) > 0.5F)) continue;
+        if ((!(distance < 0.6F) || !(std::fabs(turn[3]) > 0.5F)) && HandJumpedSince(hand.Controller, hand.Time)) continue;
         multiply(cameraInverse, turn, half);
         multiply(half, cameraTurn, viewTurn);
         float shift[3];
@@ -10951,6 +10954,7 @@ void PublishHand(int hand, const HandSample& sample) {
     auto& s = S();
     if (hand < 0 || hand > 1) return;
     std::scoped_lock lock(s.HandMutex);
+    if (sample.Valid) s.HandJumps[hand].Add(sample.Grip.Position, sample.Grip.Orientation, sample.Time);
     s.HandRing[hand][s.HandNext[hand]] = sample;
     s.HandNext[hand] = (s.HandNext[hand] + 1U) % kHandHistory;
     s.HandCount[hand] = std::min(s.HandCount[hand] + 1U, kHandHistory);
@@ -10995,12 +10999,21 @@ bool LatestRenderHand(int hand, Pose* out) {
         if (const FakeHandTest test = gFakeHandTest.load(); test != nullptr) test(hand, &sample);
         if (!sample.Valid) return false;
         *out = sample.Grip;
+        std::scoped_lock lock(s.HandMutex);
+        s.HandJumps[hand].Add(sample.Grip.Position, sample.Grip.Orientation, sample.Time);
         return true;
     }
     std::scoped_lock lock(s.HandMutex);
     if (!s.RenderHandValid[hand]) return false;
     *out = s.RenderHand[hand];
     return true;
+}
+
+bool HandJumpedSince(int hand, double time) {
+    auto& s = S();
+    if (hand < 0 || hand > 1) return false;
+    std::scoped_lock lock(s.HandMutex);
+    return s.HandJumps[hand].Since(time);
 }
 
 size_t HandHistory(int hand, double after, HandSample* out, size_t max) {
