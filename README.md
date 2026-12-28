@@ -33,6 +33,8 @@ This VR conversion pushes the Quest 3 to the max, and relies on Vulkan 1.2, whic
 
 I heavily recommended using a usb c power bank while playing.
 
+Please note - I do not use discord or social media. I have a reddit account for my projects under the same username as here. Nothing else. Getting too old for that stuuff.
+
 ## Features
 
 - **Ocarina of Time in full VR.** A VR port that's designed carefully for the best possible experience, using the updated 3DS version rather than the comparatively dated N64 original.
