@@ -265,6 +265,8 @@ AI was used in the development of this mod. If it had not been then it would not
 
 ## Source and credits
 
+Put together by Rich (koolandfresh), here at the decent enough Bournemouth coast.
+
 See [Building OcarinaQuest](BUILDING.md) for the toolchains, inputs and build steps for both platforms.
 
 OcarinaQuest builds on [TriAevum](NOTICE) and the work of its contributors. The OcarinaQuest modifications are available under the [GNU GPL version 3 or later](LICENSE). See [licence scope](LICENSE_SCOPE.md) and [third-party notices](THIRD_PARTY_NOTICES.md) for component licences and credits.
