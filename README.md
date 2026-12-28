@@ -177,7 +177,7 @@ With regards to gameplay, the main issue I had was that many gameplay elements i
 
 - The same logic as above goes for the Hylian Shield as a child. We can't have it function the same way it does in the original, so instead I've made it slow you down when being used, and the sword is unusable at the same time. The result is it has the same use as expected, adapted for VR.
 
-- Link's feet are always visible. This is a deliberate design choice, and is not optional. Firstly, the game relies on you knowing precisely where you are on platforms, especially thin ones. And so do should you - otherwise you do not have a good time in the Fire Temple. Secondly, you need to see what boots are equipped. The 3DS version also has built in change animations.
+- Link's feet are always visible. This is a deliberate design choice, and is not optional. Firstly, the game relies on you knowing precisely where you are on platforms, especially thin ones. And so you should - otherwise you do not have a good time in the Fire Temple. Secondly, you need to see what boots are equipped. The 3DS version also has built in change animations.
 
 ## Before you start
 
