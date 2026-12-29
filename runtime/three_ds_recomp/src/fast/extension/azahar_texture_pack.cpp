@@ -404,6 +404,7 @@ struct IndexedTexture {
     std::filesystem::path Path;
     bool FlipPngFiles = true;
     bool FillClear = false;
+    std::shared_ptr<const PicturePainting> Painting;
 };
 
 // Texels at least this opaque keep their colour and give it to the clear ones round them
@@ -514,6 +515,49 @@ std::unordered_map<uint64_t, IndexedTexture> IndexTexturePack(const std::filesys
     return index;
 }
 
+// A straight-alpha RGBA8 image `scale` times as large, blended between its texels as a linear sampler does.
+std::vector<uint8_t> EnlargePicture(std::span<const uint8_t> rgba8, uint32_t width, uint32_t height,
+                                    const PicturePainting& painting) {
+    const uint32_t scale = std::max(1U, painting.Scale), outWidth = width * scale, outHeight = height * scale;
+    std::vector<uint8_t> out(static_cast<size_t>(outWidth) * outHeight * 4U);
+    struct Step {
+        uint32_t First, Second;
+        float Blend;
+    };
+    // Where a row or column of the enlarged picture lies between the texels from `begin` up to `end`
+    const auto step = [scale](uint32_t index, uint32_t begin, uint32_t end) {
+        const float at = std::clamp((static_cast<float>(index) + 0.5F) / static_cast<float>(scale) - 0.5F,
+                                    static_cast<float>(begin), static_cast<float>(end - 1U));
+        const auto first = static_cast<uint32_t>(at);
+        return Step{first, std::min(first + 1U, end - 1U), at - static_cast<float>(first)};
+    };
+    const auto enlarge = [&](uint32_t left, uint32_t top, uint32_t across, uint32_t down) {
+        std::vector<Step> columns(static_cast<size_t>(across) * scale);
+        for (uint32_t x = 0; x < columns.size(); ++x) columns[x] = step(left * scale + x, left, left + across);
+        for (uint32_t y = top * scale; y < (top + down) * scale; ++y) {
+            const Step row = step(y, top, top + down);
+            const uint8_t* const upper = rgba8.data() + static_cast<size_t>(row.First) * width * 4U;
+            const uint8_t* const lower = rgba8.data() + static_cast<size_t>(row.Second) * width * 4U;
+            uint8_t* texel = out.data() + (static_cast<size_t>(y) * outWidth + left * scale) * 4U;
+            for (const Step& column : columns) {
+                for (uint32_t channel = 0; channel < 4U; ++channel) {
+                    const auto blended = [&](const uint8_t* texels) {
+                        const float first = texels[column.First * 4U + channel], second = texels[column.Second * 4U + channel];
+                        return first + (second - first) * column.Blend;
+                    };
+                    const float above = blended(upper), below = blended(lower);
+                    *texel++ = static_cast<uint8_t>(above + (below - above) * row.Blend + 0.5F);
+                }
+            }
+        }
+    };
+    enlarge(0U, 0U, width, height);
+    for (const auto& [left, top, across, down] : painting.Cells)
+        if (across > 0U && down > 0U && left < width && across <= width - left && top < height && down <= height - top)
+            enlarge(left, top, across, down);
+    return out;
+}
+
 // The longest side a pack's picture is drawn at (LimitAzaharReplacementSize).
 // Packs are made for a PC's memory; a standalone headset has room for an
 // area's pictures at this size. 0: no limit.
@@ -562,6 +606,7 @@ std::shared_ptr<const AzaharTextureReplacement> DecodeReplacement(
         FlipRows(*pixels, static_cast<uint32_t>(width), static_cast<uint32_t>(height), 4U);
     }
     if (indexed.FillClear) FillClearTexels(*pixels, static_cast<uint32_t>(width), static_cast<uint32_t>(height));
+    if (indexed.Painting) indexed.Painting->Paint(*pixels, static_cast<uint32_t>(width), static_cast<uint32_t>(height));
 
     auto replacement = std::make_shared<AzaharTextureReplacement>();
     replacement->Width = static_cast<uint32_t>(width);
@@ -580,7 +625,10 @@ std::shared_ptr<const AzaharTextureReplacement> DecodeReplacement(
     unsigned nativeWidth = 0U, nativeHeight = 0U;
     if (std::sscanf(indexed.Path.filename().string().c_str(), "tex1_%ux%u_", &nativeWidth, &nativeHeight) != 2)
         nativeWidth = nativeHeight = 0U;
-    LimitAzaharReplacementSize(*replacement, LongestPictureSide(), nativeWidth, nativeHeight);
+    uint32_t longestSide = LongestPictureSide();
+    if (longestSide != 0U && indexed.Painting)
+        longestSide = std::max(longestSide, std::max(nativeWidth, nativeHeight) * indexed.Painting->Scale);
+    LimitAzaharReplacementSize(*replacement, longestSide, nativeWidth, nativeHeight);
     replacement->PixelContentHash = AzaharCityHash64(*replacement->Rgba8);
     return replacement;
 }
@@ -875,6 +923,30 @@ class AzaharTexturePackRuntime::Impl {
         mClearFilled = std::move(contentHashes);
     }
 
+    void PaintPictures(std::unordered_map<uint64_t, PicturePainting> paintings) {
+        std::scoped_lock lock(mMutex);
+        mPaintings.clear();
+        for (auto& [hash, painting] : paintings)
+            if (painting.Paint) mPaintings.emplace(hash, std::make_shared<const PicturePainting>(std::move(painting)));
+    }
+
+    std::optional<std::vector<uint8_t>> PaintNative(uint64_t contentHash, std::span<const uint8_t> rgba8, uint32_t& width,
+                                                    uint32_t& height) const {
+        std::shared_ptr<const PicturePainting> painting;
+        {
+            std::scoped_lock lock(mMutex);
+            const auto found = mPaintings.find(contentHash);
+            if (found == mPaintings.end()) return std::nullopt;
+            painting = found->second;
+        }
+        if (width == 0U || height == 0U || rgba8.size() != static_cast<size_t>(width) * height * 4U) return std::nullopt;
+        const uint32_t scale = std::max(1U, painting->Scale);
+        auto picture = EnlargePicture(rgba8, width, height, *painting);
+        width *= scale, height *= scale;
+        painting->Paint(picture, width, height);
+        return picture;
+    }
+
     void SetHostDefaults(AzaharTextureHostDefaults defaults) {
         if (!defaults.LoadDirectory.empty()) defaults.LoadDirectory = defaults.LoadDirectory.lexically_normal();
         if (!defaults.DumpDirectory.empty()) defaults.DumpDirectory = defaults.DumpDirectory.lexically_normal();
@@ -1021,6 +1093,8 @@ class AzaharTexturePackRuntime::Impl {
         const auto indexed = mIndex.find(hash);
         if (indexed == mIndex.end()) return {AzaharTextureResolveState::Missing, hash, nullptr, true, mPack.UseNewHash};
         if (request.ContentHash != 0U && mClearFilled.contains(request.ContentHash)) indexed->second.FillClear = true;
+        if (const auto painting = mPaintings.find(request.ContentHash); painting != mPaintings.end())
+            indexed->second.Painting = painting->second;
         const auto cached = mReplacementCache.find(hash);
         if (cached == mReplacementCache.end() || cached->second->Generation != mGeneration)
             QueueLoadLocked(hash, indexed->second);
@@ -1528,6 +1602,7 @@ class AzaharTexturePackRuntime::Impl {
     bool mDumpUsesNewHash = true;
     std::unordered_map<uint64_t, IndexedTexture> mIndex;
     std::unordered_set<uint64_t> mClearFilled;
+    std::unordered_map<uint64_t, std::shared_ptr<const PicturePainting>> mPaintings;
     std::unordered_map<uint64_t, IndexedAzaharPbrMaterial> mMaterialIndex;
     std::unordered_map<uint64_t, std::shared_ptr<const AzaharTextureReplacement>> mReplacementCache;
     // When each of mReplacementCache's pictures was last asked for, and what
@@ -1553,6 +1628,16 @@ AzaharTexturePackRuntime::~AzaharTexturePackRuntime() = default;
 
 void AzaharTexturePackRuntime::FillClearTexelsOf(std::unordered_set<uint64_t> contentHashes) {
     mImpl->FillClearTexelsOf(std::move(contentHashes));
+}
+
+void AzaharTexturePackRuntime::PaintPictures(std::unordered_map<uint64_t, PicturePainting> paintings) {
+    mImpl->PaintPictures(std::move(paintings));
+}
+
+std::optional<std::vector<uint8_t>> AzaharTexturePackRuntime::PaintNative(uint64_t contentHash,
+                                                                          std::span<const uint8_t> rgba8,
+                                                                          uint32_t& width, uint32_t& height) const {
+    return mImpl->PaintNative(contentHash, rgba8, width, height);
 }
 
 AzaharTexturePackRuntime& AzaharTexturePackRuntime::Instance() {

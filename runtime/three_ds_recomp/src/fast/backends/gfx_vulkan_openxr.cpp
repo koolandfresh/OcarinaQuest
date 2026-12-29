@@ -1882,6 +1882,7 @@ void SetRenderMenu(uint8_t bits) { gRenderMenu.store(bits); }
 namespace {
 std::mutex gDialogueMutex;
 DialoguePage gRenderDialogue;        // SetRenderDialogue: the HUD picture being drawn's
+DialoguePage gHeldDialogue;          // HoldRenderDialogue: ... that shows an earlier one's page (Shown: it does)
 DialogueSpeaker gDialogueSpeaker;    // SetDialogueSpeaker (game thread), read by the headset thread
 } // namespace
 void SetRenderDialogue(const DialoguePage& page) {
@@ -1890,7 +1891,19 @@ void SetRenderDialogue(const DialoguePage& page) {
 }
 DialoguePage RenderDialogue() {
     std::scoped_lock lock(gDialogueMutex);
-    return gRenderDialogue;
+    return gHeldDialogue.Shown && gRenderDialogue.Shown ? gHeldDialogue : gRenderDialogue;
+}
+// The dialogue of the HUD picture shown, `page`, as it is by now: that picture stays as it is while the next page's
+// window opens, and until its first letters are drawn
+DialoguePage DialogueNow(DialoguePage page) {
+    std::scoped_lock lock(gDialogueMutex);
+    if (!page.Shown) page.Opening = gRenderDialogue.Opening || gRenderDialogue.Shown;
+    return page;
+}
+void HoldRenderDialogue(const DialoguePage* page) {
+    std::scoped_lock lock(gDialogueMutex);
+    gHeldDialogue = page != nullptr ? *page : DialoguePage{};
+    gHeldDialogue.Turning = true;
 }
 void SetDialogueSpeaker(const DialogueSpeaker& speaker) {
     std::scoped_lock lock(gDialogueMutex);
@@ -4840,6 +4853,7 @@ struct HeldShown {
     Fast::Vr::DialoguePage Dialogue;   // HeldImage's
     HudWords Words;
     bool HudLayoutPending = false; // first release across a wrist/menu layout change
+    bool DialoguePending = false;  // ... with a dialogue page where there was none, or the other way round
     bool HasParts = false;
     VkRect2D Parts[2]{};
     bool HasPartFields = false;
@@ -4981,29 +4995,49 @@ bool PaintDot(XrSession session, Swapchain* chain, VkFormat format, VkCommandPoo
     return painted;
 }
 
-// The dialogue's bubble: a dark see-through pill with soft edges, `width` x `height` pixels, in the corner of a
-// picture kBubbleWidth x kBubbleHeight with kBubbleSoft pixels round it; premultiplied
+// The dialogue's bubble: a dark see-through pill with soft edges, `width` x `height` pixels, in the middle of a picture
+// kBubbleWidth x kBubbleHeight; premultiplied. All of that picture is shown, whatever the bubble's size: a frame that
+// still has the picture before has a bubble a little smaller or larger, never a part of one. A quarter is worked out, and
+// of that only the edge: it is painted for every frame its size changes in
 constexpr uint32_t kBubbleWidth = 832U, kBubbleHeight = 320U;
 constexpr float kBubbleSoft = 6.0F, kBubbleDensity = 2.0F;   // Its pixels to one of the top screen's
 
 std::vector<uint8_t> DialogueBubblePixels(float width, float height, float density, float opacity, bool bgra) {
     std::vector<uint8_t> pixels(size_t(kBubbleWidth) * kBubbleHeight * 4U);
-    const float half[2] = {0.5F * width, 0.5F * height}, round = std::min(half[1], 16.0F * density);
-    const uint32_t right = std::min(kBubbleWidth, static_cast<uint32_t>(std::ceil(width + 2.0F * kBubbleSoft)));
-    const uint32_t bottom = std::min(kBubbleHeight, static_cast<uint32_t>(std::ceil(height + 2.0F * kBubbleSoft)));
-    for (uint32_t y = 0; y < bottom; ++y)
-        for (uint32_t px = 0; px < right; ++px) {
-            const float dx = std::fabs(float(px) + 0.5F - kBubbleSoft - half[0]) - (half[0] - round);
-            const float dy = std::fabs(float(y) + 0.5F - kBubbleSoft - half[1]) - (half[1] - round);
-            const float outside = std::hypot(std::max(dx, 0.0F), std::max(dy, 0.0F)) + std::min(std::max(dx, dy), 0.0F) - round;
-            const float edge = std::clamp(0.5F - outside / (2.0F * kBubbleSoft - 1.0F), 0.0F, 1.0F);
-            const float alpha = opacity * edge * edge * (3.0F - 2.0F * edge);
-            uint8_t* out = &pixels[(size_t(y) * kBubbleWidth + px) * 4U];
-            out[bgra ? 2 : 0] = uint8_t(std::lround(8.0F * alpha));
-            out[1] = uint8_t(std::lround(9.0F * alpha));
-            out[bgra ? 0 : 2] = uint8_t(std::lround(14.0F * alpha));
-            out[3] = uint8_t(std::lround(alpha * 255.0F));
+    const float half[2] = {0.5F * width, 0.5F * height}, round = std::min({half[0], half[1], 16.0F * density});
+    const auto pixel = [&](uint32_t px, uint32_t y) {
+        const float dx = std::fabs(float(px) + 0.5F - 0.5F * float(kBubbleWidth)) - (half[0] - round);
+        const float dy = std::fabs(float(y) + 0.5F - 0.5F * float(kBubbleHeight)) - (half[1] - round);
+        const float outside = std::hypot(std::max(dx, 0.0F), std::max(dy, 0.0F)) + std::min(std::max(dx, dy), 0.0F) - round;
+        const float edge = std::clamp(0.5F - outside / (2.0F * kBubbleSoft - 1.0F), 0.0F, 1.0F);
+        const float alpha = opacity * edge * edge * (3.0F - 2.0F * edge);
+        std::array<uint8_t, 4> out{};
+        out[bgra ? 2 : 0] = uint8_t(std::lround(8.0F * alpha));
+        out[1] = uint8_t(std::lround(9.0F * alpha));
+        out[bgra ? 0 : 2] = uint8_t(std::lround(14.0F * alpha));
+        out[3] = uint8_t(std::lround(alpha * 255.0F));
+        return out;
+    };
+    const auto row = [&](uint32_t y) { return pixels.data() + size_t(y) * kBubbleWidth * 4U; };
+    constexpr size_t kRow = size_t(kBubbleWidth) * 4U;
+    const auto from = [](float middle, float reach) { return static_cast<uint32_t>(std::max(0.0F, std::floor(middle - reach))); };
+    const uint32_t left = from(0.5F * float(kBubbleWidth), half[0] + kBubbleSoft), top = from(0.5F * float(kBubbleHeight), half[1] + kBubbleSoft);
+    // Right of `even`, and below `level`, up to the middle, a row is one colour and the rows are the same
+    const uint32_t even = std::min(kBubbleWidth / 2U - 1U, from(0.5F * float(kBubbleWidth), half[0] - round) + 1U);
+    const uint32_t level = std::min(kBubbleHeight / 2U - 1U, from(0.5F * float(kBubbleHeight), half[1] - round) + 1U);
+    for (uint32_t y = top; y < kBubbleHeight / 2U; ++y) {
+        if (y > level) {
+            std::memcpy(row(y), row(level), kRow);
+        } else {
+            for (uint32_t px = left; px < kBubbleWidth / 2U; ++px) {
+                uint8_t* out = row(y) + size_t(px) * 4U;
+                if (px > even) std::memcpy(out, row(y) + size_t(even) * 4U, 4U);
+                else std::memcpy(out, pixel(px, y).data(), 4U);
+                std::memcpy(row(y) + size_t(kBubbleWidth - 1U - px) * 4U, out, 4U);
+            }
         }
+        std::memcpy(row(kBubbleHeight - 1U - y), row(y), kRow);
+    }
     return pixels;
 }
 
@@ -5908,7 +5942,7 @@ bool ShowHeld(XrSession session, int set, Swapchain* chain, HeldShown* shown, Co
                 continue;
             // Prefer a newer picture. Reuse the primed one only after its copy fence
             // has retired, so two pending copies never share the same XrBusy bit.
-            if (candidate.Frame == shown->Frame && !shown->HudLayoutPending) continue;
+            if (candidate.Frame == shown->Frame && !shown->HudLayoutPending && !shown->DialoguePending) continue;
             if (set == kHudSet && candidate.XrBusy) continue;
             // The eyes' pictures each on their own tick: PictureDue
             if (set == kMainSet && !PictureDue(candidate.Value)) continue;
@@ -6003,7 +6037,8 @@ bool ShowHeld(XrSession session, int set, Swapchain* chain, HeldShown* shown, Co
         shown->Cinema = held.Cinema;
         shown->CinemaPicture = held.CinemaPicture;
         shown->HudLayoutPending = set == kHudSet && shown->Have &&
-                                  (HudLayoutChanged(shown->Menu, held.Menu) || shown->Dialogue.Shown != held.Dialogue.Shown);
+                                  HudLayoutChanged(shown->Menu, held.Menu);
+        shown->DialoguePending = set == kHudSet && shown->Have && shown->Dialogue.Shown != held.Dialogue.Shown;
         shown->Menu = held.Menu;
         shown->Dialogue = held.Dialogue;
         shown->Words = held.Words;
@@ -6362,7 +6397,7 @@ void HeadsetThread() {
     Swapchain bubbleChain;   // The dialogue's bubble (vr_dialogue.h)
     bubbleChain.Name = "dialogue bubble";
     float bubblePainted[4] = {};   // Its width and height (the top screen's pixels), its density and its opacity
-    Fast::Vr::DialoguePlacer dialoguePlacer;
+    Fast::Vr::DialogueBubble dialogue;
     auto dialogueAt = std::chrono::steady_clock::now();
     uint64_t sideCardsPainted = 0;
     uint64_t areaNamePainted = 0;
@@ -7647,113 +7682,144 @@ void HeadsetThread() {
                             mapOnWrist ? mapRect.offset.x + mapRect.extent.width : 0);
                 }
                 // What someone says, in its bubble in the room (vr_dialogue.h): the bubble, its part of the HUD's
-                // picture over it, and the panel ahead round that part
+                // picture over it, and the panel ahead round that part. Between two texts the bubble alone, over the panel
+                // as it is in play
                 static XrCompositionLayerQuad dialogueQuads[6];
-                const auto& page = shown[kHudSet].Dialogue;
-                bool dialogueShown = false;
-                if (page.Shown && s.HudLayer.load() && !cinema && !menuPlaced && !menuOpen && !preparationPanel && !mapOnWrist &&
-                    hudQuad.space == viewSpace && panelWidth != 0U && panelHeight != 0U &&
-                    layerCount + std::size(dialogueQuads) <= std::size(layers)) {
-                    const VkFormat format = chains[kHudSet].SourceFormat;
-                    const float opacity = Fast::Vr::DialogueBackground(settings.DialogueOpacity);
-                    if (format != VK_FORMAT_UNDEFINED && (page.Bubble[2] != bubblePainted[0] || page.Bubble[3] != bubblePainted[1] ||
-                                                          opacity != bubblePainted[3])) {
-                        const float density = std::min({kBubbleDensity, (float(kBubbleWidth) - 2.0F * kBubbleSoft) / std::max(1.0F, page.Bubble[2]),
-                                                        (float(kBubbleHeight) - 2.0F * kBubbleSoft) / std::max(1.0F, page.Bubble[3])});
-                        const bool bgra = format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_B8G8R8A8_UNORM;
-                        const bool painted = PaintPixels(session, &bubbleChain, format, kBubbleWidth, kBubbleHeight,
-                                                         DialogueBubblePixels(page.Bubble[2] * density, page.Bubble[3] * density, density, opacity, bgra),
-                                                         pool, false);
-                        bubblePainted[0] = page.Bubble[2], bubblePainted[1] = page.Bubble[3], bubblePainted[2] = painted ? density : 0.0F;
-                        bubblePainted[3] = opacity;
-                        if (static bool told = false; !std::exchange(told, true) || !painted)
-                            Log("the dialogue's bubble %s (%.0f x %.0f of the top screen)", painted ? "painted" : "could not be painted",
-                                page.Bubble[2], page.Bubble[3]);
-                    }
-                    XrSpaceLocation view{XR_TYPE_SPACE_LOCATION};
-                    constexpr XrSpaceLocationFlags kValid = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;
-                    if (bubblePainted[2] > 0.0F && bubbleChain.Handle != XR_NULL_HANDLE &&
-                        x.xrLocateSpace(viewSpace, local, frame.predictedDisplayTime, &view) == XR_SUCCESS &&
-                        (view.locationFlags & kValid) == kValid) {
-                        const float w = static_cast<float>(panelWidth), h = static_cast<float>(panelHeight);
-                        // One of the top screen's pixels, and one of the panel's, a metre away: as large to the eye as on the panel,
-                        // times the player's size for it
-                        float from[2], to[2], middle[2], pixel = 0.0F;
-                        Fast::Vr::TopScreenOnPanel(page.Image[0], page.Image[1], w / h, from, &pixel);
-                        Fast::Vr::TopScreenOnPanel(page.Image[0] + page.Image[2], page.Image[1] + page.Image[3], w / h, to, &pixel);
-                        Fast::Vr::TopScreenOnPanel(page.Bubble[0] + 0.5F * page.Bubble[2], page.Bubble[1] + 0.5F * page.Bubble[3], w / h,
-                                                   middle, &pixel);
-                        const float panelUnit = hudQuad.size.width / w / std::max(0.1F, settings.HudDistance) * settings.DialogueSize;
-                        const float unit = pixel * w * panelUnit;
+                static XrCompositionLayerColorScaleBiasKHR wordsFade{XR_TYPE_COMPOSITION_LAYER_COLOR_SCALE_BIAS_KHR};
+                const auto page = Fast::Vr::DialogueNow(shown[kHudSet].Dialogue);
+                bool dialogueShown = false;   // The panel ahead is laid out round it
+                // The picture before may still be the one shown, with a page or without: the panel keeps clear of both
+                const bool pageSettles = shown[kHudSet].DialoguePending;
+                const auto dialogueNow = std::chrono::steady_clock::now();
+                const float dialogueSeconds = std::chrono::duration<float>(dialogueNow - dialogueAt).count();
+                dialogueAt = dialogueNow;
+                XrSpaceLocation dialogueView{XR_TYPE_SPACE_LOCATION};
+                constexpr XrSpaceLocationFlags kViewValid = XR_SPACE_LOCATION_ORIENTATION_VALID_BIT | XR_SPACE_LOCATION_POSITION_VALID_BIT;
+                if ((!page.Shown && !dialogue.Change.Shown()) || !s.HudLayer.load() || cinema || menuPlaced || menuOpen || preparationPanel ||
+                    hudQuad.space != viewSpace || panelWidth == 0U || panelHeight == 0U ||
+                    layerCount + std::size(dialogueQuads) > std::size(layers) ||
+                    x.xrLocateSpace(viewSpace, local, frame.predictedDisplayTime, &dialogueView) != XR_SUCCESS ||
+                    (dialogueView.locationFlags & kViewValid) != kViewValid) {
+                    dialogue.Change.Reset();
+                } else {
+                    const float w = static_cast<float>(panelWidth), h = static_cast<float>(panelHeight);
+                    // One of the top screen's pixels, and one of the panel's, a metre away: as large to the eye as on the panel,
+                    // times the player's size for it
+                    float corner[2], pixel = 0.0F;
+                    Fast::Vr::TopScreenOnPanel(0.0F, 0.0F, w / h, corner, &pixel);
+                    const float panelUnit = hudQuad.size.width / w / std::max(0.1F, settings.HudDistance) * settings.DialogueSize;
+                    const float unit = pixel * w * panelUnit;
+                    const float eye[3] = {dialogueView.pose.position.x, dialogueView.pose.position.y, dialogueView.pose.position.z};
+                    const float head[4] = {dialogueView.pose.orientation.x, dialogueView.pose.orientation.y, dialogueView.pose.orientation.z,
+                                           dialogueView.pose.orientation.w};
+                    dialogue.Update(page, Fast::Vr::LatestDialogueSpeaker(), eye, head, unit, settings.DialogueInFront, dialogueSeconds);
+                    const auto& placed = dialogue.Pose;
+                    const float* q = placed.Orientation;
+                    // Where a part of the top screen is on the panel, in its whole pixels
+                    const auto onPanel = [&](const float (&part)[4]) {
+                        float from[2], to[2], one = 0.0F;
+                        Fast::Vr::TopScreenOnPanel(part[0], part[1], w / h, from, &one);
+                        Fast::Vr::TopScreenOnPanel(part[0] + part[2], part[1] + part[3], w / h, to, &one);
                         const int32_t left = std::clamp(static_cast<int32_t>(std::floor(from[0] * w)), 0, static_cast<int32_t>(panelWidth));
                         const int32_t top = std::clamp(static_cast<int32_t>(std::floor(from[1] * h)), 0, static_cast<int32_t>(panelHeight));
                         const int32_t right = std::clamp(static_cast<int32_t>(std::ceil(to[0] * w)), left, static_cast<int32_t>(panelWidth));
                         const int32_t bottom = std::clamp(static_cast<int32_t>(std::ceil(to[1] * h)), top, static_cast<int32_t>(panelHeight));
-                        const float eye[3] = {view.pose.position.x, view.pose.position.y, view.pose.position.z};
-                        const float head[4] = {view.pose.orientation.x, view.pose.orientation.y, view.pose.orientation.z,
-                                               view.pose.orientation.w};
-                        const float half[2] = {0.5F * page.Bubble[2] * unit, 0.5F * page.Bubble[3] * unit};
-                        const auto now = std::chrono::steady_clock::now();
-                        const auto placed = dialoguePlacer.Update(Fast::Vr::LatestDialogueSpeaker(), eye, head, half, settings.DialogueInFront,
-                                                                  std::chrono::duration<float>(now - dialogueAt).count());
-                        dialogueAt = now;
-                        dialogueShown = right > left && bottom > top;
-                        if (dialogueShown) {
-                            const float* q = placed.Orientation;
-                            auto& bubble = dialogueQuads[0];
-                            bubble = hudQuad;
-                            bubble.space = local;
-                            bubble.pose.orientation = {q[0], q[1], q[2], q[3]};
-                            bubble.pose.position = {placed.Position[0], placed.Position[1], placed.Position[2]};
-                            const int32_t bubbleWidth = std::min(static_cast<int32_t>(kBubbleWidth), static_cast<int32_t>(std::lround(
-                                                            page.Bubble[2] * bubblePainted[2] + 2.0F * kBubbleSoft)));
-                            const int32_t bubbleHeight = std::min(static_cast<int32_t>(kBubbleHeight), static_cast<int32_t>(std::lround(
-                                                             page.Bubble[3] * bubblePainted[2] + 2.0F * kBubbleSoft)));
+                        return XrRect2Di{{left, top}, {right - left, bottom - top}};
+                    };
+                    auto& bubble = dialogueQuads[0];
+                    bubble = hudQuad;
+                    bubble.space = local;
+                    bubble.pose.orientation = {q[0], q[1], q[2], q[3]};
+                    bubble.pose.position = {placed.Position[0], placed.Position[1], placed.Position[2]};
+                    const float opacity = Fast::Vr::DialogueBackground(settings.DialogueOpacity) * dialogue.Change.Background();
+                    const VkFormat format = chains[kHudSet].SourceFormat;
+                    if (dialogue.Change.Shown() && !dialogue.Change.Boards() && opacity > 0.0F && format != VK_FORMAT_UNDEFINED) {
+                        const float size[2] = {dialogue.Change.Size(0), dialogue.Change.Size(1)};
+                        const auto differs = [](float one, float other, float step) { return std::fabs(one - other) >= step; };
+                        const bool settled = dialogue.Change.Background() >= 1.0F;   // To the last step exactly
+                        if (bubblePainted[2] <= 0.0F || differs(size[0], bubblePainted[0], 0.2F) || differs(size[1], bubblePainted[1], 0.2F) ||
+                            differs(opacity, bubblePainted[3], settled ? 0.001F : 0.01F)) {
+                            const float density = std::min({kBubbleDensity, (float(kBubbleWidth) - 2.0F * kBubbleSoft) / std::max(1.0F, size[0]),
+                                                            (float(kBubbleHeight) - 2.0F * kBubbleSoft) / std::max(1.0F, size[1])});
+                            const bool bgra = format == VK_FORMAT_B8G8R8A8_SRGB || format == VK_FORMAT_B8G8R8A8_UNORM;
+                            const bool painted = PaintPixels(session, &bubbleChain, format, kBubbleWidth, kBubbleHeight,
+                                                             DialogueBubblePixels(size[0] * density, size[1] * density, density, opacity, bgra),
+                                                             pool, false);
+                            bubblePainted[0] = size[0], bubblePainted[1] = size[1], bubblePainted[2] = painted ? density : 0.0F;
+                            bubblePainted[3] = opacity;
+                            if (static bool told = false; !std::exchange(told, true) || !painted)
+                                Log("the dialogue's bubble %s (%.0f x %.0f of the top screen)", painted ? "painted" : "could not be painted",
+                                    size[0], size[1]);
+                        }
+                        if (bubblePainted[2] > 0.0F && bubbleChain.Handle != XR_NULL_HANDLE) {
                             bubble.subImage.swapchain = bubbleChain.Handle;
-                            bubble.subImage.imageRect = {{0, 0}, {bubbleWidth, bubbleHeight}};
+                            bubble.subImage.imageRect = {{0, 0}, {static_cast<int32_t>(kBubbleWidth), static_cast<int32_t>(kBubbleHeight)}};
                             const float bubbleUnit = unit / bubblePainted[2] * placed.Distance;
-                            bubble.size = {static_cast<float>(bubbleWidth) * bubbleUnit, static_cast<float>(bubbleHeight) * bubbleUnit};
-                            if (!page.Wood && opacity > 0.0F) layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&bubble);
-                            auto& words = dialogueQuads[1];
-                            words = bubble;
-                            words.subImage.swapchain = chains[kHudSet].Handle;
-                            words.subImage.imageRect = {{left, top}, {right - left, bottom - top}};
-                            const float wordUnit = panelUnit * placed.Distance;
-                            words.size = {static_cast<float>(right - left) * wordUnit, static_cast<float>(bottom - top) * wordUnit};
-                            const float at[3] = {(0.5F * static_cast<float>(left + right) - middle[0] * w) * wordUnit,
-                                                 (middle[1] * h - 0.5F * static_cast<float>(top + bottom)) * wordUnit, 0.0F};
+                            bubble.size = {static_cast<float>(kBubbleWidth) * bubbleUnit, static_cast<float>(kBubbleHeight) * bubbleUnit};
+                            layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&bubble);
+                        }
+                    }
+                    const float light = dialogue.Change.Shown() ? dialogue.Change.Words(page) : 0.0F;
+                    if (const auto rect = onPanel(page.Image);
+                        light > (x.ColorScaleExtension ? 0.0F : 0.5F) && rect.extent.width > 0 && rect.extent.height > 0) {
+                        float middle[2], one = 0.0F;
+                        Fast::Vr::TopScreenOnPanel(page.Bubble[0] + 0.5F * page.Bubble[2], page.Bubble[1] + 0.5F * page.Bubble[3], w / h,
+                                                   middle, &one);
+                        auto& words = dialogueQuads[1];
+                        words = bubble;
+                        words.subImage.swapchain = chains[kHudSet].Handle;
+                        const float wordUnit = panelUnit * placed.Distance;
+                        const auto place = [&](const XrRect2Di& part, const float (&centre)[2], const float (&size)[2]) {
+                            words.subImage.imageRect = part;
+                            words.size = {size[0] * wordUnit, size[1] * wordUnit};
+                            const float at[3] = {(centre[0] - middle[0] * w) * wordUnit, (middle[1] * h - centre[1]) * wordUnit, 0.0F};
                             float moved[3];
                             Fast::Vr::Rotate(q, at, moved);
                             words.pose.position = {placed.Position[0] + moved[0], placed.Position[1] + moved[1], placed.Position[2] + moved[2]};
-                            // From the page's larger copy where the picture has one: the same place and size, more letters' pixels
-                            if (const auto& fine = shown[kHudSet].Words; fine.Shown && fine.Scale > 0.0F) {
-                                float centre[2], size[2];
-                                words.subImage.imageRect = fine.Rect(centre, size);
-                                words.size = {size[0] * wordUnit, size[1] * wordUnit};
-                                const float fineAt[3] = {(centre[0] - middle[0] * w) * wordUnit, (middle[1] * h - centre[1]) * wordUnit, 0.0F};
-                                Fast::Vr::Rotate(q, fineAt, moved);
-                                words.pose.position = {placed.Position[0] + moved[0], placed.Position[1] + moved[1],
-                                                       placed.Position[2] + moved[2]};
-                            }
-                            layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&words);
-                            // The rest of the panel ahead: above, below, left and right of it
-                            const int32_t wide = static_cast<int32_t>(panelWidth), high = static_cast<int32_t>(panelHeight);
-                            const XrRect2Di rest[4] = {{{0, 0}, {wide, top}}, {{0, bottom}, {wide, high - bottom}},
-                                                       {{0, top}, {left, bottom - top}}, {{right, top}, {wide - right, bottom - top}}};
-                            for (int index = 0; index < 4; ++index) {
-                                const auto& rect = rest[index];
-                                if (rect.extent.width <= 0 || rect.extent.height <= 0) continue;
-                                auto& part = dialogueQuads[2 + index];
-                                part = hudQuad;   // Straight ahead in the view's own space
-                                part.subImage.imageRect = rect;
-                                part.size = {hudQuad.size.width * static_cast<float>(rect.extent.width) / w,
-                                             hudQuad.size.height * static_cast<float>(rect.extent.height) / h};
-                                part.pose.position.x += ((static_cast<float>(rect.offset.x) + 0.5F * static_cast<float>(rect.extent.width)) / w - 0.5F) *
-                                                        hudQuad.size.width;
-                                part.pose.position.y += (0.5F - (static_cast<float>(rect.offset.y) + 0.5F * static_cast<float>(rect.extent.height)) / h) *
-                                                        hudQuad.size.height;
-                                layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&part);
-                            }
+                        };
+                        float centre[2] = {static_cast<float>(rect.offset.x) + 0.5F * static_cast<float>(rect.extent.width),
+                                           static_cast<float>(rect.offset.y) + 0.5F * static_cast<float>(rect.extent.height)};
+                        float size[2] = {static_cast<float>(rect.extent.width), static_cast<float>(rect.extent.height)};
+                        // From the page's larger copy where the picture has one: the same place and size, more letters' pixels
+                        if (const auto& fine = shown[kHudSet].Words; fine.Shown && fine.Scale > 0.0F) {
+                            const auto part = fine.Rect(centre, size);
+                            place(part, centre, size);
+                        } else {
+                            place(rect, centre, size);
+                        }
+                        // The picture is premultiplied: its colour fades with it
+                        wordsFade.colorScale = {light, light, light, light};
+                        wordsFade.colorBias = {0.0F, 0.0F, 0.0F, 0.0F};
+                        if (light < 1.0F && x.ColorScaleExtension) words.next = &wordsFade;
+                        layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&words);
+                    }
+                    // The rest of the panel ahead: above, below, left and right of the words' place
+                    if (float kept[4]; (page.Shown || pageSettles) && dialogue.Change.Kept(kept)) {
+                        dialogueShown = true;
+                        const auto cut = onPanel(kept);
+                        const int32_t wide = static_cast<int32_t>(panelWidth), high = static_cast<int32_t>(panelHeight);
+                        int32_t left = cut.offset.x, top = cut.offset.y, right = left + cut.extent.width, bottom = top + cut.extent.height;
+                        // ... and, while that settles, round the wrists' parts as well: from the carrots to the map's end, the A
+                        // ring's top to the panel's foot
+                        if (pageSettles && wristMapOn && splitHud) {
+                            left = std::min(left, wide * 147 / 400), top = std::min(top, wide * 50 / 400);
+                            right = std::max(right, wide * 352 / 400), bottom = high;
+                        }
+                        const XrRect2Di rest[4] = {{{0, 0}, {wide, top}}, {{0, bottom}, {wide, high - bottom}},
+                                                   {{0, top}, {left, bottom - top}}, {{right, top}, {wide - right, bottom - top}}};
+                        for (int index = 0; index < 4; ++index) {
+                            const auto& rect = rest[index];
+                            if (rect.extent.width <= 0 || rect.extent.height <= 0) continue;
+                            auto& part = dialogueQuads[2 + index];
+                            part = hudQuad;   // Straight ahead in the view's own space
+                            part.subImage.imageRect = rect;
+                            part.size = {hudQuad.size.width * static_cast<float>(rect.extent.width) / w,
+                                         hudQuad.size.height * static_cast<float>(rect.extent.height) / h};
+                            part.pose.position.x += ((static_cast<float>(rect.offset.x) + 0.5F * static_cast<float>(rect.extent.width)) / w - 0.5F) *
+                                                    hudQuad.size.width;
+                            part.pose.position.y += (0.5F - (static_cast<float>(rect.offset.y) + 0.5F * static_cast<float>(rect.extent.height)) / h) *
+                                                    hudQuad.size.height;
+                            layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&part);
                         }
                     }
                 }
@@ -9304,6 +9370,8 @@ Fast::Vr::Fov gPictureFields[2]{};
 // The window mirror: this frame's scan-out noted the eyes' parts (MirrorPresent takes it) - render thread
 bool gMirrorPartsNoted = false;
 
+void TraceDialogueBubble(const Fast::Vr::DialoguePage& hud);
+
 // What a picture written this frame is told with (the held image's, or a direct slot's): its timeline
 // value, the pose it was drawn with, the eyes' parts (dynamic resolution), the cinema's picture.
 // Render thread, under HeldMutex.
@@ -9363,11 +9431,8 @@ void NotePicture(int set, HeldImage& held, VkOffset2D offset, VkExtent2D extent,
     }
     held.Frame = x.RenderFrames;
     held.Menu = set == kHudSet ? Fast::Vr::gRenderMenu.load() : 0U;
-    held.Dialogue = {};
-    if (set == kHudSet) {
-        std::scoped_lock lock(Fast::Vr::gDialogueMutex);
-        held.Dialogue = Fast::Vr::gRenderDialogue;
-    }
+    held.Dialogue = set == kHudSet ? Fast::Vr::RenderDialogue() : Fast::Vr::DialoguePage{};
+    if (const auto& hud = x.Sets[kHudSet]; set == kMainSet && hud.Latest >= 0) TraceDialogueBubble(hud.Held[hud.Latest].Dialogue);
     held.Words = set == kHudSet ? gHudWords : HudWords{};
     // A flat cinema picture - the title or file select, or cinema_3d 0 - is one picture: no eyes
     held.Stereo = set == kMainSet && Fast::Vr::StereoActive() && !(Fast::Vr::RenderCinema() && !Fast::Vr::CinemaStereo());
@@ -10266,6 +10331,42 @@ void HudBeginFrame(VkCommandBuffer command) {
                  VK_ACCESS_COLOR_ATTACHMENT_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_TRANSFER_READ_BIT,
                  VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT);
 }
+
+namespace {
+// Tests: TRIAEVUM_VR_DIALOGUE_TRACE, how and where the headset would show the dialogue with each picture
+void TraceDialogueBubble(const Fast::Vr::DialoguePage& hud) {
+    static const bool trace = std::getenv("TRIAEVUM_VR_DIALOGUE_TRACE") != nullptr;
+    Fast::Vr::HeadState head;
+    if (!trace || !Fast::Vr::LatestHead(&head)) return;
+    static Fast::Vr::DialogueBubble bubble;
+    static const auto began = std::chrono::steady_clock::now();
+    static auto then = began;
+    const auto now = std::chrono::steady_clock::now();
+    const auto& settings = Fast::Vr::CurrentSettings();
+    const auto page = Fast::Vr::DialogueNow(hud);
+    const auto told = Fast::Vr::LatestDialogueSpeaker();
+    float corner[2], pixel = 0.0F, kept[4];
+    Fast::Vr::TopScreenOnPanel(0.0F, 0.0F, 400.0F / 240.0F, corner, &pixel);
+    const float unit = pixel * settings.HudWidth / std::max(0.1F, settings.HudDistance) * settings.DialogueSize;
+    const bool was = bubble.Change.Shown();
+    bubble.Update(page, told, head.Head.Position, head.Head.Orientation, unit, settings.DialogueInFront,
+                  std::chrono::duration<float>(now - then).count());
+    then = now;
+    if (!was && !bubble.Change.Shown()) return;
+    const auto& placed = bubble.Pose;
+    const bool cut = bubble.Change.Kept(kept);
+    const float *p = placed.Position, *q = placed.Orientation, *e = head.Head.Position, *o = head.Head.Orientation, *f = told.Face;
+    std::fprintf(stderr, "TRIAEVUM_VR dialogue pose: %.4f %.4f %.4f %.5f %.5f %.5f %.5f away %.3f unit %.6f pixel %.6f corner %.5f %.5f head %.4f %.4f %.4f "
+                 "%.5f %.5f %.5f %.5f face %.4f %.4f %.4f known %d side %d pitch %.1f yaw %.1f size %.2f crown %.3f brow %.3f chin %.3f at %.3f background %.2f "
+                 "share %.2f words %.2f bubble %.1f %.1f kept %d %.0f %.0f %.0f %.0f talk %u page %u %s%s%s%s\n",
+                 p[0], p[1], p[2], q[0], q[1], q[2], q[3], placed.Distance, unit, pixel, corner[0], corner[1], e[0], e[1], e[2], o[0], o[1], o[2], o[3],
+                 f[0], f[1], f[2], told.Known ? 1 : 0, static_cast<int>(told.Side), placed.Pitch / Fast::Vr::DialoguePlacer::kDegree,
+                 placed.Yaw / Fast::Vr::DialoguePlacer::kDegree, told.Size, told.Crown, told.Brow, told.Chin,
+                 std::chrono::duration<float>(now - began).count(), Fast::Vr::DialogueBackground(settings.DialogueOpacity), bubble.Change.Background(),
+                 bubble.Change.Words(page), bubble.Change.Size(0), bubble.Change.Size(1), cut ? 1 : 0, kept[0], kept[1], kept[2], kept[3], told.Talk,
+                 page.Number, page.Shown ? "shown" : "none", page.Turning ? " turning" : "", page.Closing ? " closing" : "", page.Opening ? " opening" : "");
+}
+} // namespace
 
 bool RecordHudCopy(VkCommandBuffer command) {
     const auto& hud = Hud();

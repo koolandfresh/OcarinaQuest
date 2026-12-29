@@ -20,6 +20,10 @@ struct DialoguePage {
     bool OnPanel = false;  // Not in a bubble (Shown false): the game's own box on the panel, all of it inside Image
     bool Fine = false;     // Also laid, larger, into the HUD image's lower strip (free of the wheels): shown from there
     bool Wood = false;     // A sign's: the picture has the game's wooden boards behind the letters, in the bubble's place
+    uint32_t Number = 0;   // Another number: another page's words
+    bool Turning = false;  // The page is done with: its place and what is left of its words, until the next one's
+    bool Closing = false;  // ... and the game is closing its window
+    bool Opening = false;  // No page (Shown false), but the window for the next one is opening
 };
 
 // How much of what is behind the bubble its background hides, 0 .. 1, at the player's setting (dialogue_opacity): evenly
@@ -77,20 +81,22 @@ public:
     static constexpr float kViewSide = 38.0F * kDegree, kViewUp = 36.0F * kDegree, kViewDown = 36.0F * kDegree;
     static constexpr float kSeenSide = 28.0F * kDegree;   // With its middle this near, even the widest counts as seen
 
+    // Whether its place is now another one than where it stands: another conversation, somebody to stand by or nobody any
+    // more, a speaker who is suddenly elsewhere, or the player's other choice
+    bool Elsewhere(const DialogueSpeaker& speaker, bool inFront) const { return mPlaced && (Fresh(speaker, inFront) || Jumped(speaker)); }
+
     // `half`: the bubble's half width and height at one metre. `inFront`, the player's choice: at a comfortable height
     // in front of the speaker, under the face where it would be over it; else above the head.
     DialoguePose Update(const DialogueSpeaker& speaker, const float eye[3], const float head[4], const float half[2],
                         bool inFront, float seconds) {
-        if (speaker.Known && speaker.Side != DialogueSide::Chosen) inFront = speaker.Side == DialogueSide::InFront;
-        const bool fresh = !mPlaced || speaker.Talk != mTalk || speaker.Known != mKnown || inFront != mInFront;
+        const bool fresh = !mPlaced || Fresh(speaker, inFront);
+        inFront = InFront(speaker, inFront);
         mPlaced = true, mTalk = speaker.Talk, mKnown = speaker.Known, mInFront = inFront;
         if (fresh) mSeen = false;
         const float forward[3] = {0.0F, 0.0F, -1.0F};
-        float look[3], moved = 0.0F;
+        float look[3];
         Turn(head, forward, look);
-        if (speaker.Known)
-            for (int axis = 0; axis < 3; ++axis) moved = std::max(moved, std::fabs(speaker.Face[axis] - mFace[axis]));
-        const bool jump = fresh || moved > 0.6F;
+        const bool jump = fresh || Jumped(speaker);
         Stand(eye, jump, seconds);
         float yaw, pitch, distance;
         if (!speaker.Known) {
@@ -189,6 +195,17 @@ public:
     void Reset() { mPlaced = false; }
 
 private:
+    static bool InFront(const DialogueSpeaker& speaker, bool chosen) {
+        return speaker.Known && speaker.Side != DialogueSide::Chosen ? speaker.Side == DialogueSide::InFront : chosen;
+    }
+    bool Fresh(const DialogueSpeaker& speaker, bool inFront) const {
+        return speaker.Talk != mTalk || speaker.Known != mKnown || InFront(speaker, inFront) != mInFront;
+    }
+    bool Jumped(const DialogueSpeaker& speaker) const {
+        for (int axis = 0; speaker.Known && axis < 3; ++axis)
+            if (std::fabs(speaker.Face[axis] - mFace[axis]) > 0.6F) return true;
+        return false;
+    }
     // Where the eyes are taken to be: they are followed only as far as the player really moves
     void Stand(const float eye[3], bool jump, float seconds) {
         const float moved[3] = {eye[0] - mEye[0], eye[1] - mEye[1], eye[2] - mEye[2]};
@@ -253,6 +270,125 @@ private:
     float mUnderFor = 0.0F;
     float mEye[3] = {}, mStand[2] = {}, mAt[3] = {}, mWait[3] = {};
     float mFace[3] = {}, mYaw = 0.0F, mPitch = 0.0F, mDistance = 1.6F, mSide = 0.0F;
+};
+
+// The bubble from one page to the next. The game takes its window away between two texts and opens it again for the
+// next; the bubble stays instead: the old words fade, it goes to the next page's size, and the new words come in on
+// it. It leaves once nothing more is said, or for its next place, where it comes up anew.
+//
+// Each picture's words are where its own page says, and a page's words are shown only a moment after its place is
+// known: a picture still on its way with the page before never shows a part of that in the new one's place.
+class DialogueChange {
+public:
+    static constexpr float kAppear = 0.12F, kLeave = 0.15F;                                  // The bubble
+    static constexpr float kResize = 0.18F;                                                  // From one size to the next
+    static constexpr float kWordsLeave = 0.06F, kWordsAfter = 0.05F, kWordsAppear = 0.10F;   // The words
+    static constexpr float kAfterTalk = 0.15F;   // So long it waits for another text to follow
+    static constexpr float kOpening = 2.0F;      // ... and at most so long for one whose window is opening
+
+    // For each frame, `page` as in the HUD picture shown and `elsewhere` whether it belongs to another place than where
+    // the bubble stands (DialoguePlacer::Elsewhere)
+    void Update(const DialoguePage& page, bool elsewhere, float seconds) {
+        seconds = std::clamp(seconds, 0.0F, 0.1F);
+        const bool readable = page.Shown && !page.Turning;
+        mStarts = false;
+        if (mShare <= 0.0F) {
+            mLeaving = false, mWords = 0.0F, mCut = false;
+            if (!readable) return;
+            mStarts = true, elsewhere = false;
+            mPage = page.Number, mSince = 0.0F, mResized = 1.0F;
+            for (int axis = 0; axis < 2; ++axis) mFrom[axis] = mTo[axis] = page.Bubble[2 + axis];
+            Cut(page.Image, false);
+        }
+        if (readable && elsewhere) mLeaving = true;
+        mWaited = readable ? 0.0F : mWaited + seconds;
+        if (page.Shown) mWood = page.Wood;
+        if (mLeaving) {
+            // The new page's words stay out of the panel ahead as well
+            if (page.Shown) Cut(page.Image, true);
+            mWords = 0.0F;
+            mShare = std::max(0.0F, mShare - seconds / kLeave);
+            return;
+        }
+        if (readable) {
+            if (page.Number != mPage || page.Bubble[2] != mTo[0] || page.Bubble[3] != mTo[1]) {
+                for (int axis = 0; axis < 2; ++axis) mFrom[axis] = Size(axis), mTo[axis] = page.Bubble[2 + axis];
+                mResized = 0.0F;
+            }
+            if (page.Number != mPage) mPage = page.Number, mSince = 0.0F;
+            mSince += seconds;
+            mResized = std::min(1.0F, mResized + seconds / kResize);
+            mShare = std::min(1.0F, mShare + seconds / kAppear);
+            mWords = std::clamp((mSince - kWordsAfter) / kWordsAppear, 0.0F, 1.0F);
+            // The page before may still be in a picture on its way
+            Cut(page.Image, mSince < kWordsAfter);
+            return;
+        }
+        mResized = std::min(1.0F, mResized + seconds / kResize);
+        mWords = page.Shown ? std::max(0.0F, mWords - seconds / kWordsLeave) : 0.0F;
+        const bool waits = page.Shown || page.Opening ? mWaited < kOpening : mWaited < kAfterTalk;
+        mShare = std::clamp(mShare + (waits ? seconds / kAppear : -seconds / kLeave), 0.0F, 1.0F);
+        if (page.Shown) Cut(page.Image, true);
+        else if (!waits) mCut = false;
+    }
+    // Not for this frame: a menu, the cinema
+    void Reset() { mShare = mWords = 0.0F, mStarts = mLeaving = mCut = false; }
+
+    bool Shown() const { return mShare > 0.0F; }
+    bool Starts() const { return mStarts; }        // It comes up this frame, at the page's place
+    bool Leaving() const { return mLeaving; }      // For another place: it stays where it is until it is gone
+    bool Boards() const { return mWood; }          // A sign's: no bubble behind the words
+    float Size(int axis) const { return mFrom[axis] + (mTo[axis] - mFrom[axis]) * Even(mResized); }
+    float Background() const { return Even(mShare); }
+    // A sign's boards are in the picture with its words: those stay while a page is turned
+    float Words(const DialoguePage& page) const {
+        if (!page.Shown || mLeaving) return 0.0F;
+        return mWood ? (page.Closing ? mWords : Even(mShare)) : Even(mWords);
+    }
+    // The part of the top screen kept off the panel ahead, x, y, width, height: the words' places, the last page's as well
+    // while they may still be in the picture
+    bool Kept(float out[4]) const {
+        for (int axis = 0; axis < 4; ++axis) out[axis] = mKept[axis];
+        return mCut;
+    }
+
+private:
+    static float Even(float share) { return share * share * (3.0F - 2.0F * share); }
+    void Cut(const float (&image)[4], bool both) {
+        const float right = image[0] + image[2], bottom = image[1] + image[3];
+        if (both && mCut) {
+            const float to[2] = {std::max(mKept[0] + mKept[2], right), std::max(mKept[1] + mKept[3], bottom)};
+            mKept[0] = std::min(mKept[0], image[0]), mKept[1] = std::min(mKept[1], image[1]);
+            mKept[2] = to[0] - mKept[0], mKept[3] = to[1] - mKept[1];
+        } else {
+            for (int axis = 0; axis < 4; ++axis) mKept[axis] = image[axis];
+        }
+        mCut = true;
+    }
+
+    uint32_t mPage = 0;
+    float mShare = 0.0F, mWords = 0.0F, mResized = 1.0F, mSince = 0.0F, mWaited = 0.0F;
+    float mFrom[2] = {}, mTo[2] = {}, mKept[4] = {};
+    bool mStarts = false, mLeaving = false, mWood = false, mCut = false;
+};
+
+// The bubble as a whole: how it is now, and where. It stands still while it leaves, and while the next text, which
+// belongs elsewhere, is on its way
+struct DialogueBubble {
+    DialogueChange Change;
+    DialoguePlacer Placer;
+    DialoguePose Pose;
+
+    // `unit`: one of the top screen's pixels at one metre
+    void Update(const DialoguePage& page, const DialogueSpeaker& speaker, const float eye[3], const float head[4], float unit,
+                bool inFront, float seconds) {
+        const bool elsewhere = Placer.Elsewhere(speaker, inFront);
+        Change.Update(page, elsewhere, seconds);
+        if (Change.Starts()) Placer.Reset();
+        if (!Change.Shown() || Change.Leaving() || (elsewhere && !Change.Starts())) return;
+        const float half[2] = {0.5F * Change.Size(0) * unit, 0.5F * Change.Size(1) * unit};
+        Pose = Placer.Update(speaker, eye, head, half, inFront, seconds);
+    }
 };
 
 } // namespace Fast::Vr

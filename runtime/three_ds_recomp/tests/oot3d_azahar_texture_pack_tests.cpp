@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 #include <nlohmann/json.hpp>
 
+#include <algorithm>
 #include <array>
 #include <chrono>
 #include <cstdlib>
@@ -14,6 +15,7 @@
 #include <string>
 #include <fstream>
 #include <iomanip>
+#include <span>
 #include <sstream>
 #include <string_view>
 #include <vector>
@@ -1125,6 +1127,65 @@ TEST_F(Oot3dAzaharTexturePackTest, DecodesManyPicturesAskedForTogether) {
     }
     EXPECT_EQ(runtime.Snapshot().FailedLoads, 0U);
     EXPECT_EQ(runtime.Snapshot().PendingLoads, 0U);
+}
+
+TEST_F(Oot3dAzaharTexturePackTest, PaintsTheGamesTextureAndAPacksPicture) {
+    std::array<uint8_t, 256> native{};
+    for (size_t index = 0; index < native.size(); ++index) native[index] = static_cast<uint8_t>((index * 71U) & 0xFFU);
+    std::vector<uint8_t> rgba(8U * 8U * 4U, 0x40U);
+    constexpr uint64_t contentHash = 0x1234U;
+    // The right half painted, whatever the picture's size.
+    const auto paint = [](std::span<uint8_t> picture, uint32_t width, uint32_t height) {
+        for (uint32_t y = 0; y < height; ++y)
+            std::fill_n(picture.begin() + static_cast<std::ptrdiff_t>((static_cast<size_t>(y) * width + width / 2U) * 4U),
+                        width / 2U * 4U, uint8_t{0xF0U});
+    };
+    Oot3d::Renderer::AzaharTexturePackRuntime runtime;
+    runtime.PaintPictures({ { contentHash, { .Scale = 4U, .Paint = paint } } });
+
+    // The game's own texture: enlarged, the rest of it as it was; any other is left alone.
+    uint32_t width = 8U, height = 8U;
+    const auto painted = runtime.PaintNative(contentHash, rgba, width, height);
+    ASSERT_TRUE(painted.has_value());
+    EXPECT_EQ(width, 32U);
+    EXPECT_EQ(height, 32U);
+    ASSERT_EQ(painted->size(), 32U * 32U * 4U);
+    EXPECT_EQ((*painted)[0], 0x40U);
+    EXPECT_EQ((*painted)[(17U * 32U + 15U) * 4U + 3U], 0x40U);
+    EXPECT_EQ((*painted)[(17U * 32U + 16U) * 4U], 0xF0U);
+    width = height = 8U;
+    EXPECT_FALSE(runtime.PaintNative(contentHash + 1U, rgba, width, height).has_value());
+    EXPECT_EQ(width, 8U);
+
+    // Two pictures one above the other: neither is blended with the other where it is one of the cells.
+    std::fill(rgba.begin() + 4 * 8 * 4, rgba.end(), uint8_t{ 0xC0U });
+    width = height = 8U;
+    EXPECT_GT((*runtime.PaintNative(contentHash, rgba, width, height))[(15U * 32U) * 4U], 0x40U);
+    runtime.PaintPictures({ { contentHash,
+                              { .Scale = 4U, .Cells = { { 0U, 0U, 8U, 4U }, { 0U, 4U, 8U, 4U } }, .Paint = paint } } });
+    width = height = 8U;
+    const auto apart = runtime.PaintNative(contentHash, rgba, width, height);
+    ASSERT_TRUE(apart.has_value());
+    EXPECT_EQ((*apart)[(15U * 32U) * 4U], 0x40U);
+    EXPECT_EQ((*apart)[(16U * 32U) * 4U], 0xC0U);
+
+    // A pack's picture for the same texture: painted at its own size, its levels with it.
+    const auto pack = Root / "painted_pack";
+    std::filesystem::create_directories(pack);
+    const uint64_t hash = Oot3d::Renderer::AzaharCityHash64(native);
+    const std::vector<uint8_t> picture(64U * 64U * 4U, 0x80U);
+    Oot3d::Renderer::WriteAzaharTexturePng(
+        pack / Oot3d::Renderer::MakeAzaharTextureFilename(8U, 8U, hash, 0U, 0U), 64U, 64U, picture);
+    std::ofstream(pack / "pack.json") << R"({"options":{"use_new_hash":true,"flip_png_files":true}})";
+    runtime.Configure({ .LoadCustomTextures = true, .UserDirectory = Root, .LoadDirectory = pack });
+    const auto replacement =
+        runtime.ResolveAndMaybeDump({ 8U, 8U, 0U, 0U, native, rgba, contentHash });
+    ASSERT_NE(replacement, nullptr) << runtime.Snapshot().LastError;
+    ASSERT_EQ(replacement->Width, 64U);
+    EXPECT_EQ((*replacement->Rgba8)[(40U * 64U + 31U) * 4U], 0x80U);
+    EXPECT_EQ((*replacement->Rgba8)[(40U * 64U + 32U) * 4U], 0xF0U);
+    ASSERT_NE(replacement->MipsRgba8, nullptr);
+    EXPECT_EQ((*replacement->MipsRgba8)[(20U * 32U + 20U) * 4U], 0xF0U);
 }
 
 } // namespace

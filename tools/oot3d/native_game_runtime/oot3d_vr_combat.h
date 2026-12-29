@@ -320,6 +320,8 @@ void ApplyVrAimMarker(Oot3dNativeGame::NativeA32Process &process);
 // slot and whether it is pressed (a tap takes a bomb or a Bombchu out; a Deku Nut is thrown by its button as the
 // trigger lets go).
 bool VrThrowButton(int *slot, bool *hold);
+// The wheel slot whose item the dominant trigger uses: a bowling round's own, else the wheel's choice; -1: none.
+int VrUsedSlot();
 // What a hand lets go of, at once (as in Majora's Mask VR: no throw or put-down animation of Link's between the hand
 // and the thing leaving it): a bomb or a lifted thing is released by the game's own release with the hand's throw, a
 // Bombchu is put down, the boomerang is spawned from the hand. The frame loop calls it between guest frames.

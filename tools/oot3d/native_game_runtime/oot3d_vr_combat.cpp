@@ -1003,6 +1003,7 @@ struct Throwables {
     bool ShoulderPress = false;   // the trigger pressed with the hand over the shoulder: the draw's, not a take-out
 };
 Throwables gThrow;
+int gBowlingSlot = -1;   // In a bowling round, the slot the trigger uses whatever is chosen on the wheel (UpdateThrowables)
 
 // The Bombchu put down by hand: the floor below the hand (VrSetBombchuPlace), and the one let go.
 struct BombchuPlace {
@@ -1421,6 +1422,11 @@ bool gOffAtShoulder = false;   // the bow hand over its own shoulder, where its 
 constexpr int kHolsterSlot = 4;
 constexpr int kGallerySlot = 5;  // The gallery equips Link itself, with no wheel button.
 constexpr uint32_t kGalleryStatus = 0x5C74U;
+// The Bombchu Bowling Alley. In a paid round the game gives a Bombchu for whichever item button is pressed, whatever is
+// on it (0x2C3970). Items I and II are read from the lower screen's HUD, which is off there: X or Y it has to be.
+constexpr int kBowlingScene = 0x4B;
+constexpr uint32_t kBowlingStatus = 0x5C75U;
+constexpr int kBowlingSlot = 0;   // The slot whose button is pressed (X)
 
 // The paid child gallery uses action 8 even with the slingshot mesh.
 // Match the game's age-based seed selection for the hand pose and draw.
@@ -1434,6 +1440,15 @@ int GalleryShots(oot3d::recomp::a32::MemoryBus& memory, uint32_t play) {
     uint8_t status = 0U;
     if (!play || VrCurrentScene(memory) != 0x42 || !memory.Read8(play + kGalleryStatus, &status)) return 0;
     return std::max(0, static_cast<int>(static_cast<int8_t>(status)) - 1);
+}
+// The Bombchus of a paid bowling round still to be taken out; -1 once the last one has been, 0 with no round on.
+int BowlingRound(oot3d::recomp::a32::MemoryBus& memory) {
+    uint32_t play = 0U;
+    uint8_t status = 0U;
+    if (VrCurrentScene(memory) != kBowlingScene || !memory.Read32(0x005043E0U, &play) || play == 0U ||
+        !memory.Read8(play + kBowlingStatus, &status))
+        return 0;
+    return static_cast<int8_t>(status);
 }
 constexpr float kArrowBeside = 2.5F;     // The arrow's line beside the bow, world units (BowAim)
 // The adult bow's string (link_v2.cmb mesh 107, on bone 23): its bend vertex in the bone's frame (its ends at x +-1483,
@@ -6425,6 +6440,8 @@ bool VrBowButton(int* slot, bool* hold) {
 
 bool VrBowWantsZ() { return gBow.Owns && gBow.WantZ; }
 
+int VrUsedSlot() { return gBowlingSlot >= 0 ? gBowlingSlot : VrWheel().Selected; }
+
 bool VrThrowButton(int* slot, bool* hold) {
     if (slot != nullptr) *slot = gThrow.Slot;
     if (hold != nullptr) *hold = gThrow.Hold;
@@ -9234,9 +9251,14 @@ void ApplyVrClimbGrab(Oot3dNativeGame::NativeA32Process& process) {
 
 namespace {
 
-// The item on a wheel slot's button: the save's equips (B, Y, X, I, II at +0x80).
+// The item on a wheel slot's button: the save's equips (B, Y, X, I, II at +0x80); in a bowling round what the game gives
+// for any of them, a Bombchu, and nothing once the last has been taken out.
 bool SlotItem(oot3d::recomp::a32::MemoryBus& memory, int slot, uint8_t* item) {
     static constexpr uint32_t kButton[4] = {2U, 3U, 4U, 1U};   // Up X, right I, down II, left Y
+    if (const int round = slot >= 0 && slot < 4 ? BowlingRound(memory) : 0; round != 0) {
+        *item = round > 0 ? 0x09U : 0xFFU;
+        return true;
+    }
     return slot >= 0 && slot < 4 && memory.Read8(0x00587958U + 0x80U + kButton[slot], item);
 }
 
@@ -11145,9 +11167,16 @@ void UpdateThrowables(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
     auto& t = gThrow;
     const double now = Now();
     uint8_t item = 0xFFU;
-    const int slot = VrWheel().Selected;
+    int slot = VrWheel().Selected;
+    // A bowling round's Bombchus need no choice on the wheel (it is off there); the last one is still to be put down
+    // once the game counts none left.
+    const int bowling = firstPerson ? BowlingRound(memory) : 0;
+    gBowlingSlot = bowling > 0 ? kBowlingSlot : -1;
+    if (bowling != 0) slot = kBowlingSlot;
+    const bool lastOut = bowling < 0 && t.Owns && t.Item == 0x09U && (HeldExplosive(memory) || now < t.TapUntil + 1.0);
     const bool owns = firstPerson && Fast::Vr::CurrentSettings().HandThrow && SlotItem(memory, slot, &item) &&
-                      (item == 0x01U || item == 0x02U || item == 0x09U);   // Deku Nuts, bombs, Bombchus
+                      (item == 0x01U || item == 0x02U || item == 0x09U || lastOut);   // Deku Nuts, bombs, Bombchus
+    if (lastOut) item = 0x09U;
     if (!owns) {
         t.Owns = false;
         t.Hold = false;
@@ -11181,7 +11210,7 @@ void UpdateThrowables(oot3d::recomp::a32::MemoryBus& memory, bool firstPerson) {
         t.Hold = now < t.TapUntil;
         return;
     }
-    if (pressedNow && !t.TriggerHeld && item != 0x01U && !carried) {
+    if (pressedNow && !t.TriggerHeld && item != 0x01U && !carried && !lastOut) {
         tap();   // A bomb or a Bombchu taken out
         Fast::Vr::HapticPulse(dominant, 0.2F);   // Majora's Mask VR's ready pulse
         Trace("TRIAEVUM_VR throwable 0x%02X taken out\n", static_cast<unsigned>(item));
@@ -12242,7 +12271,7 @@ void UpdateVrCombat(oot3d::recomp::a32::MemoryBus &memory) {
     }
     wasBlocked = blocked;
     // A sword out, not a Deku Stick
-    const bool chargeAllowed = gHeldAction >= 3U && gHeldAction <= 5U && VrWheel().Selected < 0 && !gAtShoulder &&
+    const bool chargeAllowed = gHeldAction >= 3U && gHeldAction <= 5U && VrWheel().Selected < 0 && !gThrow.Owns && !gAtShoulder &&
                              !gClimb.Active && !blocked;
     if (!chargeAllowed || !haveHead || !haveControls || VrDoorBusy() ||
         (gSpinGlow.Active && gSpinGlow.Sword != int(gHeldAction) - 2)) gStrike.Cancel();

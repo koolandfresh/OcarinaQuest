@@ -4,6 +4,7 @@
 #include "fast/vr/vr_dialogue.h"
 #include "fast/vr/vr_head.h"
 #include "oot3d_hang_watchdog.h"
+#include "oot3d_vr_staff_notes.h"
 #include "oot3d_vr_camera.h"
 #include "oot3d_vr_combat.h"
 #include "oot3d_vr_wheel.h"
@@ -60,7 +61,10 @@ uint64_t vrHudNamespace = kVrHudRenderTargetNamespace;
 // The dialogue page of the game's frame shown, for its bubble (none: not shown)
 Fast::Vr::DialoguePage VrShownDialogue(const std::optional<Oot3dNativeGame::TopScreenNativeLabelRecord> &labels) {
   Fast::Vr::DialoguePage dialogue;
-  if (!labels || (!labels->DialoguePage && !labels->MessageBox)) return dialogue;
+  if (!labels) return dialogue;
+  dialogue.Number = labels->DialogueNumber;
+  dialogue.Turning = labels->DialogueTurning, dialogue.Closing = labels->DialogueClosing, dialogue.Opening = labels->DialogueOpening;
+  if (!labels->DialoguePage && !labels->MessageBox) return dialogue;
   if (labels->DialoguePage) {
     dialogue.Shown = true;
     std::copy_n(labels->DialoguePage->begin(), 4, dialogue.Bubble);
@@ -74,6 +78,15 @@ Fast::Vr::DialoguePage VrShownDialogue(const std::optional<Oot3dNativeGame::TopS
   Fast::Vr::Pose pose;
   dialogue.Fine = !VrWheelShown() && !VrWristGridOpen() && !Fast::Vr::ArrowPickerPose(&pose);
   return dialogue;
+}
+// The dialogue's place in the frame whose draws are being made
+void RecordVrDialogue(oot3d::recomp::a32::MemoryBus &memory, Oot3dNativeGame::TopScreenNativeLabelRecord *record) {
+  record->DialoguePage = ReadVrDialoguePage(memory);
+  const auto state = ReadVrDialogueState();
+  record->DialogueNumber = state.Number, record->DialogueWood = state.Wood;
+  record->DialogueTurning = state.Turning, record->DialogueClosing = state.Closing;
+  record->DialogueOpening = state.Opening && !record->DialoguePage;
+  if (!record->DialoguePage && !record->DialogueOpening) record->MessageBox = ReadVrMessageBox(memory);
 }
 // - the game over's page (vrGameOver): the VR panel shows its question; the player's own input is withheld from the game
 //   and an answer chosen on the panel is given as the game's own - its cursor put on it, then A
@@ -2862,7 +2875,9 @@ bool NativeA32WindowSession::RunFrame() {
           glyphs[static_cast<std::size_t>(TopScreenHudButton::X)] = ButtonGlyph::Symbol(ButtonGlyphIcon::VrStickLeft);
           glyphs[static_cast<std::size_t>(TopScreenHudButton::A)] = ButtonGlyph::Symbol(ButtonGlyphIcon::VrStickUp);
           static const std::vector<Oot3dNativeGame::TopScreenHudLabelSlot> kNoNotes;
-          const auto &nativeStaff = presentedNativeLabels ? presentedNativeLabels->StaffNotes : kNoNotes;
+          // The staff's own are the controller's already where the game's sheet is painted with them.
+          const auto &nativeStaff = presentedNativeLabels && !Oot3dNativeGame::VrStaffNotesPainted()
+                                        ? presentedNativeLabels->StaffNotes : kNoNotes;
           const auto canvas = Oot3d::Renderer::FitUiPresentationViewport(
               std::max<uint32_t>(1U, uiRegion.Width), std::max<uint32_t>(1U, uiRegion.Height), 400.0F, 240.0F);
           const float pixels = static_cast<float>(std::max<uint32_t>(1U, canvas.Height)) / 240.0F;
@@ -4889,9 +4904,7 @@ void NativeA32WindowSession::RecordNativeButtonLabels() {
     record.ThroughDraw = lastSubmittedDrawId;
     if (!Oot3dNativeGame::ReadTopScreenOcarinaStaffNotes(processStorage->Memory(), &record.StaffNotes))
       record.StaffNotes.clear();
-    record.DialoguePage = ReadVrDialoguePage(processStorage->Memory());
-    if (!record.DialoguePage) record.MessageBox = ReadVrMessageBox(processStorage->Memory());
-    record.DialogueWood = VrDialogueOnWood();
+    RecordVrDialogue(processStorage->Memory(), &record);
     nativeLabelFrames.Record(std::move(record));
     return;
   }
@@ -4923,11 +4936,7 @@ void NativeA32WindowSession::RecordNativeButtonLabels() {
   record.ThroughDraw = lastSubmittedDrawId;
   if (!Oot3dNativeGame::ReadTopScreenOcarinaStaffNotes(process.Memory(), &record.StaffNotes))
     record.StaffNotes.clear();
-  if (Fast::Vr::Running()) {
-    record.DialoguePage = ReadVrDialoguePage(process.Memory());
-    if (!record.DialoguePage) record.MessageBox = ReadVrMessageBox(process.Memory());
-    record.DialogueWood = VrDialogueOnWood();
-  }
+  if (Fast::Vr::Running()) RecordVrDialogue(process.Memory(), &record);
   // The Items labels while the page is redrawn on the upper screen.
   if (widescreenProjection.TopScreenPausePageRedrawActive &&
       !Oot3dNativeGame::ReadTopScreenItemsPageButtonLabels(process.Memory(), &record.ItemsLabels))

@@ -25,8 +25,15 @@ void UpdateVrDialogue(Oot3dNativeGame::NativeA32Process &process);
 // The part of the top screen the game's own message box takes now, where no page is for the bubble: x, y, width, height
 [[nodiscard]] std::optional<std::array<float, 4>> ReadVrMessageBox(oot3d::recomp::a32::MemoryBus &memory);
 
-// Whether that page is a sign's, on the game's wooden boards
-[[nodiscard]] bool VrDialogueOnWood();
+// What there is to say about that page, as last read (Fast::Vr::DialoguePage)
+struct VrDialogueState {
+    uint32_t Number = 0U;     // Another number: another page
+    bool Wood = false;        // A sign's, on the game's wooden boards
+    bool Turning = false;     // Done with: the next one, or the window's end, is on its way
+    bool Closing = false;     // ... the window's end
+    bool Opening = false;     // No page yet, but one for the bubble will follow
+};
+[[nodiscard]] VrDialogueState ReadVrDialogueState();
 
 // Around the message window's draw of its entries (r0 the window at the start)
 void BeginVrDialogueDraw(oot3d::recomp::a32::MemoryBus &memory, uint32_t window);

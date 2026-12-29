@@ -668,6 +668,9 @@ void SetRenderMenu(uint8_t bits);
 // shown over a bubble in the room (vr_dialogue.h), not on the panel ahead
 void SetRenderDialogue(const DialoguePage& page);
 [[nodiscard]] DialoguePage RenderDialogue();
+// ... of a picture that shows an earlier frame's HUD again, over a page without its letters yet: the page those are of.
+// It counts instead of the frame's own until the next HUD drawn (nullptr)
+void HoldRenderDialogue(const DialoguePage* page);
 // The HUD image's lower strip left of the wrist's square: the wheel's and the item grid's, free while someone talks
 bool HudWordsRegion(uint32_t* x, uint32_t* y, uint32_t* width, uint32_t* height);
 // Who speaks now (game thread, each frame of a conversation)

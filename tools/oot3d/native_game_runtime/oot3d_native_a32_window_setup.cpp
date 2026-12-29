@@ -11,6 +11,7 @@
 #include "oot3d_vr_item_get.h"
 #include "oot3d_vr_dialogue.h"
 #include "oot3d_vr_music.h"
+#include "oot3d_vr_staff_notes.h"
 #include "oot3d_vr_title_logo.h"
 #include "oot3d_game_sounds.h"
 #include "oot3d_native_audio_service.h"
@@ -535,7 +536,7 @@ void NativeA32WindowSession::Setup() {
     Oot3dNativeGame::VrDialogueStats dialogue;
     Oot3dNativeGame::VrTitleLogoStats lettering;
     std::shared_ptr<const Oot3dNativeGame::NativeA32RomFsOverlay> rewrite;
-    bool dialogueOn = false;
+    bool dialogueOn = false, staffNotes = false;
     if (view) {
       const Oot3dNativeGame::NativeA32RomFsOverlay::BaseReader reader = [&](uint64_t offset, std::span<uint8_t> bytes) {
         uint32_t read = 0;
@@ -546,6 +547,7 @@ void NativeA32WindowSession::Setup() {
       dialogueOn =
           Oot3dNativeGame::CollectVrDialoguePatches(reader, view->Size(), patches, tail, &dialogue, &dialogueError);
       Oot3dNativeGame::CollectVrTitleLogoPatches(reader, view->Size(), patches, &lettering);
+      staffNotes = Oot3dNativeGame::PaintVrStaffNotes(reader, view->Size());
       std::sort(patches.begin(), patches.end(), [](const auto &a, const auto &b) { return a.first < b.first; });
       if (!patches.empty() || !tail.empty()) {
         rewrite = Oot3dNativeGame::NativeA32RomFsOverlay::FromMemory(view->Size(), std::move(patches), std::move(tail));
@@ -568,6 +570,8 @@ void NativeA32WindowSession::Setup() {
                  "TRIAEVUM_VR title lettering: \"VR\" in %zu textures, %zu left as they are (other art), %zu absent%s\n",
                  lettering.Repainted, lettering.Different, lettering.Missing,
                  rewrite || lettering.Repainted == 0U ? "" : " - not applied");
+    std::fprintf(stderr, "TRIAEVUM_VR staff notes: %s\n",
+                 staffNotes ? "the controller's, painted into the game's sheet" : "another sheet, the controller's drawn over it");
   }
   hostConfig.PicaFrontend = &picaFrontend;
   hostConfig.PicaCompositionDomain = &picaCompositionDomain;

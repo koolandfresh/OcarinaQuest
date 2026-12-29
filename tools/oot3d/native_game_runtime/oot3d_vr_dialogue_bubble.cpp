@@ -47,6 +47,7 @@ constexpr uint32_t kMessageWindow = 0x44U;
 constexpr uint32_t kMessageGlyphs = 0xC6CU;      // The page's letters
 constexpr uint32_t kMessageChoices = 0xD80U;     // Its lines to choose from, moved right for the arrow
 constexpr uint32_t kMessageState = 0xF38U;       // 0 none, 1 .. 3 opening, 4 typing, 14 and 15 closing
+constexpr uint8_t kMessageGoesOn = 13U, kMessageCloses = 14U;
 constexpr uint32_t kMessageText = 0xF40U;
 constexpr uint32_t kMessageKind = 0xF48U;        // 0 speech, 1 a sign, 2 a thing's or the game's own, 4 and 5 no box
 constexpr uint32_t kMessageSpeaker = 0xFA0U;
@@ -71,7 +72,11 @@ struct Talk {
     bool Used = false;          // The bubble may be used now
     bool Wood = false;          // A sign's text
     uint32_t Beside = 0U;       // The speaker it stands by
+    uint32_t Speaker = 0U;      // Who spoke last, and until when
+    std::chrono::steady_clock::time_point Until;
     std::optional<std::array<float, 8>> Page;   // As last laid out
+    uint32_t PageNumber = 0U;
+    bool Turning = true, Closing = false, Opening = false;
 };
 Talk gTalk;
 
@@ -325,45 +330,28 @@ void TraceDialogue(MemoryBus &memory, uint32_t state, uint32_t speaker, const Fa
     ++frame;
     if (last != line) std::fprintf(stderr, "TRIAEVUM_VR dialogue: frame %u: %s\n", frame, line);
     last = line;
-    // Where the headset would show it now
-    static Fast::Vr::DialoguePlacer placer;
-    static auto then = std::chrono::steady_clock::now();
-    static unsigned count = 0U;
-    Fast::Vr::HeadState head;
-    if (!page || !Fast::Vr::LatestHead(&head)) return;
-    const auto now = std::chrono::steady_clock::now();
-    const auto &settings = Fast::Vr::CurrentSettings();
-    float corner[2], pixel = 0.0F;
-    Fast::Vr::TopScreenOnPanel(0.0F, 0.0F, 400.0F / 240.0F, corner, &pixel);
-    const float unit = pixel * settings.HudWidth / std::max(0.1F, settings.HudDistance) * settings.DialogueSize;
-    const float half[2] = {0.5F * (*page)[2] * unit, 0.5F * (*page)[3] * unit};
-    const auto placed = placer.Update(told, head.Head.Position, head.Head.Orientation, half, settings.DialogueInFront,
-                                      std::chrono::duration<float>(now - then).count());
-    then = now;
-    if ((count++ % 3U) != 0U) return;
-    const float *p = placed.Position, *q = placed.Orientation, *e = head.Head.Position, *o = head.Head.Orientation, *f = told.Face;
-    static const auto began = std::chrono::steady_clock::now();
-    std::fprintf(stderr, "TRIAEVUM_VR dialogue pose: %.4f %.4f %.4f %.5f %.5f %.5f %.5f away %.3f unit %.6f pixel %.6f corner %.5f %.5f head %.4f %.4f %.4f "
-                 "%.5f %.5f %.5f %.5f face %.4f %.4f %.4f known %d side %d pitch %.1f yaw %.1f size %.2f crown %.3f brow %.3f chin %.3f at %.3f background %.2f\n", p[0], p[1], p[2], q[0], q[1], q[2], q[3],
-                 placed.Distance, unit, pixel, corner[0], corner[1], e[0], e[1], e[2], o[0], o[1], o[2], o[3], f[0], f[1], f[2],
-                 told.Known ? 1 : 0, static_cast<int>(told.Side), placed.Pitch / Fast::Vr::DialoguePlacer::kDegree, placed.Yaw / Fast::Vr::DialoguePlacer::kDegree, told.Size,
-                 told.Crown, told.Brow, told.Chin, std::chrono::duration<float>(now - began).count(),
-                 Fast::Vr::DialogueBackground(settings.DialogueOpacity));
 }
 
 } // namespace
 
 std::optional<std::array<float, 8>> ReadVrDialoguePage(MemoryBus &memory) {
+    // Until a page is found to be read: what is left of the last one, if anything
+    const bool turned = std::exchange(gTalk.Turning, true);
+    gTalk.Closing = gTalk.Opening = false;
     if (!gTalk.Used) return std::nullopt;
     const uint32_t window = kMessages + kMessageWindow;
     uint8_t open = 0U, shown = 0U, visible = 0U, drawn = 0U, state = 0U;
     if (!memory.Read8(kMessages + kMessageOpen, &open) || !memory.Read8(kMessages + kMessageShown, &shown) ||
         !memory.Read8(kMessages + kMessageVisible, &visible) || !memory.Read8(window + 4U, &drawn) ||
-        !memory.Read8(kMessages + kMessageState, &state) || open == 0U || shown == 0U || visible == 0U || drawn == 0U ||
-        state <= 1U || state >= 14U)
+        !memory.Read8(kMessages + kMessageState, &state))
         return std::nullopt;
-    // Between two pages, or a text and the next one of the same talk, the bubble stays as it was
-    if (state <= 3U || !EntryVisible(memory, Entry(memory, window, kEntryLetters))) return gTalk.Page;
+    gTalk.Opening = state >= 1U && state <= 3U;
+    if (open == 0U || shown == 0U || visible == 0U || drawn == 0U || state <= 1U || state > kMessageCloses) return std::nullopt;
+    // Between two pages, or a text and the next one of the same talk, the bubble stays as it was; as the window closes,
+    // with its last words
+    gTalk.Closing = state == kMessageCloses;
+    if (state <= 3U || state == kMessageGoesOn || state == kMessageCloses || !EntryVisible(memory, Entry(memory, window, kEntryLetters)))
+        return gTalk.Page;
     // The Ocarina's staff keeps the game's box
     for (uint32_t index = kEntryArrow + 1U; index < kEntryButtons; ++index)
         if (EntryVisible(memory, Entry(memory, window, index))) return std::nullopt;
@@ -385,6 +373,8 @@ std::optional<std::array<float, 8>> ReadVrDialoguePage(MemoryBus &memory) {
     if (right - left < 24.0F || bottom - top < 20.0F) return std::nullopt;
     gTalk.Page = std::array<float, 8>{left, top, right - left, bottom - top,
                                       left - 1.0F, top - 1.0F, right - left + 2.0F, std::min(240.0F, bottom + kMarkReach) - top + 1.0F};
+    gTalk.Turning = false;
+    if (turned) ++gTalk.PageNumber;
     return gTalk.Page;
 }
 
@@ -413,7 +403,9 @@ std::optional<std::array<float, 4>> ReadVrMessageBox(MemoryBus &memory) {
     return std::array<float, 4>{left, top, right - left, bottom - top};
 }
 
-bool VrDialogueOnWood() { return gTalk.Used && gTalk.Wood; }
+VrDialogueState ReadVrDialogueState() {
+    return {gTalk.PageNumber, gTalk.Used && gTalk.Wood, gTalk.Turning, gTalk.Closing, gTalk.Opening};
+}
 
 void BeginVrDialogueDraw(MemoryBus &memory, uint32_t window) {
     EndVrDialogueDraw(memory);   // What a draw that did not reach its end left
@@ -477,11 +469,17 @@ void UpdateVrDialogue(Oot3dNativeGame::NativeA32Process &process) {
     uint8_t state = 0U;
     float stick[4];
     if (!memory.Read8(kMessages + kMessageState, &state) || state == 0U) {
+        if (gTalk.Open) gTalk.Until = std::chrono::steady_clock::now();
         gTalk.Open = gTalk.Used = gTalk.GameBox = false;
         gTalk.Page.reset();
         return;
     }
-    if (!std::exchange(gTalk.Open, true)) ++gTalk.Number, gTalk.Beside = 0U;
+    // The next text of whoever has just spoken, or of nobody after one of nobody's, goes on with the same talk
+    const uint32_t speaker = Speaker(memory);
+    if (!std::exchange(gTalk.Open, true) &&
+        (gTalk.Number == 0U || speaker != gTalk.Speaker || std::chrono::steady_clock::now() - gTalk.Until > std::chrono::milliseconds(600)))
+        ++gTalk.Number, gTalk.Beside = 0U;
+    gTalk.Speaker = speaker;
     uint32_t text = 0U, kind = 0U;
     (void)memory.Read32(kMessages + kMessageText, &text);
     if (std::exchange(gTalk.Text, text) != text) gTalk.GameBox = false;
@@ -495,7 +493,6 @@ void UpdateVrDialogue(Oot3dNativeGame::NativeA32Process &process) {
     gTalk.Wood = kind == kSignText;
     Fast::Vr::DialogueSpeaker told;
     told.Talk = gTalk.Number;
-    const uint32_t speaker = Speaker(memory);
     told.Known = BesideSpeaker(memory, speaker) && SpeakerFace(memory, speaker, &told);
     told.Side = SideOf(memory, speaker, kind);
     told.Counter = BehindCounter(memory, speaker);

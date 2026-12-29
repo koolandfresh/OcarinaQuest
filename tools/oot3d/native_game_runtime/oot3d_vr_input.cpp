@@ -870,7 +870,7 @@ bool ApplyVrControllers(Oot3dNativeGame::NativeA32InputFrame &frame,
     // The hammer strikes on a swing by default. The hammer_trigger option in vr.cfg
     // enables trigger strikes for seated play.
     const bool hammerHeld = VrHammerInHand() && !Fast::Vr::CurrentSettings().HammerTrigger;
-    const bool triggerUse = VrItemTrigger(VrWheel().Selected,
+    const bool triggerUse = VrItemTrigger(VrUsedSlot(),
                                           itemTrigger && !hammerHeld && !shoulderPress && !VrCombatClaimsTrigger() &&
                                               !VrWheel().TriggerRearm && !squeezed,
                                           walking, &itemTakeOut, squeezed);
@@ -1005,7 +1005,7 @@ bool ApplyVrControllers(Oot3dNativeGame::NativeA32InputFrame &frame,
     // The dominant trigger uses the item the wheel put in hand (its item button)
     Button item = Button::A;
     if (!bow && !throwable && !bottle && !VrHandAtShoulder() && !climbGrab && !VrMaskSelected() && !bootsZone &&
-        VrWheelSlotButton(VrWheel().Selected, &item)) {
+        VrWheelSlotButton(VrUsedSlot(), &item)) {
       const bool use = triggerUse && (itemTakeOut || !aimItem || VrTargeting());
       Press(frame, item, use);
       static const bool trace = std::getenv("TRIAEVUM_VR_COMBAT_TRACE") != nullptr;

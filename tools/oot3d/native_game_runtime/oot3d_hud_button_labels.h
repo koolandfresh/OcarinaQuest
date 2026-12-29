@@ -49,6 +49,8 @@ struct TopScreenNativeLabelRecord {
   // VR: the dialogue page that frame draws for its bubble (ReadVrDialoguePage)
   std::optional<std::array<float, 8>> DialoguePage;
   bool DialogueWood = false;
+  std::uint32_t DialogueNumber = 0U;   // Fast::Vr::DialoguePage's Number, Turning, Closing and Opening
+  bool DialogueTurning = false, DialogueClosing = false, DialogueOpening = false;
   // VR: no such page, but the game's own message box (ReadVrMessageBox)
   std::optional<std::array<float, 4>> MessageBox;
 };

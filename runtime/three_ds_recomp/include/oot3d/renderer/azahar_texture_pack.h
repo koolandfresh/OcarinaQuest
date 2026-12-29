@@ -2,14 +2,17 @@
 
 #include "fast/renderer3ds/pica_pbr_material.h"
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <future>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -96,6 +99,18 @@ struct AzaharTextureReplacement {
 // known). `longestSide` 0: it stays as it is.
 void LimitAzaharReplacementSize(AzaharTextureReplacement& picture, uint32_t longestSide,
                                 uint32_t nativeWidth, uint32_t nativeHeight);
+
+// A texture the title draws something of its own into (AzaharTexturePackRuntime::PaintPictures).
+struct PicturePainting {
+    // The game's own texture is drawn at this many times its size, so that what is painted is as sharp as that; a
+    // pack's picture at its own size, or at this one where packs are drawn smaller (LimitAzaharReplacementSize).
+    uint32_t Scale = 1;
+    // Pictures of their own in the game's texture (left, top, width and height in its texels), each enlarged without
+    // blending in what lies beside it.
+    std::vector<std::array<uint32_t, 4>> Cells;
+    // The whole picture: straight-alpha RGBA8, its rows from the top, its width and its height.
+    std::function<void(std::span<uint8_t>, uint32_t, uint32_t)> Paint;
+};
 
 enum class AzaharTextureResolveState : uint8_t {
     Disabled = 0,
@@ -234,6 +249,12 @@ class AzaharTexturePackRuntime final {
     // one has whatever colour its painter left under the clear texels, so those take the colour of the painted ones
     // round them (their alpha stays). For pictures decoded from then on.
     void FillClearTexelsOf(std::unordered_set<uint64_t> contentHashes);
+    // Textures the title paints into, by AzaharTextureRequest::ContentHash. For pictures decoded from then on.
+    void PaintPictures(std::unordered_map<uint64_t, PicturePainting> paintings);
+    // The game's own texture enlarged and painted, or nothing when it is not one of those. `width` and `height`: its
+    // size, then the painted picture's.
+    [[nodiscard]] std::optional<std::vector<uint8_t>> PaintNative(uint64_t contentHash, std::span<const uint8_t> rgba8,
+                                                                  uint32_t& width, uint32_t& height) const;
     // Resolves the folders again (a pack imported into the managed folder
     // takes over from Azahar's) and re-indexes the pack.
     void Reload();

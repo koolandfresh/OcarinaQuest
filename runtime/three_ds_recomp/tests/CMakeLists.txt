@@ -51,6 +51,11 @@ target_compile_features(vr_cpu_boost_tests PRIVATE cxx_std_20)
 target_include_directories(vr_cpu_boost_tests PRIVATE ../include)
 add_test(NAME vr_cpu_boost_tests COMMAND vr_cpu_boost_tests)
 
+add_executable(vr_dialogue_change_tests vr_dialogue_change_tests.cpp)
+target_compile_features(vr_dialogue_change_tests PRIVATE cxx_std_20)
+target_include_directories(vr_dialogue_change_tests PRIVATE ../include)
+add_test(NAME vr_dialogue_change_tests COMMAND vr_dialogue_change_tests)
+
 add_executable(vr_hand_jump_tests vr_hand_jump_tests.cpp)
 target_compile_features(vr_hand_jump_tests PRIVATE cxx_std_20)
 target_include_directories(vr_hand_jump_tests PRIVATE ../include)

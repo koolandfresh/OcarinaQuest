@@ -624,6 +624,7 @@ if (TARGET oot3d_native_a32_aot OR TARGET oot3d_native_whole_aot OR
         tools/oot3d/native_game_runtime/oot3d_vr_combat.cpp
         tools/oot3d/native_game_runtime/oot3d_vr_wheel.cpp
         tools/oot3d/native_game_runtime/oot3d_vr_pause.cpp
+        tools/oot3d/native_game_runtime/oot3d_vr_staff_notes.cpp
         tools/oot3d/native_game_runtime/oot3d_vr_file_select.cpp
         tools/oot3d/native_game_runtime/oot3d_vr_about.cpp
         tools/oot3d/native_game_runtime/oot3d_game_sounds.cpp

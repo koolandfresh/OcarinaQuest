@@ -781,6 +781,11 @@ GfxRenderingAPIVulkan::ResolveNativePicaTexture(
                     replacementResult.State = ::Oot3d::Renderer::AzaharTextureResolveState::Failed;
             }
         }
+        // One the title draws something of its own into: enlarged and painted.
+        if (!shadow2d && mipLevels == 1U && baseLevelContentHash.has_value())
+            if (auto painted = ::Oot3d::Renderer::AzaharTexturePackRuntime::Instance().PaintNative(
+                    *baseLevelContentHash, pixels, uploadWidth, uploadHeight))
+                pixels = std::move(*painted);
         TextureRecord* record = createTexture(
             key, pixels, uploadWidth, uploadHeight, mipLevels, imageFormat,
             replacementResult.NativeHash, false);

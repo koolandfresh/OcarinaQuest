@@ -4,6 +4,7 @@
 #include "oot3d_native_pica_vulkan_bridge.h"
 #include "oot3d_static_shadow_actor_catalog.h"
 
+#include "fast/vr/vr_dialogue.h"
 #include "fast/vr/vr_head.h"
 
 #include <algorithm>
@@ -796,10 +797,23 @@ bool Oot3dPicaPresentationScheduler::Execute(
     // readable HUD snapshot across that gap only. Never hold the eyes, a first opening, a
     // closed box, or a new page with even its first glyph. The game continues to process input.
     // The gap lasts up to four game frames here. Allow for slow frames but cap stale pages.
-    if (dialogueOnly && dialogueBackground != 0U && !dialogueText && mVrDialoguePage &&
-        mVrDialoguePage->Background == dialogueBackground &&
-        std::chrono::steady_clock::now() - mVrDialoguePage->DrawnAt < std::chrono::milliseconds(250) &&
-        HasSnapshot(mVrDialoguePage->Transfer, renderTargetNamespace)) {
+    const bool heldPage = dialogueOnly && dialogueBackground != 0U && !dialogueText && mVrDialoguePage &&
+                          mVrDialoguePage->Background == dialogueBackground &&
+                          std::chrono::steady_clock::now() - mVrDialoguePage->DrawnAt < std::chrono::milliseconds(250) &&
+                          HasSnapshot(mVrDialoguePage->Transfer, renderTargetNamespace);
+    Fast::Vr::HoldRenderDialogue(heldPage ? &mVrDialoguePage->Page : nullptr);
+    if (static const bool trace = std::getenv("TRIAEVUM_VR_DIALOGUE_TRACE") != nullptr; trace) {
+      static uint32_t picture = 0U;
+      static std::string last;
+      const auto page = Fast::Vr::RenderDialogue();
+      char line[200];
+      std::snprintf(line, sizeof(line), "letters %s, page %d box %d image %.0f %.0f %.0f %.0f",
+                    dialogueText ? "drawn" : heldPage ? "held" : "none", int(page.Shown), int(page.OnPanel), page.Image[0], page.Image[1],
+                    page.Image[2], page.Image[3]);
+      ++picture;
+      if (std::exchange(last, std::string(line)) != line) std::fprintf(stderr, "TRIAEVUM_VR dialogue picture %u: %s\n", picture, line);
+    }
+    if (heldPage) {
       if (mVrHudTraceReplay && std::getenv("TRIAEVUM_VR_HUD_DRAW_TRACE") != nullptr)
         std::fprintf(stderr, "TRIAEVUM_VR HUD: holding dialogue over a background-only replay\n");
       return PresentExisting(backend, mVrDialoguePage->Transfer, renderTargetNamespace, error);
@@ -1070,7 +1084,7 @@ bool Oot3dPicaPresentationScheduler::Execute(
     }
     ++mStats.PresentedTransfers;
     if (dialogueOnly && dialogueBackground != 0U && dialogueText)
-      mVrDialoguePage = DialoguePage{sample.TopTransfer, dialogueBackground, std::chrono::steady_clock::now()};
+      mVrDialoguePage = DialoguePage{sample.TopTransfer, dialogueBackground, std::chrono::steady_clock::now(), Fast::Vr::RenderDialogue()};
   }
   return true;
 }

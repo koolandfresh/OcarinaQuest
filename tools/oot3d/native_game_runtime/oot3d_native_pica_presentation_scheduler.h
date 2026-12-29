@@ -1,5 +1,6 @@
 #pragma once
 
+#include "fast/vr/vr_dialogue.h"
 #include "fast/vr/vr_eye_bounds.h"
 
 #include "oot3d_native_pica_visual_frame.h"
@@ -195,6 +196,7 @@ private:
     Oot3dPicaDisplayTransferSubmission Transfer;
     uint32_t Background = 0U;
     std::chrono::steady_clock::time_point DrawnAt;
+    Fast::Vr::DialoguePage Page;   // As that picture was tagged (Fast::Vr::RenderDialogue)
   };
   std::optional<DialoguePage> mVrDialoguePage;
   bool mVrHudTraceReplay = false;   // this HUD replay's draws are listed (TRIAEVUM_VR_HUD_DRAW_TRACE)
