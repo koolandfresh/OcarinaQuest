@@ -4,6 +4,7 @@
 #include "fast/renderer3ds/pica_camera_temporal_policy.h"
 #include "fast/renderer3ds/pica_factored_interpolation.h"
 #include "oot3d_native_pica_affine_layout.h"
+#include "oot3d_vr_arms.h"
 
 #include <algorithm>
 #include <mutex>
@@ -79,7 +80,135 @@ struct HandSight {
         out[2] = -(d[0] * F[0] + d[1] * F[1] + d[2] * F[2]);
     }
 };
-void MarkVrHandDraws(std::vector<Oot3dPicaVulkanDrawPlan>& draws, Fast::Vr::AppliedView& view) {
+// A draw's bone palette: its first uniform and its matrices (three rows each)
+bool VrPalette(const Oot3dPicaVulkanDrawPlan& plan, uint32_t* first, uint32_t* count) {
+    if (plan.VrHands == nullptr || plan.VertexShader.TemporalProgram == nullptr) return false;
+    const auto& hooks = plan.VertexShader.TemporalProgram->Hooks;
+    const auto* skeleton = hooks.Valid() ? hooks.SkeletonProgram() : nullptr;
+    if (skeleton == nullptr || skeleton->PaletteFirstUniform >= 94U) return false;
+    *first = skeleton->PaletteFirstUniform;
+    *count = std::min<uint32_t>(16U, (96U - *first) / 3U);
+    return true;
+}
+
+// The arms' matrices (Oot3dVrArms::Maps) from the draws of his body's mesh; `part(i)` the i-th draw's VrArmPart, `rows(i)`
+// its vertex uniforms and `first(i)` its palette's first. Null without all of them: his body is not shown, or its bones
+// are drawn to points.
+template <typename PartOf, typename FirstOf, typename RowsOf>
+std::shared_ptr<const Oot3dVrArms::Maps> ReadVrArms(size_t draws, const PartOf& part, const FirstOf& first, const RowsOf& rows) {
+    Oot3dVrArms::Maps maps;
+    bool chest = false, collar[2] = {false, false}, hand[2] = {false, false};
+    for (size_t index = 0; index < draws; ++index) {
+        const int which = part(index);
+        if (which < 0) continue;
+        const auto& bones = Oot3dVrArms::kParts[which];
+        const auto& floats = rows(index);
+        const uint32_t base = first(index);
+        const auto read = [&](int slot, float out[12], bool& found) {
+            if (slot < 0 || found) return;
+            bool turn = false;
+            for (uint32_t row = 0; row < 3U; ++row)
+                for (uint32_t column = 0; column < 4U; ++column) {
+                    out[row * 4U + column] = floats[base + static_cast<uint32_t>(slot) * 3U + row][column];
+                    turn = turn || (column < 3U && std::fabs(out[row * 4U + column]) > 1.0e-6F);
+                }
+            found = turn;
+        };
+        maps.Child = bones.Child;
+        read(bones.Chest, maps.Chest, chest);
+        for (int side = 0; side < 2; ++side) read(bones.Collar[side], maps.Collar[side], collar[side]), read(bones.Hand[side], maps.Hand[side], hand[side]);
+    }
+    if (!chest || !collar[0] || !collar[1] || !hand[0] || !hand[1]) return nullptr;
+    return std::make_shared<const Oot3dVrArms::Maps>(maps);
+}
+
+// First person's arms, as a frame closes: the draws of his body's mesh that have them, and in the hands' draws the points
+// their forearms are shrunk to at the wrists (oot3d_vr_combat.cpp's wrist caps), which his forearms take the place of.
+// False with no arms to draw. TRIAEVUM_VR_ARMS=0: never any.
+bool MarkVrArms(std::vector<Oot3dPicaVulkanDrawPlan>& draws) {
+    static const bool on = [] {
+        const char* value = std::getenv("TRIAEVUM_VR_ARMS");
+        return value == nullptr || value[0] != '0';
+    }();
+    const auto shown = Oot3dVrArms::gShown.load(std::memory_order_relaxed);
+    if (!on || shown == Oot3dVrArms::Shown::None) return false;
+    const bool alone = shown == Oot3dVrArms::Shown::Alone;
+    constexpr uint64_t kAdultBoots = Oot3dVrArms::kAdultBoots, kGauntlets = 0xDCF62AA9E7A85715ULL, kBracelet = 0x0FD4135ACF451356ULL;
+    using Matrix = std::array<float, 12>;
+    const auto matrixAt = [](const Oot3dPicaVulkanDrawPlan& plan, uint32_t uniform) {
+        Matrix m{};
+        for (uint32_t index = 0; index < 12U; ++index) m[index] = plan.VertexShader.Uniforms.Floats[uniform + index / 4U][index % 4U];
+        return m;
+    };
+    const auto point = [](const Matrix& m) {
+        for (uint32_t index = 0; index < 12U; ++index)
+            if (index % 4U != 3U && std::fabs(m[index]) > 1.0e-6F) return false;
+        return true;
+    };
+    const auto alike = [](const Matrix& m, const float other[12]) {
+        for (uint32_t index = 0; index < 12U; ++index)
+            if (std::fabs(m[index] - other[index]) > 1.0e-4F * std::max(1.0F, std::fabs(m[index]))) return false;
+        return true;
+    };
+    uint32_t first = 0U, count = 0U;
+    Matrix wrist[2]{};
+    bool known[2] = {false, false};
+    for (auto& plan : draws) {
+        if (plan.VrHands == nullptr || plan.Textures.empty() || !VrPalette(plan, &first, &count)) continue;
+        const uint64_t texture = plan.Textures.front().NativeContentHash;
+        for (size_t part = 0; part < std::size(Oot3dVrArms::kParts); ++part) {
+            const auto& bones = Oot3dVrArms::kParts[part];
+            if (plan.VertexCount != bones.Indices || (bones.Indices == 1161U && bones.Boots != (texture == kAdultBoots))) continue;
+            plan.VrArmPart = static_cast<int8_t>(part);
+            // By themselves: the arm this draw is for, the boots' the right one's
+            plan.VrArmAlone = static_cast<int8_t>(!alone ? -1 : bones.Tunic() ? ((plan.Composition.TemporalIdentity.Part & Oot3dVrArms::kSecondSleeve) != 0U ? 1 : 0)
+                                                                             : bones.Fore[0] < 0 ? 1 : 0);
+            for (int side = 0; side < 2; ++side) {
+                if (bones.Fore[side] < 0) continue;
+                wrist[side] = matrixAt(plan, first + static_cast<uint32_t>(bones.Fore[side]) * 3U);
+                known[side] = point(wrist[side]);
+            }
+        }
+        plan.VrWornOnForearm = (plan.VertexCount == 66U && texture == kGauntlets) || (plan.VertexCount == 126U && texture == kBracelet);
+    }
+    const auto maps = known[0] && known[1] && wrist[0] != wrist[1]
+                          ? ReadVrArms(draws.size(), [&](size_t i) { return static_cast<int>(draws[i].VrArmPart); },
+                                       [&](size_t i) { return VrPalette(draws[i], &first, &count) ? first : 0U; },
+                                       [&](size_t i) -> const auto& { return draws[i].VertexShader.Uniforms.Floats; })
+                          : nullptr;
+    for (auto& plan : draws) {
+        if (maps == nullptr) {
+            plan.VrArmPart = plan.VrArmAlone = -1;
+            continue;
+        }
+        if (!VrPalette(plan, &first, &count)) continue;
+        // By themselves: what other draws have on his chest, which is posed only for them, joins the rest of his body at the knee
+        if (alone && plan.VrArmPart < 0) {
+            Matrix knee{};
+            for (uint32_t slot = 0; slot < count; ++slot)
+                if (const Matrix m = matrixAt(plan, first + slot * 3U); point(m) && (m[3] != 0.0F || m[7] != 0.0F || m[11] != 0.0F)) {
+                    knee = m;
+                    break;
+                }
+            for (uint32_t slot = 0; slot < count; ++slot) {
+                const Matrix m = matrixAt(plan, first + slot * 3U);
+                if (!alike(m, maps->Chest) && !alike(m, maps->Collar[0]) && !alike(m, maps->Collar[1])) continue;
+                for (uint32_t index = 0; index < 12U; ++index)
+                    plan.VertexShader.Uniforms.Floats[first + slot * 3U + index / 4U][index % 4U] = knee[index];
+            }
+        }
+        for (uint32_t slot = 0; slot < count && plan.VrArmPart < 0; ++slot) {
+            const Matrix m = matrixAt(plan, first + slot * 3U);
+            for (int side = 0; side < 2; ++side) {
+                if (alike(m, wrist[side].data())) plan.VrForearmSlots[side] = static_cast<uint16_t>(plan.VrForearmSlots[side] | (1U << slot));
+            }
+        }
+        if (plan.VrArmPart >= 0 || (plan.VrForearmSlots[0] | plan.VrForearmSlots[1]) != 0U) plan.VrArms = maps;
+    }
+    return maps != nullptr;
+}
+
+void MarkVrHandDraws(std::vector<Oot3dPicaVulkanDrawPlan>& draws, Fast::Vr::AppliedView& view, bool arms) {
     for (auto& hand : view.Hands) hand.Valid = false;
     view.Pair = {};
     view.HandsTogether = view.ChainValid = false;
@@ -90,16 +219,7 @@ void MarkVrHandDraws(std::vector<Oot3dPicaVulkanDrawPlan>& draws, Fast::Vr::Appl
             break;
         }
     if (records == nullptr) return;
-    // A draw's palette: its first uniform and its matrices (three rows each)
-    const auto palette = [](const Oot3dPicaVulkanDrawPlan& plan, uint32_t* first, uint32_t* count) {
-        if (plan.VrHands == nullptr || plan.VertexShader.TemporalProgram == nullptr) return false;
-        const auto& hooks = plan.VertexShader.TemporalProgram->Hooks;
-        const auto* skeleton = hooks.Valid() ? hooks.SkeletonProgram() : nullptr;
-        if (skeleton == nullptr || skeleton->PaletteFirstUniform >= 94U) return false;
-        *first = skeleton->PaletteFirstUniform;
-        *count = std::min<uint32_t>(16U, (96U - *first) / 3U);
-        return true;
-    };
+    const auto palette = VrPalette;
     using Matrix = std::array<float, 12>;
     const auto matrixAt = [](const Oot3dPicaVulkanDrawPlan& plan, uint32_t uniform) {
         Matrix m{};
@@ -315,7 +435,7 @@ void MarkVrHandDraws(std::vector<Oot3dPicaVulkanDrawPlan>& draws, Fast::Vr::Appl
                 if (!found[side]) continue;
                 const float at[3] = {wrist[side][3], wrist[side][7], wrist[side][11]};
                 const bool wristPoint = same(m, wrist[side]);
-                if (wristPoint) FlattenAdultWrist(plan, slot);
+                if (wristPoint && !arms) FlattenAdultWrist(plan, slot);
                 // Its bone, its wrist, or a rigid mesh on its bone: the shield, the sword in the fist
                 if (same(m, bone[side]) || same(m, wrist[side]) || (k == 2 && rigidAt(m, at)))
                     plan.VrHandSlots[side] = static_cast<uint16_t>(plan.VrHandSlots[side] | (1U << slot));
@@ -2460,6 +2580,7 @@ bool SampleVisualFrameViewWithMatching(const Oot3dPicaVisualFrame& previous, con
         sampled.BlendConstantColor.reset();
         sampled.LightBinding.reset();
         sampled.HasVertexBindingOverrides = false;
+        sampled.VrArms.reset();
 
         const auto match = matching.PreviousByCurrent[currentIndex];
         if (!match.has_value()) {
@@ -2523,6 +2644,22 @@ bool SampleVisualFrameViewWithMatching(const Oot3dPicaVisualFrame& previous, con
         if (delta.PerVertex) {
             ++output.InterpolatedPerVertexDraws;
         }
+    }
+    // First person's arms between the two frames
+    if (std::any_of(current.Draws.begin(), current.Draws.end(), [](const auto& plan) { return plan.VrArms != nullptr; })) {
+        uint32_t count = 0U;
+        const auto maps = ReadVrArms(
+            output.Draws.size(), [&](size_t i) { return static_cast<int>(output.Draws[i].BasePlan->VrArmPart); },
+            [&](size_t i) {
+                uint32_t first = 0U;
+                return VrPalette(*output.Draws[i].BasePlan, &first, &count) ? first : 0U;
+            },
+            [&](size_t i) -> const auto& {
+                const auto& draw = output.Draws[i];
+                return draw.VertexUniforms.has_value() ? draw.VertexUniforms->Floats : draw.BasePlan->VertexShader.Uniforms.Floats;
+            });
+        for (auto& draw : output.Draws)
+            if (draw.BasePlan->VrArms != nullptr) draw.VrArms = maps;
     }
     return !output.Draws.empty();
 }
@@ -2682,6 +2819,7 @@ Oot3dPicaVulkanDrawOverrides Oot3dPicaVisualDrawView::Overrides() const {
     overrides.BlendConstantColor = BlendConstantColor.has_value() ? &*BlendConstantColor : nullptr;
     overrides.LightBinding = LightBinding.has_value() ? &*LightBinding : nullptr;
     overrides.VertexBindings = HasVertexBindingOverrides ? &VertexBindings : nullptr;
+    overrides.VrArms = VrArms.get();
     return overrides;
 }
 
@@ -2848,6 +2986,7 @@ bool ViewOot3dPicaVisualFrame(
         view.LightBinding.reset();
         view.VertexBindings.clear();
         view.HasVertexBindingOverrides = false;
+        view.VrArms.reset();
     }
     return !frame.Draws.empty();
 }
@@ -3039,7 +3178,7 @@ std::vector<Oot3dPicaVisualFrame> Oot3dPicaVisualFrameAccumulator::FinishFrames(
         }
         if (Fast::Vr::Requested()) {
             frame.VrView = VrViewFor(frame.Draws);
-            MarkVrHandDraws(frame.Draws, frame.VrView);
+            MarkVrHandDraws(frame.Draws, frame.VrView, MarkVrArms(frame.Draws));
             Fast::Vr::TraceOrder("frame-tag", frame.VrView.Serial);
         }
         frame.StrictDrawIdentities.reserve(frame.Draws.size());

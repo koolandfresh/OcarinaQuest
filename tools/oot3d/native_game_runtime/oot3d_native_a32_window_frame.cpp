@@ -18,6 +18,7 @@
 #include "oot3d_vr_file_settings.h"
 #include "oot3d_vr_sound.h"
 #include "oot3d_vr_audio3d.h"
+#include "oot3d_vr_music.h"
 #include "oot3d_vr_dialogue_bubble.h"
 #include "oot3d_vr_item_get.h"
 
@@ -32,6 +33,7 @@
 #include "oot3d/renderer/ui_presentation_layout.h"
 #include "oot3d_hud_button_labels.h"
 #include "oot3d_native_room_shadow_shell.h"
+#include "oot3d_vr_arms.h"
 #include "ship/config/Config.h"
 #include "three_ds_touch_overlay_settings.h"
 #if defined(__ANDROID__)
@@ -40,6 +42,7 @@
 
 namespace Oot3dA32Window {
 static_assert(kVrHudRenderTargetNamespace == Fast::Vr::kHudRenderTargetNamespace);
+static_assert(kVrDialogueRenderTargetNamespace == Fast::Vr::kDialogueRenderTargetNamespace);
 
 namespace {
 
@@ -51,6 +54,27 @@ namespace {
 // - VrGameAudioFade: the game's sound faded out as a hold begins (the panel, a quit) and in as it ends, not cut
 std::optional<std::chrono::steady_clock::time_point> vrQuitFade;
 bool vrVisualHold = false;
+// - vrHudNamespace (render thread): the target the panel's last replay was drawn into - the HUD's own, or the finer one
+//   while a dialogue page is shown - and so the one its picture is shown again from
+uint64_t vrHudNamespace = kVrHudRenderTargetNamespace;
+// The dialogue page of the game's frame shown, for its bubble (none: not shown)
+Fast::Vr::DialoguePage VrShownDialogue(const std::optional<Oot3dNativeGame::TopScreenNativeLabelRecord> &labels) {
+  Fast::Vr::DialoguePage dialogue;
+  if (!labels || (!labels->DialoguePage && !labels->MessageBox)) return dialogue;
+  if (labels->DialoguePage) {
+    dialogue.Shown = true;
+    std::copy_n(labels->DialoguePage->begin(), 4, dialogue.Bubble);
+    std::copy_n(labels->DialoguePage->begin() + 4, 4, dialogue.Image);
+    dialogue.Wood = labels->DialogueWood;
+  } else {
+    dialogue.OnPanel = true;
+    std::copy_n(labels->MessageBox->begin(), 4, dialogue.Image);
+  }
+  // Its larger copy goes where the wheels' pictures are, so never with one of those
+  Fast::Vr::Pose pose;
+  dialogue.Fine = !VrWheelShown() && !VrWristGridOpen() && !Fast::Vr::ArrowPickerPose(&pose);
+  return dialogue;
+}
 // - the game over's page (vrGameOver): the VR panel shows its question; the player's own input is withheld from the game
 //   and an answer chosen on the panel is given as the game's own - its cursor put on it, then A
 struct VrGameOverDrive {
@@ -826,6 +850,7 @@ bool NativeA32WindowSession::RunFrame() {
   PrepareVrTownCollision(process);   // The guest region the merged Market's collision is written to, once
   VrTownCourtyardActors(process);    // The courtyard's Gossip Stones in the merged Market
   UpdateVrTownMusic(process.Memory());   // The Market's music by the Temple courtyard
+  UpdateVrMusicTest(process);
   VrTestWarp(process);
   VrTestItems(process);
   VrTestSpawn(process);
@@ -2847,9 +2872,17 @@ bool NativeA32WindowSession::RunFrame() {
           // width, about 0.57 of this canvas round the middle. Drawn at the read places, the glyphs
           // would be 1.75 times too large and below the box: they take the same mapping.
           // Until the HUD has been shown once the mapping is unknown: the game's own notes show.
+          // On the flat cinema's screen there is no panel: the game's UI is in the picture itself, which this
+          // canvas covers (uiRegion), so the notes are where they were read.
           std::vector<Oot3dNativeGame::TopScreenHudLabelSlot> staffNotes;
+          static const bool trace = std::getenv("TRIAEVUM_VR_STAFF_TRACE") != nullptr;
           float hud[4];
-          if (!nativeStaff.empty() && Fast::Vr::HudCanvas(hud)) {
+          if (!nativeStaff.empty() && !vrHudPanel) {
+            staffNotes = nativeStaff;
+            if (trace)
+              std::fprintf(stderr, "TRIAEVUM_VR staff: %zu notes on the cinema's screen, first %.1f %.1f\n",
+                           staffNotes.size(), staffNotes.front().CenterX, staffNotes.front().CenterY);
+          } else if (!nativeStaff.empty() && Fast::Vr::HudCanvas(hud)) {
             const float panelWidth = static_cast<float>(std::max<uint32_t>(1U, uiRegion.Width));
             const float panelHeight = static_cast<float>(std::max<uint32_t>(1U, uiRegion.Height));
             const float pictureWidth = hud[2] * panelWidth, pictureHeight = hud[3] * panelHeight;
@@ -2865,7 +2898,6 @@ bool NativeA32WindowSession::RunFrame() {
               slot.Height *= native / host;
               staffNotes.push_back(slot);
             }
-            static const bool trace = std::getenv("TRIAEVUM_VR_STAFF_TRACE") != nullptr;
             if (trace)
               std::fprintf(stderr, "TRIAEVUM_VR staff: %zu notes, the game's UI at %.4f of the HUD canvas, "
                            "first %.1f %.1f -> %.1f %.1f\n", staffNotes.size(), native / host,
@@ -3141,13 +3173,7 @@ bool NativeA32WindowSession::RunFrame() {
                                                   (Fast::Vr::WorldMirrored() ? Fast::Vr::kRenderHudMirrored : 0U) |
                                                   (horseStamina ? Fast::Vr::kRenderHorseStamina : 0U));
     // ... and with the dialogue page of the game's frame it shows
-    Fast::Vr::DialoguePage dialogue;
-    if (presentedNativeLabels && presentedNativeLabels->DialoguePage) {
-      dialogue.Shown = true;
-      std::copy_n(presentedNativeLabels->DialoguePage->begin(), 4, dialogue.Bubble);
-      std::copy_n(presentedNativeLabels->DialoguePage->begin() + 4, 4, dialogue.Image);
-      dialogue.Wood = presentedNativeLabels->DialogueWood;
-    }
+    const auto dialogue = VrShownDialogue(presentedNativeLabels);
     renderStream.Submit([menuBits, dialogue] {
       Fast::Vr::SetRenderMenu(menuBits);
       Fast::Vr::SetRenderDialogue(dialogue);
@@ -4093,9 +4119,13 @@ void NativeA32WindowSession::MixGuestAudioFrames() {
     CpuProbe::Scope cpuDsp(CpuProbe::Phase::Dsp);
     // Directional sound in VR: the positioned sources' dry sound handed over (nullptr: all mixed, as ever)
     auto *spatialVoices = launch.DisableAudio ? nullptr : VrAudio3dBeginDspFrame(process.Memory());
-    if (!dspHle.ProcessFrame(process.Memory(), audioSamples, &error, spatialVoices)) {
+    // The player's own music files: the game's music they stand in for left out of the mix
+    const bool musicFiles = Fast::Vr::Requested() && !launch.DisableAudio;
+    auto *mixVoices = musicFiles ? VrMusicBeginDspFrame(process.Memory(), spatialVoices) : spatialVoices;
+    if (!dspHle.ProcessFrame(process.Memory(), audioSamples, &error, mixVoices)) {
       throw std::runtime_error("native DSP HLE mix failed: " + error);
     }
+    if (musicFiles) VrMusicEndDspFrame(std::span<int16_t>(audioSamples).subspan(frameSampleOffset));
     if (spatialVoices != nullptr)
       VrAudio3dEndDspFrame(std::span<const int16_t>(audioSamples).subspan(frameSampleOffset));
     phaseTiming.DspMixSeconds += SecondsSince(dspMixStart);
@@ -4736,8 +4766,16 @@ void NativeA32WindowSession::RunGuestRefresh() {
           const uint64_t hands = Fast::Vr::PlayerHandsRenderer();
           const uint64_t identity = plan.Composition.NativeActorIdentity;
           if (hands != 0U && identity != 0U && (identity >> 32U) == 0U &&
-              plan.Composition.TemporalIdentity.Instance == hands)
+              plan.Composition.TemporalIdentity.Instance == hands) {
             plan.VrHands = VrDrawnHandsNow();
+            // His arms without his body: his tunic a second time, for the other sleeve (oot3d_vr_arms.h)
+            if (Oot3dVrArms::gShown.load(std::memory_order_relaxed) == Oot3dVrArms::Shown::Alone && !plan.Textures.empty() &&
+                Oot3dVrArms::TunicDraw(plan.VertexCount, plan.Textures.front().NativeContentHash)) {
+              townDraws.push_back(plan);
+              ++townDraws.back().SubmissionId;
+              townDraws.back().Composition.TemporalIdentity.Part |= Oot3dVrArms::kSecondSleeve;
+            }
+          }
         }
         picaPresentationScheduler.Capture(std::move(plan));
         for (auto &townDraw : townDraws) picaPresentationScheduler.Capture(std::move(townDraw));
@@ -4852,6 +4890,7 @@ void NativeA32WindowSession::RecordNativeButtonLabels() {
     if (!Oot3dNativeGame::ReadTopScreenOcarinaStaffNotes(processStorage->Memory(), &record.StaffNotes))
       record.StaffNotes.clear();
     record.DialoguePage = ReadVrDialoguePage(processStorage->Memory());
+    if (!record.DialoguePage) record.MessageBox = ReadVrMessageBox(processStorage->Memory());
     record.DialogueWood = VrDialogueOnWood();
     nativeLabelFrames.Record(std::move(record));
     return;
@@ -4886,6 +4925,7 @@ void NativeA32WindowSession::RecordNativeButtonLabels() {
     record.StaffNotes.clear();
   if (Fast::Vr::Running()) {
     record.DialoguePage = ReadVrDialoguePage(process.Memory());
+    if (!record.DialoguePage) record.MessageBox = ReadVrMessageBox(process.Memory());
     record.DialogueWood = VrDialogueOnWood();
   }
   // The Items labels while the page is redrawn on the upper screen.
@@ -5037,10 +5077,12 @@ void NativeA32WindowSession::PresentVisualFrame(
                              presentationElapsedSeconds,
                              visualInterpolationAlpha, frameCount = frameCount,
                              vrPosition = vrSamplePosition, vrRefresh = vrFrameRefresh,
+                             vrDialogue = Fast::Vr::Active() ? VrShownDialogue(presentedNativeLabels) : Fast::Vr::DialoguePage{},
                              guestReferences =
                                  CollectGuestCopyReferences()] {
         if (rendererFrameSkipped) return;
         const auto vrPictureStarted = std::chrono::steady_clock::now();
+        if (Fast::Vr::Active()) Fast::Vr::SetRenderDialogue(vrDialogue);   // The panel's scan-out below lays its page out
         guestCopyReferences = guestReferences;
         bool presentedVisualSample = false;
         bool selectedNewVisualFrame = false;
@@ -5127,7 +5169,8 @@ void NativeA32WindowSession::PresentVisualFrame(
                                            ? 0U
                                            : sample.Draws.back().BasePlan->SubmissionId);
             passStarted = std::chrono::steady_clock::now();
-            ExecuteVisualSample(sample, kind, true, temporalSample, kVrHudRenderTargetNamespace);
+            vrHudNamespace = vrDialogue.Fine ? kVrDialogueRenderTargetNamespace : kVrHudRenderTargetNamespace;
+            ExecuteVisualSample(sample, kind, true, temporalSample, vrHudNamespace);
             Fast::Vr::NotePassDrawn(2, SecondsSince(passStarted));
             picaPresentationScheduler.SetVrUiSplit(VrUiSplit::None);
           } else if (vrHudSplit) {
@@ -5511,10 +5554,10 @@ void NativeA32WindowSession::PresentVisualFrame(
           // VR's HUD panel: the UI replay's snapshot (the panel starts each frame clear)
           uint32_t vrHudWidth = 0U, vrHudHeight = 0U;
           if (Fast::Vr::HudExtent(&vrHudWidth, &vrHudHeight) && picaPresentationScheduler.VrHudDrawn() &&
-              picaPresentationScheduler.HasSnapshot(topSelection, kVrHudRenderTargetNamespace)) {
+              picaPresentationScheduler.HasSnapshot(topSelection, vrHudNamespace)) {
             Fast::Vr::SetRenderEye(2);
             if (!picaPresentationScheduler.PresentExisting(
-                    api, topSelection, kVrHudRenderTargetNamespace, &renderError)) {
+                    api, topSelection, vrHudNamespace, &renderError)) {
               throw std::runtime_error(
                   "native top-screen HUD scanout failed: " + renderError);
             }

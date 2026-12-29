@@ -568,6 +568,7 @@ class GfxRenderingAPIVulkan final : public GfxRenderingAPI,
     struct NativePicaShaderProgram {
         VkShaderModule VertexShader = VK_NULL_HANDLE;
         VkShaderModule FragmentShader = VK_NULL_HANDLE;
+        VkShaderModule HandDepthFragmentShader = VK_NULL_HANDLE;   // The same, for draws with HandDepthPerPixel
         std::vector<uint32_t> NriVertexSpirv;
         std::vector<uint32_t> NriFragmentSpirv;
         Extension::PicaAotShaderSourceIdentity VertexSource;
@@ -1158,6 +1159,9 @@ class GfxRenderingAPIVulkan final : public GfxRenderingAPI,
     void DestroyBuffer(BufferAllocation& buffer);
     void RecreateSwapchain();
     bool SwapchainSurfaceChanged() const;
+    // VR on a desktop with the window minimised: its surface has no extent and takes no picture. The headset's
+    // canvas needs neither, so frames go on without the window's mirror until it is restored.
+    [[nodiscard]] bool VrWindowMinimised() const;
 #if defined(__ANDROID__)
     // Android surface loss (gfx_vulkan_android_surface.cpp): the Activity's
     // window goes away in the background and comes back as a new one. A lost
@@ -1537,6 +1541,10 @@ class GfxRenderingAPIVulkan final : public GfxRenderingAPI,
     // VR mode: the frame is drawn into private eye-sized targets (as the no-present benchmark's)
     // and a mirror swapchain shows them in the window (gfx_vulkan_openxr.h).
     bool mVrCanvas = false;
+    // The canvas was made without its mirror, the window being minimised: VrWindowMinimised
+    bool mVrMirrorWaits = false;
+    // The first display settings were put off, the window being minimised: StartFrame
+    bool mVrFirstSettingsWait = false;
     // The canvas targets are headset images, one acquired a frame: VrVulkan::DirectBegin
     bool mVrDirect = false;
     uint32_t mVrDirectGeneration = 0U;

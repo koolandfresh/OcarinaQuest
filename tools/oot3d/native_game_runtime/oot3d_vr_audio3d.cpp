@@ -763,6 +763,22 @@ void UpdateVrAudio3d(NativeA32Memory &memory, const std::shared_ptr<Ship::AudioP
     }
 }
 
+DspSourceSound DspSourceSoundOf(NativeA32Memory &memory, uint32_t source) {
+    DspSourceSound of;
+    const uint32_t voice = kVoices + source * kVoiceSize;
+    if (Read(memory, voice + kVoiceSdk) != kSdkVoices + source * kSdkVoiceSize) return of;
+    const uint32_t driver = Read(memory, voice + kVoiceOwner);
+    if (driver == 0U || Read(memory, driver) != voice) return of;
+    const uint32_t channel = Read(memory, driver + kDriverChannel);
+    if (channel == 0U || Read(memory, channel + kChannelDriver) != driver) return of;
+    of.Channel = channel;
+    of.Owner = Read(memory, channel + kChannelOwner);
+    if (of.Owner == 0U) return of;
+    of.Player = Read(memory, of.Owner + kTrackPlayer);
+    if (of.Player >= kSequencePlayer) of.Sound = of.Player - kSequencePlayer;
+    return of;
+}
+
 NativeDspSpatialVoices *VrAudio3dBeginDspFrame(NativeA32Memory &memory) {
     Engine &e = E();
     if (!e.Owned.load()) return nullptr;
@@ -816,16 +832,10 @@ NativeDspSpatialVoices *VrAudio3dBeginDspFrame(NativeA32Memory &memory) {
     }
     const bool wet = EnvOn("TRIAEVUM_VR_AUDIO3D_WET", true);
     for (uint32_t source = 0; source < kSources && (count != 0U || ice); ++source) {
-        const uint32_t voice = kVoices + source * kVoiceSize;
-        if (Read(memory, voice + kVoiceSdk) != kSdkVoices + source * kSdkVoiceSize) continue;
-        const uint32_t driver = Read(memory, voice + kVoiceOwner);
-        if (driver == 0U || Read(memory, driver) != voice) continue;
-        const uint32_t channel = Read(memory, driver + kDriverChannel);
-        if (channel == 0U || Read(memory, channel + kChannelDriver) != driver) continue;
-        const uint32_t owner = Read(memory, channel + kChannelOwner);
+        const DspSourceSound of = DspSourceSoundOf(memory, source);
+        const uint32_t owner = of.Owner, player = of.Player;
         if (owner == 0U) continue;
-        const uint32_t player = Read(memory, owner + kTrackPlayer);
-        if (ice && player >= kSequencePlayer && Read(memory, player - kSequencePlayer + kSoundId) == kIceDungeon) {
+        if (ice && of.Sound != 0U && Read(memory, of.Sound + kSoundId) == kIceDungeon) {
             e.Voices.NarrowStereo[source] = true;
             continue;
         }

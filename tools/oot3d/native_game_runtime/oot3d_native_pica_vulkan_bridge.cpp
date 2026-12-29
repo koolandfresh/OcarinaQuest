@@ -2,6 +2,8 @@
 #include "oot3d_native_vertex_binaries.h"
 #include "oot3d_vr_court_wall.h"
 #include "oot3d_static_shadow_actor_catalog.h"
+#include "oot3d_vr_arms.h"
+#include "oot3d_vr_body.h"
 
 #include "fast/extension/pica_uniform_layout.h"
 #include "fast/renderer3ds/pica_draw_coverage.h"
@@ -210,6 +212,21 @@ bool ShieldSurface(const Oot3dPicaVulkanDrawPlan& plan) {
     default:
         return false;
     }
+}
+
+// First person's whole body or arms are in the picture being drawn
+bool LinkBodyOrArms() {
+    return Oot3dVrBody::gShown.load(std::memory_order_relaxed) ||
+           Oot3dVrArms::gShown.load(std::memory_order_relaxed) != Oot3dVrArms::Shown::None;
+}
+
+// The tunic of first person's whole body or arms (vr.cfg show_body, show_arms): cloth with an outside and a lining in
+// one place, which needs the game's culling: with both sides drawn, the lining shows through. His other parts stay drawn on both sides: they
+// carry the caps that close his gloves at the wrist. Told by its size, which no hand has; the adult's shares his with his
+// legs' part, which has the texture of his boots, and the tunic one of its own in each colour.
+bool PlayerTunicDraw(const Oot3dPicaVulkanDrawPlan& plan) {
+    return LinkBodyOrArms() && !plan.Textures.empty() && Oot3dVrArms::TunicDraw(plan.VertexCount, plan.Textures.front().NativeContentHash) &&
+           PlayerHandDraw(plan);
 }
 
 // The game's near plane cuts through the fingers and the instrument at the mouth.
@@ -776,6 +793,39 @@ bool WithOot3dPicaVulkanDrawView(
                 }
             }
         }
+        // First person's arms (oot3d_vr_arms.h): bent for this picture from his shoulders to the hands as moved on above
+        if (const auto* arms = overrides != nullptr && overrides->VrArms != nullptr ? overrides->VrArms : plan.VrArms.get();
+            arms != nullptr && plan.VertexShader.TemporalProgram != nullptr) {
+            const auto& hooks = plan.VertexShader.TemporalProgram->Hooks;
+            const auto* skeleton = hooks.Valid() ? hooks.SkeletonProgram() : nullptr;
+            float hands[2][12];
+            const float* motions[2] = {Fast::Vr::RenderHandMotion(0, hands[0]) ? hands[0] : nullptr,
+                                       Fast::Vr::RenderHandMotion(1, hands[1]) ? hands[1] : nullptr};
+            Oot3dVrArms::Palettes posed;
+            if (skeleton != nullptr && Oot3dVrArms::Pose(*arms, motions, &posed)) {
+                const auto set = [&](int slot, const float m[12]) {
+                    const uint32_t first = skeleton->PaletteFirstUniform + static_cast<uint32_t>(slot) * 3U;
+                    if (slot < 0 || first + 3U > 96U) return;
+                    for (uint32_t index = 0; index < 3U; ++index) std::memcpy(row(first + index), m + index * 4U, 4U * sizeof(float));
+                };
+                // By themselves: what a draw has of the rest of him is drawn to a point in the shoulder, which closes the sleeve
+                if (plan.VrArmPart >= 0 && plan.VrArmAlone >= 0) {
+                    const float* at = posed.Shoulder[plan.VrArmAlone];
+                    const float point[12] = {0.0F, 0.0F, 0.0F, at[0], 0.0F, 0.0F, 0.0F, at[1], 0.0F, 0.0F, 0.0F, at[2]};
+                    for (int slot = 0; slot < 16; ++slot)
+                        if (((Oot3dVrArms::kParts[plan.VrArmPart].Torso >> slot) & 1U) != 0U) set(slot, point);
+                }
+                for (int side = 0; side < 2; ++side) {
+                    if (plan.VrArmPart >= 0 && (plan.VrArmAlone < 0 || plan.VrArmAlone == side)) {
+                        const auto& part = Oot3dVrArms::kParts[plan.VrArmPart];
+                        set(part.Upper[side], part.Tunic() ? posed.Sleeve[side] : posed.Upper[side]), set(part.Fore[side], posed.Fore[side]), set(part.Hand[side], posed.Hand[side]);
+                    }
+                    for (int slot = 0; slot < 16; ++slot)
+                        if (((plan.VrForearmSlots[side] >> slot) & 1U) != 0U)
+                            set(slot, plan.VrWornOnForearm ? posed.HandForeBone[side] : posed.HandFore[side]);
+                }
+            }
+        }
         // The head's motion since the game's camera update (a rigid view-space transform M) goes
         // on the world-to-view: the program's view rows become M x view, and the WorldToView the
         // effects (lighting, shadows, grass, reflections) read with them likewise.
@@ -1046,6 +1096,10 @@ bool WithOot3dPicaVulkanDrawView(
             plan.UberFragmentShader.SourceIdentity;
         draw.UberFragmentShaderHooks = plan.UberFragmentShader.Hooks;
     }
+    // Link's body and arms, and what he holds with them, which has to agree: the same depth, pixel by pixel
+    draw.HandDepthPerPixel = Fast::Vr::RenderEye() >= 0 && LinkBodyOrArms() && PlayerHandDraw(plan) &&
+        plan.State.Viewport.ZBuffering && plan.State.Viewport.DepthRange == -1.0F && plan.State.Viewport.NearPlane == 0.0F &&
+        Fast::Extension::UsesPicaPerspectiveProjection(vertexUniforms);
     draw.FragmentFeatures.SurfaceColorResponse = plan.FragmentFeatures.SurfaceColorResponse;
     draw.FragmentFeatures.SchemaVersion =
         plan.FragmentFeatures.FragmentLighting.Available()
@@ -1101,9 +1155,10 @@ bool WithOot3dPicaVulkanDrawView(
     // The stall shoppers have open faces and clothing on the side hidden by
     // the counter. VR lets the player look along the row and see those backs.
     const bool stallCrowd = (plan.Composition.NativeActorIdentity >> 32U) == 0x1ADU;
-    if (stallCrowd || (!handCull && PlayerHandDraw(plan) && !ShieldSurface(plan)))
+    const bool tunic = PlayerTunicDraw(plan);
+    if (stallCrowd || (!handCull && !tunic && PlayerHandDraw(plan) && !ShieldSurface(plan)))
         draw.CullMode = Oot3d::Renderer::NativeCullMode::KeepAll;
-    else if (MirroredHandDraw(plan))
+    else if (!tunic && MirroredHandDraw(plan))
         draw.CullMode = draw.CullMode == Oot3d::Renderer::NativeCullMode::KeepClockwise
             ? Oot3d::Renderer::NativeCullMode::KeepCounterClockwise
             : draw.CullMode == Oot3d::Renderer::NativeCullMode::KeepCounterClockwise
@@ -1606,7 +1661,7 @@ bool Oot3dPicaVulkanDrawOutsideVrView(const Oot3dPicaVulkanDrawPlan& plan,
     };
     const int eye = Fast::Vr::RenderEye();
     if ((eye != 0 && eye != 1 && eye != Fast::Vr::kRenderBothEyes) || Fast::Vr::RenderCinema()) return false;
-    if ((plan.VrHandSlots[0] | plan.VrHandSlots[1]) != 0U || plan.VrHandMotion >= 0) return refuse(6);
+    if ((plan.VrHandSlots[0] | plan.VrHandSlots[1]) != 0U || plan.VrHandMotion >= 0 || plan.VrArms != nullptr) return refuse(6);
     if (plan.VertexShader.TemporalProgram == nullptr) return refuse(0);
     const auto& hooks = plan.VertexShader.TemporalProgram->Hooks;
     if (!hooks.Valid() || !hooks.Has(Fast::Renderer3ds::PicaVertexShaderSemantic::TransformProgram)) return refuse(0);

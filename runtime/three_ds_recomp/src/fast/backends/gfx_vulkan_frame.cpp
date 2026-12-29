@@ -267,7 +267,13 @@ void GfxRenderingAPIVulkan::StartFrame() {
             initialGraphicsSettings,
             settingsRuntime.PresentationStatus(),
             mPresentationSettingsApplied);
-    if (presentationRequest.has_value() && !mPresentationSettingsHeld) {
+    // VR: the first display settings, the window's size and mode, wait while it is minimised. Once it is restored
+    // they need a frame begun on the window's thread, as the one after a skipped frame is.
+    const bool settingsWait = presentationRequest.has_value() && !mPresentationSettingsApplied && VrWindowMinimised();
+    if (settingsWait) mVrFirstSettingsWait = true;
+    else if (mVrFirstSettingsWait && mPresentationSettingsHeld) return;
+    if (presentationRequest.has_value() && !mPresentationSettingsHeld && !settingsWait) {
+        mVrFirstSettingsWait = false;
         const auto& value = presentationRequest->Value;
         const Extension::TitlePresentationSettingsView view{
             static_cast<uint8_t>(value.Window),
@@ -703,6 +709,8 @@ void GfxRenderingAPIVulkan::StartFrame() {
     }
     // VR: the headset made (or took back) the images the canvas can be drawn straight into
     if (mVrCanvas && VrVulkan::DirectGeneration() != mVrDirectGeneration) mSwapchainDirty = true;
+    // VR: the window is restored, and the canvas is made again with its mirror
+    if (mVrMirrorWaits && !VrWindowMinimised()) mSwapchainDirty = true;
     if (mSwapchainDirty) {
         RecreateSwapchain();
         if (mSwapchainDirty) {

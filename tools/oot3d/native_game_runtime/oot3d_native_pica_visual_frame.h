@@ -54,6 +54,7 @@ struct Oot3dPicaVisualDrawView {
     std::optional<Fast::Renderer3ds::PicaNativeLightBinding> LightBinding;
     std::vector<Oot3dPicaVulkanVertexBinding> VertexBindings;
     bool HasVertexBindingOverrides = false;
+    std::shared_ptr<const Oot3dVrArms::Maps> VrArms;
 
     Oot3dPicaVulkanDrawOverrides Overrides() const;
 };

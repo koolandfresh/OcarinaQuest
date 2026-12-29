@@ -262,6 +262,8 @@ void PutInEffect(int file) {
         lines.try_emplace("dialogue_opacity", "0.8");
         lines.try_emplace("dialogue_size", "1");
         lines.try_emplace("bottle_trigger", "0");
+        lines.try_emplace("show_body", "0");
+        lines.try_emplace("show_arms", "0");
 #if defined(_WIN32)
         // A set from a version that had the lighting on by default: off once, as vr.cfg's own
         if (lines.find(Fast::Vr::kLightingChosenKey) == lines.end()) lines["vr_lighting"] = lines["vr_shadows"] = "0";
@@ -271,8 +273,8 @@ void PutInEffect(int file) {
         int changed = 0;
         std::string waiting;
         for (const auto &[key, value] : lines) {
-            // The texture pack and the 3D models are the device's, not a file's
-            if (key == "hd_textures" || key == "models_3d") continue;
+            // The texture pack, the music files and the 3D models are the device's, not a file's
+            if (key == "hd_textures" || key == "music_2026" || key == "models_3d") continue;
 #if defined(_WIN32)
             // These settings belong to the PC, including when loading old Quest files.
             if (key == "vr_grass" || key == "vr_reflections") continue;

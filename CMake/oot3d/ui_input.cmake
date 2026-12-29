@@ -6,6 +6,7 @@ add_subdirectory(tools/oot3d/ui_contract EXCLUDE_FROM_ALL)
 
 add_library(oot3d_ui_topscreen STATIC EXCLUDE_FROM_ALL
     tools/oot3d/ui_topscreen/oot3d_native_font_coverage.cpp
+    tools/oot3d/ui_topscreen/oot3d_native_font_strokes.cpp
     tools/oot3d/ui_topscreen/oot3d_native_font_upscale.cpp
     tools/oot3d/ui_topscreen/oot3d_top_screen_button_labels.cpp
     tools/oot3d/ui_topscreen/oot3d_top_screen_config.cpp
@@ -51,6 +52,13 @@ add_executable(oot3d_native_font_upscale_tests EXCLUDE_FROM_ALL
     tools/oot3d/ui_topscreen/oot3d_native_font_upscale_tests.cpp)
 target_compile_features(oot3d_native_font_upscale_tests PRIVATE cxx_std_20)
 set_property(TARGET oot3d_native_font_upscale_tests PROPERTY FOLDER Tests)
+
+add_executable(oot3d_native_font_strokes_tests EXCLUDE_FROM_ALL
+    tools/oot3d/ui_topscreen/oot3d_native_font_strokes.cpp
+    tools/oot3d/ui_topscreen/oot3d_native_font_upscale.cpp
+    tools/oot3d/ui_topscreen/oot3d_native_font_strokes_tests.cpp)
+target_compile_features(oot3d_native_font_strokes_tests PRIVATE cxx_std_20)
+set_property(TARGET oot3d_native_font_strokes_tests PROPERTY FOLDER Tests)
 
 add_executable(oot3d_game_language_tests EXCLUDE_FROM_ALL
     tools/oot3d/native_game_runtime/oot3d_game_language.cpp

@@ -156,6 +156,7 @@ bool NativeA32DspHle::ProcessFrame(
                 read.adpcm_coefficients.coeff[sourceIndex]);
         if (spatial != nullptr && sourceIndex < NativeDspSpatialVoices::Count) {
             spatial->Live[sourceIndex] = false;
+            if (spatial->Silent[sourceIndex]) continue;
             if (spatial->NarrowStereo[sourceIndex]) {
                 if (!haveAmbience) {
                     ambience = {};

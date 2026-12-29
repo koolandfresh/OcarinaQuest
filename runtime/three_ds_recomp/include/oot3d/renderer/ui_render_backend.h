@@ -35,6 +35,16 @@ class UiRenderBackend {
     virtual uint32_t CreateUiTexture(std::span<const uint8_t> rgba8,
                                      uint16_t width, uint16_t height,
                                      std::string* error = nullptr) = 0;
+    // A texture drawn much smaller than it is (a font's letters): `lowerLevels` holds its half, quarter
+    // ... size copies one after the other, and it is sampled from the one that fits the size drawn. A
+    // backend without them samples the texture itself.
+    virtual uint32_t CreateUiTextureWithLevels(std::span<const uint8_t> rgba8, uint16_t width, uint16_t height,
+                                               std::span<const uint8_t> lowerLevels, uint32_t levels,
+                                               std::string* error = nullptr) {
+        (void)lowerLevels;
+        (void)levels;
+        return CreateUiTexture(rgba8, width, height, error);
+    }
     virtual void DeleteUiTexture(uint32_t textureId) noexcept = 0;
     virtual bool DrawUiTriangles(std::span<const UiOverlayVertex> vertices,
                                  uint32_t textureId,

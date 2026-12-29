@@ -132,21 +132,24 @@ class SwingGate {
 // hand - but can never open a window alone: the hand must make `handFloor` of the speed and of the distance.
 // One swing a stroke: the stroke is over when the hand slows under `endSpeed` or turns back against it; the
 // caller's hit window ends there too, and no new swing begins while that window is still open.
-// Input is tracking-space metres. Camera motion cannot create a swing.
+// Input is tracking-space metres. Camera motion cannot create a swing. With the head's place given (`body`), a hand
+// carried along by the player - a step, a lean, a duck - is no swing either: to begin one, the hand must also make the
+// speed and the distance relative to the head. The lesser of the two counts, so that a look round (the head moves, the
+// hand rests) begins none.
 struct HandSwingTuning {
-    float speed = 1.0f;       // m/s the swing must reach (the hand's, plus the tip's share)
+    float speed = 1.3f;       // m/s the swing must reach (the hand's, plus the tip's share)
     double time = .04;        // ... and hold for this long
-    float distance = .15f;    // metres travelled in the stroke (the hand's, plus the tip's share)
+    float distance = .20f;    // metres travelled in the stroke (the hand's, plus the tip's share)
     float endSpeed = .3f;     // the hand slower than this: the stroke is over
     float handFloor = .6f;    // the share of `speed` and of `distance` the hand must make by itself
     float tipShare = .25f;    // how much of the tip's speed and travel beyond the hand's is added
     double cooldown = .25;    // seconds from one swing's start to the next
 };
 class HandSwingGate {
-    MotionHistory handHistory, tipHistory;
-    MotionPoint last{}, strokeHand{}, strokeTip{};
+    MotionHistory handHistory, tipHistory, bodyHistory;
+    MotionPoint last{}, strokeHand{}, strokeTip{}, strokeBody{};
     uint64_t epoch = 0;
-    bool have = false, spent = false;
+    bool have = false, spent = false, haveBody = false;
     double lastSwing = -100, movingSince = -1;
     float direction[3] = {};
 
@@ -158,6 +161,7 @@ class HandSwingGate {
     float handSpeed = 0, tipSpeed = 0;   // m/s, now
     float speed = 0;                     // the swing's: the hand's plus the tip's share
     float handTravel = 0, travel = 0;    // metres in this stroke: the hand's own, and with the tip's share
+    float ownSpeed = 0, ownTravel = 0;   // the hand's, or what is left of it relative to the head if that is less
     bool over = true;                    // the stroke is over now (the hand slow, or turned back)
     bool ended = true;                   // ... the last swing's stroke has been over since it began: its window ends
     unsigned serial = 0;
@@ -165,9 +169,10 @@ class HandSwingGate {
     void Reset() {
         handHistory.Reset();
         tipHistory.Reset();
-        have = spent = false;
+        bodyHistory.Reset();
+        have = spent = haveBody = false;
         movingSince = -1;
-        handSpeed = tipSpeed = speed = handTravel = travel = 0;
+        handSpeed = tipSpeed = speed = handTravel = travel = ownSpeed = ownTravel = 0;
         ended = true;
         over = true;
     }
@@ -176,9 +181,10 @@ class HandSwingGate {
         epoch = generation;
         lastSwing = std::isfinite(previousClock) && std::isfinite(now) ? now + (lastSwing - previousClock) : -100;
     }
-    // True once as a swing begins. windowOpen: the caller's hit window of the last swing is still open.
+    // True once as a swing begins. windowOpen: the caller's hit window of the last swing is still open. body: the
+    // head's place at the hand's time, none when it is not known.
     bool Update(MotionPoint hand, MotionPoint tip, uint64_t generation, bool valid, bool windowOpen,
-                const HandSwingTuning& tuning) {
+                const HandSwingTuning& tuning, const MotionPoint* body = nullptr) {
         if (!valid || !std::isfinite(hand.time) || !std::isfinite(hand.x) || !std::isfinite(hand.y) ||
             !std::isfinite(hand.z) || !std::isfinite(tip.x) || !std::isfinite(tip.y) || !std::isfinite(tip.z)) {
             Reset();
@@ -195,12 +201,30 @@ class HandSwingGate {
         epoch = generation;
         if (!have)
             strokeHand = hand, strokeTip = tip;
+        // The head: not known, it counts as resting. Found or found again in mid-stroke, it is measured from there.
+        MotionPoint head{};
+        if (body != nullptr && std::isfinite(body->x) && std::isfinite(body->y) && std::isfinite(body->z)) {
+            head = *body;
+            head.time = hand.time;
+            if (!haveBody)
+                bodyHistory.Reset(), strokeBody = head;
+            haveBody = true;
+            bodyHistory.Push(head, generation);
+        } else {
+            haveBody = false;
+        }
         handHistory.Push(hand, generation);
         tipHistory.Push(tip, generation);
         const auto vh = handHistory.Velocity(), vt = tipHistory.Velocity();
         handSpeed = std::sqrt(vh[0] * vh[0] + vh[1] * vh[1] + vh[2] * vh[2]);
         tipSpeed = std::sqrt(vt[0] * vt[0] + vt[1] * vt[1] + vt[2] * vt[2]);
-        speed = handSpeed + tuning.tipShare * std::max(0.f, tipSpeed - handSpeed);
+        ownSpeed = handSpeed;
+        if (haveBody) {
+            const auto vb = bodyHistory.Velocity();
+            const float x = vh[0] - vb[0], y = vh[1] - vb[1], z = vh[2] - vb[2];
+            ownSpeed = std::min(handSpeed, std::sqrt(x * x + y * y + z * z));
+        }
+        speed = ownSpeed + tuning.tipShare * std::max(0.f, tipSpeed - handSpeed);
         last = hand;
         have = true;
         // The stroke: over when the hand is slow, or (a swing made) goes back against it
@@ -209,19 +233,25 @@ class HandSwingGate {
         over = slow || back;
         if (over) {
             ended = true;
-            strokeHand = hand, strokeTip = tip;
+            strokeHand = hand, strokeTip = tip, strokeBody = head;
             movingSince = -1;
             spent = false;
-        } else if (handSpeed >= tuning.handFloor * tuning.speed && speed >= tuning.speed) {
+        } else if (ownSpeed >= tuning.handFloor * tuning.speed && speed >= tuning.speed) {
             if (movingSince < 0)
                 movingSince = hand.time;
         } else {
             movingSince = -1;
         }
         handTravel = Distance(hand, strokeHand);
-        travel = handTravel + tuning.tipShare * std::max(0.f, Distance(tip, strokeTip) - handTravel);
+        ownTravel = handTravel;
+        if (haveBody) {
+            const float x = hand.x - strokeHand.x - (head.x - strokeBody.x), y = hand.y - strokeHand.y - (head.y - strokeBody.y),
+                        z = hand.z - strokeHand.z - (head.z - strokeBody.z);
+            ownTravel = std::min(handTravel, std::sqrt(x * x + y * y + z * z));
+        }
+        travel = ownTravel + tuning.tipShare * std::max(0.f, Distance(tip, strokeTip) - handTravel);
         if (!spent && !windowOpen && movingSince >= 0 && hand.time - movingSince >= tuning.time &&
-            handTravel >= tuning.handFloor * tuning.distance && travel >= tuning.distance &&
+            ownTravel >= tuning.handFloor * tuning.distance && travel >= tuning.distance &&
             hand.time - lastSwing >= tuning.cooldown) {
             const float length = std::max(handTravel, 1e-6f);
             direction[0] = (hand.x - strokeHand.x) / length;
@@ -230,7 +260,7 @@ class HandSwingGate {
             spent = true;
             swingBegan = strokeHand.time;
             ended = false;
-            strokeHand = hand, strokeTip = tip;
+            strokeHand = hand, strokeTip = tip, strokeBody = head;
             movingSince = -1;
             lastSwing = hand.time;
             ++serial;

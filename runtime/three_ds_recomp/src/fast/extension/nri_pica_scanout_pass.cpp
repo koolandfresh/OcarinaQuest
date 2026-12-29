@@ -503,6 +503,15 @@ bool NriPicaScanoutPass::Execute(
             mImpl->Core->CmdSetScissors(*command, &scissor, 1);
             mImpl->Core->CmdDraw(*command, draw);
         }
+        if (desc.Again && desc.AgainScissor.extent.width != 0U && desc.AgainScissor.extent.height != 0U) {
+            const nri::Viewport again{desc.AgainViewport[0], desc.AgainViewport[1], desc.AgainViewport[2],
+                                      desc.AgainViewport[3], 0.0F, 1.0F, true};
+            const nri::Rect scissor = toRect(desc.AgainScissor.offset.x, desc.AgainScissor.offset.y,
+                                             desc.AgainScissor.extent.width, desc.AgainScissor.extent.height);
+            mImpl->Core->CmdSetViewports(*command, &again, 1);
+            mImpl->Core->CmdSetScissors(*command, &scissor, 1);
+            mImpl->Core->CmdDraw(*command, draw);
+        }
     }
     mImpl->Core->CmdEndRendering(*command);
 

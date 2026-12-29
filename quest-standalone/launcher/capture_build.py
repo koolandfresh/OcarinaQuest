@@ -53,7 +53,7 @@ assert 'bindings.back()' in bindings and 'nativeDrawPush.size' in push
 (out/'standalone_base_layout.inc').write_text(bindings+push)
 pipelines = compile_unit('gfx_vulkan_pica_pipelines.cpp','',[
     ('namespace Fast {','namespace Fast {\n#include "lighting_layout.h"'),
-    ('    const auto makeEye = [&]', '    StandaloneLightingLayout lighting{mDevice};\n    const auto makeEye = [&]'),
+    ('    const auto makeEyeForm = [&]', '    StandaloneLightingLayout lighting{mDevice};\n    const auto makeEyeForm = [&]'),
     ('            parts.Vertex = module(item.Descriptor.VertexSpirv);',
      '''            const bool pointShadow = Extension::HasPicaShaderInstrumentationFeature(
                 entry.AppliedFeatures, Extension::PicaShaderInstrumentationFeature::PointShadowLighting);

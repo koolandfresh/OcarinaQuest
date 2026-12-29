@@ -388,6 +388,31 @@ std::optional<std::array<float, 8>> ReadVrDialoguePage(MemoryBus &memory) {
     return gTalk.Page;
 }
 
+std::optional<std::array<float, 4>> ReadVrMessageBox(MemoryBus &memory) {
+    const uint32_t window = kMessages + kMessageWindow;
+    uint8_t open = 0U, shown = 0U, visible = 0U, drawn = 0U, state = 0U;
+    if (!memory.Read8(kMessages + kMessageOpen, &open) || !memory.Read8(kMessages + kMessageShown, &shown) ||
+        !memory.Read8(kMessages + kMessageVisible, &visible) || !memory.Read8(window + 4U, &drawn) ||
+        !memory.Read8(kMessages + kMessageState, &state) || open == 0U || shown == 0U || visible == 0U || drawn == 0U || state == 0U)
+        return std::nullopt;
+    Bounds bounds;
+    float at[2], scale[2];
+    if (const uint32_t box = Entry(memory, window, kEntryBox); EntryVisible(memory, box) && EntryPlace(memory, box, at, scale))
+        bounds.Add(at[0] - kBoards[0] * scale[0], at[1] - kBoards[1] * scale[1], at[0] + kBoards[0] * scale[0], at[1] + kBoards[1] * scale[1]);
+    // The mark that waits for A is beside the box, not in it
+    if (const uint32_t mark = Entry(memory, window, kEntryMark); EntryPlace(memory, mark, at))
+        bounds.Add(at[0] - kMarkReach, at[1] - kMarkReach, at[0] + kMarkReach, at[1] + kMarkReach);
+    // (some messages have no box, only letters)
+    if (uint32_t letters = 0U; EntryVisible(memory, Entry(memory, window, kEntryLetters)) && memory.Read32(kMessages + kMessageGlyphs, &letters))
+        (void)LetterBounds(memory, window, letters, &bounds);
+    if (bounds.Right - bounds.Left <= 2.0F * kMarkReach) return std::nullopt;   // No box and no letters
+    constexpr float kAround = 5.0F;   // (the box's soft edge)
+    const float left = std::max(0.0F, std::floor(bounds.Left - kAround)), right = std::min(400.0F, std::ceil(bounds.Right + kAround));
+    const float top = std::max(0.0F, std::floor(bounds.Top - kAround)), bottom = std::min(240.0F, std::ceil(bounds.Bottom + kAround));
+    if (!(right - left >= 24.0F) || !(bottom - top >= 20.0F)) return std::nullopt;
+    return std::array<float, 4>{left, top, right - left, bottom - top};
+}
+
 bool VrDialogueOnWood() { return gTalk.Used && gTalk.Wood; }
 
 void BeginVrDialogueDraw(MemoryBus &memory, uint32_t window) {

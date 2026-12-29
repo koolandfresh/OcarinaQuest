@@ -122,6 +122,16 @@ to compress save states. Zstandard is dual-licensed upstream under BSD and
 GPL-2.0; TriAevum uses it under the BSD license, copyright Meta Platforms, Inc.
 and affiliates. Its notice is in `LICENSES/zstd-BSD-3-Clause.txt`.
 
+## Opus
+
+The runtime links [Opus](https://opus-codec.org/) 1.6.1 (release archive SHA-256
+`6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1`) statically
+to decode those of the player's own music files that are stored in it. Opus is
+licensed under the 3-Clause BSD license, copyright Xiph.Org, Skype Limited,
+Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark
+Borgerding, Erik de Castro Lopo, Mozilla and Amazon. Its notice is in
+`LICENSES/Opus-BSD-3-Clause.txt`.
+
 ## NVIDIA NRI
 
 The primary renderer uses

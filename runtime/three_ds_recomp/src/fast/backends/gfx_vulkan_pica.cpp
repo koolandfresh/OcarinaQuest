@@ -172,6 +172,10 @@ void GfxRenderingAPIVulkan::DestroyNativePicaShaderResources() {
                 vkDestroyShaderModule(
                     mDevice, shader.FragmentShader, nullptr);
             }
+            if (shader.HandDepthFragmentShader != VK_NULL_HANDLE) {
+                vkDestroyShaderModule(
+                    mDevice, shader.HandDepthFragmentShader, nullptr);
+            }
         }
         cache.clear();
     };
@@ -3385,7 +3389,7 @@ GfxRenderingAPIVulkan::LoadClearMode GfxRenderingAPIVulkan::LoadClears() noexcep
 Extension::RenderExtent GfxRenderingAPIVulkan::NativePicaTargetExtent(const NativePicaRenderTargetKey& key) const noexcept {
     const float scale = NativePicaTargetScale(key);
     auto extent = Extension::ResolveNativePicaRenderExtent({key.Width, key.Height}, NativeTopScreenOutputExtent(), scale);
-    if (scale < mInternalResolutionScale) {
+    if (scale != mInternalResolutionScale) {
         extent.Width = (extent.Width + 15U) & ~15U;
         extent.Height = (extent.Height + 15U) & ~15U;
     }
@@ -3395,6 +3399,11 @@ Extension::RenderExtent GfxRenderingAPIVulkan::NativePicaTargetExtent(const Nati
 float GfxRenderingAPIVulkan::NativePicaTargetScale(const NativePicaRenderTargetKey& key) const noexcept {
     // TRIAEVUM_VR_HALF_TARGETS=0: every target at the internal scale; =ns1 / =ns4: only the
     // canonical one / only the HUD's (comparisons)
+    if (key.RenderTargetNamespace == Vr::kDialogueRenderTargetNamespace && Extension::IsNativeTopScreenTarget({key.Width, key.Height})) {
+        const auto output = NativeTopScreenOutputExtent();
+        if (output.Width != 0U)
+            return std::clamp(static_cast<float>(Vr::kDialogueTargetWidth) / static_cast<float>(output.Width), 0.4F, 2.0F);
+    }
     static const int halfTargets = [] {
         const char* value = std::getenv("TRIAEVUM_VR_HALF_TARGETS");
         if (value == nullptr) return 3;

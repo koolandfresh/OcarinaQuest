@@ -22,6 +22,9 @@ void UpdateVrDialogue(Oot3dNativeGame::NativeA32Process &process);
 // picture that belongs to it. Nothing: no page, or the game's own box.
 [[nodiscard]] std::optional<std::array<float, 8>> ReadVrDialoguePage(oot3d::recomp::a32::MemoryBus &memory);
 
+// The part of the top screen the game's own message box takes now, where no page is for the bubble: x, y, width, height
+[[nodiscard]] std::optional<std::array<float, 4>> ReadVrMessageBox(oot3d::recomp::a32::MemoryBus &memory);
+
 // Whether that page is a sign's, on the game's wooden boards
 [[nodiscard]] bool VrDialogueOnWood();
 

@@ -14,6 +14,7 @@
   <a href="#before-you-start">Requirements</a> &nbsp; · &nbsp;
   <a href="#quest-3">Quest setup</a> &nbsp; · &nbsp;
   <a href="#windows-pcvr">PCVR setup</a> &nbsp; · &nbsp;
+  <a href="#the-2026-soundtrack">2026 soundtrack</a> &nbsp; · &nbsp;
   <a href="#controls">Controls</a> &nbsp; · &nbsp;
   <a href="#randomizer">Randomizer</a>
 </p>
@@ -39,6 +40,8 @@ Please note - I do not use discord or social media. I have a reddit account for 
 
 - **Ocarina of Time in full VR.** A VR port that's designed carefully for the best possible experience, using the updated 3DS version rather than the comparatively dated N64 original.
 
+- **The 2026 soundtrack** - play the music of the 2026 Ocarina of Time from your own copy of its files, on both Quest 3 and PCVR. It follows the time of day and builds as you climb Ganon's Tower. [Watch the preview](https://youtu.be/MKH4Ns7iSCo)
+
 - **120hz** on the Quest 3 and PCVR. On the Quest 3, the game draws up to 60 frames a second and Meta's SpaceWarp generates the rest.
 
 - **Fully explorable market/town** The town/market in both eras is now in full first person view, with adjustments made to finish incomplete buildings. The temple of time courtyard/market is now seamless. On the Quest 3 version, I've had to move some NPCs to the back alley and drawbridge area to reduce the hit on framerate. On PCVR, everyone is in their original spots in the Market. The Castle Courtyard stealth area is now also in first person.
@@ -55,6 +58,8 @@ Please note - I do not use discord or social media. I have a reddit account for 
 
 - **Rewritten text in all languages for new controls** - all text referring to 3DS controls has been rewritten for the new VR controls. Choose any language in your copy of the game under **Settings > Gameplay > Language**. Menus are currently English only.
 
+- **Dialogue made for VR** - what people say appears in a bubble beside them. The letters are redrawn to stay sharp at the size you see them in a headset, along with the text on signs and in the menus.
+
 - **Master Quest**, complete with a mirrored world, accessible from the start
 
 - **New areas...and new enemies!** There's a suspicious golden gauntlet boulder in Hyrule Field now, what could be under it?!
@@ -69,9 +74,53 @@ Please note - I do not use discord or social media. I have a reddit account for 
 
 - **Motion based climbing** - you can manually climb vines and ladders using the VR controllers (or walk towards it and keep walking to climb with the analog stick)
 
+- **Link's body and arms** - look down and see all of Link, if you want to. Each has its own switch in the menu, and both are off by default.
+
 - **Brand new menus designed for VR** and two item selection wheels (one for gear, one for weapons, per age)
 
 - **VR Gestures**  Draw the sword and bow/slingshot (draw from behind your shoulders), change boots (touch your boots and press both triggers) and use the ocarina (raise the controller to near your mouth and press trigger) without using menus. 
+
+## The 2026 soundtrack
+
+From version 1.4.0, OcarinaQuest can play the music of the 2026 Ocarina of Time in place of the 3DS music, on Quest 3 and Windows PCVR. It plays the 2026 game's own `.bwav` files exactly as they are, with no conversions, re-recordings or fan versions.
+
+**The music files have to be extracted from your own copy of the 2026 game.** OcarinaQuest does not include them or download them for you, and I won't help you find them.
+
+[![Preview of the 2026 soundtrack in OcarinaQuest](https://img.youtube.com/vi/MKH4Ns7iSCo/hqdefault.jpg)](https://youtu.be/MKH4Ns7iSCo)
+
+**[Watch the soundtrack preview on YouTube](https://youtu.be/MKH4Ns7iSCo)**
+
+All 85 pieces of music in the 3DS game have a counterpart, from the title screen to the credits. The new soundtrack is made of many short parts, which OcarinaQuest puts together as you play:
+
+- **The time of day.** The music changes as the day does:
+
+  | Area | Morning | Day | Evening | Night |
+  |---|:---:|:---:|:---:|:---:|
+  | Kakariko Village | ✓ | ✓ | ✓ | ✓ |
+  | Kokiri Forest | ✓ | ✓ | ✓ | ✓ |
+  | Gerudo Valley and Gerudo's Fortress | ✓ | ✓ | ✓ | ✓ |
+  | The Market | ✓ | ✓ | ✓ | |
+
+  Kakariko, Kokiri Forest and the Gerudo areas are silent at night on the 3DS. Here they have their own night music. Lon Lon Ranch also has its own opening in the morning.
+- **Ganon's Tower.** The organ and the orchestra have a separate part for each stage of the climb. The music builds as you go up and thins out again if you go back down.
+- **Malon's song.** Walk up to her at Lon Lon Ranch and her voice takes over the tune from the instruments.
+- **Link's age and the place.** Shops, Zora's Domain, the Temple of Time and others play the version made for that shop, or for Link as a child or an adult.
+
+### Adding the music
+
+The files the game uses take up about 600 MB. Keep their original names. If you're not sure which ones you need, copy them all: the game ignores the rest.
+
+**Windows PCVR:** put the `.bwav` files in a folder named `Music` next to `OcarinaQuest-VR.exe`, then restart the game.
+
+**Quest 3:**
+
+1. Start the game once, then close it.
+2. Connect the headset with a USB cable, and allow file access when the headset asks.
+3. On your computer, open the headset's storage and go to `Android/data/org.ocarinaquest.release/files`.
+4. Make a folder there named `Music` and copy the `.bwav` files into it.
+5. Start the game again.
+
+The new music plays by itself once the files are there. Turn it on or off under **Settings > Sound > 2026 music**. Any piece without its files plays the 3DS music instead.
 
 ## Original or expanded content
 
@@ -181,6 +230,8 @@ With regards to gameplay, the main issue I had was that many gameplay elements i
 
 - Link's feet are always visible. This is a deliberate design choice, and is not optional. Firstly, the game relies on you knowing precisely where you are on platforms, especially thin ones. And so you should - otherwise you do not have a good time in the Fire Temple. Secondly, you need to see what boots are equipped. The 3DS version also has built in change animations.
 
+- From version 1.4.0, you can also show Link's body and arms. **Show Link's body** and **Show Link's arms** are under **Settings > Movement**, and you can use either one or both. They are off by default, because no headset knows where your elbows and hips are, so the game has to work out their position from your head and hands.
+
 ## Before you start
 
 Use an **unmodified, decrypted European copy** of *Ocarina of Time 3D*. Both installers accept either of these inputs.
@@ -260,6 +311,7 @@ Back up your saves before changing devices or removing an installation.
 | PCVR cannot find my headset | Start your headset software, check the active OpenXR runtime and relaunch the game. |
 | The view is off-centre | Face forward in your usual playing position and click the left stick. |
 | Windows setup reports modified files | Keep the existing installation intact and choose a separate empty folder for a clean install. |
+| The 2026 music does not play | Check that the `.bwav` files are in the `Music` folder with their original names, then restart the game. **2026 music** can only be switched on in **Settings > Sound** when the game has found them. |
 
 If you report a problem, include the OcarinaQuest version, headset, area, quest mode and steps to reproduce it. For a randomizer issue, include your share code. Please keep game files and personal data out of reports.
 

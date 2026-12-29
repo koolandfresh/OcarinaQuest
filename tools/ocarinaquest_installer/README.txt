@@ -1,4 +1,4 @@
-OcarinaQuest Installer  /  Windows x64  /  Version 1.3.14
+OcarinaQuest Installer  /  Windows x64  /  Version 1.4.0
 By koolandfresh  /  github.com/koolandfresh/OcarinaQuest
 
 The Windows x64 installer includes the .NET 8 Desktop Runtime.
@@ -47,6 +47,15 @@ You can copy the whole unpacked pack or only its texture folder.
 The game looks for the pack when it starts. Settings > Graphics >
 HD textures turns it on and off. A 4K pack uses more video memory than
 a 1080p pack. Updating leaves the Textures folder in place.
+
+2026 music
+OcarinaQuest can play the music of the 2026 Ocarina of Time in place of
+the 3DS music. You need its .bwav files, extracted from your own copy of
+that game. No music is included. After installing, create a folder named
+Music beside OcarinaQuest-VR.exe and copy the files into it with their
+original names. The game looks for them when it starts. Settings > Sound >
+2026 music turns them on and off. A piece without its files keeps the 3DS
+music. Updating leaves the Music folder in place.
 
 3D models
 Fences, ladders, railings, bars and vines are 3D models built from your

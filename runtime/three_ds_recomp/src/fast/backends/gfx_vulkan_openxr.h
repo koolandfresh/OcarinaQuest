@@ -73,6 +73,9 @@ bool HudFramebuffer(VkFramebuffer* framebuffer, VkExtent2D* extent, bool imgui =
 bool HudImage(VkImage* image, VkImageView* view, VkFormat* format, VkExtent2D* extent);
 // The HUD panel's part of the HUD image (its top; the item wheel's square is below it).
 bool HudPanelExtent(VkExtent2D* extent);
+// Render thread: a dialogue page's larger copy is in the HUD image, at this place (pixels) and this many times larger
+// than on the panel, where its corner is at `panelX`, `panelY`. Until the image is next cleared.
+void NoteHudWords(float x, float y, float width, float height, float scale, float panelX, float panelY);
 // Render thread, at the start of a frame's command buffer (outside a render pass): clears the
 // HUD to transparent and leaves it in PRESENT_SRC for the overlay pass.
 void HudBeginFrame(VkCommandBuffer command);

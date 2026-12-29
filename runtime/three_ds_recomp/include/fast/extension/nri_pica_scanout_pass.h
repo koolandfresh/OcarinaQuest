@@ -54,6 +54,11 @@ struct NriPicaScanoutDesc {
     // in the presentable state its last frame left it in, so it is loaded, not cleared - on a tile-based
     // GPU a pass that draws little straight into the image then touches the scissors' pixels only.
     bool KeepTarget = false;
+    // The same picture a second time in the same pass, at another place and size, cut to its own scissor (VR: a
+    // dialogue page's larger copy under the HUD panel)
+    bool Again = false;
+    float AgainViewport[4] = {};   // x, y, width, height
+    VkRect2D AgainScissor{};
 };
 
 class NriPicaScanoutPass final {

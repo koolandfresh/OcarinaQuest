@@ -35,6 +35,7 @@ struct NativeDspSpatialVoices {
     static constexpr size_t Frames = 160;
     std::array<bool, Count> NarrowStereo{}; // in: tame wide stereo ambience before adding other sounds
     std::array<bool, Count> Spatial{};      // in
+    std::array<bool, Count> Silent{};       // in: runs as ever, left out of the mix
     std::array<float, Count> SendScale{};   // in (1: as the game sends)
     std::array<bool, Count> Live{};         // out: the source played this frame
     std::array<std::array<float, Frames>, Count> Mono{};   // out: the game's dry levels and master volume applied

@@ -640,6 +640,7 @@ if (TARGET oot3d_native_a32_aot OR TARGET oot3d_native_whole_aot OR
         tools/oot3d/native_game_runtime/oot3d_vr_dialogue_bubble.cpp
         tools/oot3d/native_game_runtime/oot3d_vr_speaker_head.cpp
         tools/oot3d/native_game_runtime/oot3d_vr_sound.cpp
+        tools/oot3d/native_game_runtime/oot3d_vr_music.cpp
         tools/oot3d/native_game_runtime/oot3d_vr_audio3d.cpp
         tools/oot3d/native_game_runtime/oot3d_vr_audio3d_ears.cpp
         tools/oot3d/native_game_runtime/sadie_hrtf/sadie_hrtf_data.cpp
@@ -678,6 +679,22 @@ if (TARGET oot3d_native_a32_aot OR TARGET oot3d_native_whole_aot OR
         tools/oot3d/native_game_runtime/oot3d_in_game_menu.cpp
         tools/oot3d/native_game_runtime/oot3d_hud_button_labels.cpp
         tools/oot3d/native_game_runtime/oot3d_graphics_settings_schedule.cpp)
+    # Opus (BSD) reads part of the player's own music files (oot3d_vr_music.h). Static; offline builds provide
+    # FETCHCONTENT_SOURCE_DIR_OPUS like the other packages.
+    if(NOT TARGET opus)
+        include(FetchContent)
+        foreach(option SHARED_LIBRARY TESTING PROGRAMS)
+            set(OPUS_BUILD_${option} OFF CACHE BOOL "" FORCE)
+        endforeach()
+        foreach(option INSTALL_PKG_CONFIG_MODULE INSTALL_CMAKE_CONFIG_MODULE FORTIFY_SOURCE STACK_PROTECTOR)
+            set(OPUS_${option} OFF CACHE BOOL "" FORCE)
+        endforeach()
+        FetchContent_Declare(opus
+            URL https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz
+            URL_HASH SHA256=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1)
+        FetchContent_MakeAvailable(opus)
+    endif()
+    target_link_libraries(oot3d_native_game PRIVATE opus)
     set_source_files_properties(titles/oot3d/gameplay/oot3d_native_actor_interactions.cpp
         PROPERTIES INCLUDE_DIRECTORIES "${CMAKE_CURRENT_SOURCE_DIR}/tools/oot3d/decomp_support/include")
     # The title sessions this build contains (triaevum_title_session.h).

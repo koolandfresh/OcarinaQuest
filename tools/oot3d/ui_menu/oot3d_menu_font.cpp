@@ -124,6 +124,31 @@ float MeasureCodepoints(FontStyle font, float size, const std::vector<std::uint3
     return width;
 }
 
+// Drawn at a third of the atlas's size and less, a letter sampled from the atlas itself misses most of
+// its texels, and its strokes come out ragged and uneven. The border between the letters (the generator's
+// PADDING) keeps them apart down to the last of these copies.
+constexpr std::uint8_t kFontLevels = 2;
+
+void AppendSmallerCopies(oot3d::ui::UiTexturePixels& pixels, std::uint8_t levels) {
+    std::vector<std::uint8_t> above = pixels.rgba8;
+    std::uint32_t width = pixels.width, height = pixels.height;
+    for (; pixels.levels < levels && width >= 2U && height >= 2U; ++pixels.levels) {
+        const std::uint32_t w = width / 2U, h = height / 2U;
+        std::vector<std::uint8_t> copy(static_cast<std::size_t>(w) * h * 4U, 0xFFU);
+        for (std::uint32_t y = 0; y < h; ++y)
+            for (std::uint32_t x = 0; x < w; ++x) {
+                const auto alpha = [&](std::uint32_t dx, std::uint32_t dy) -> std::uint32_t {
+                    return above[(static_cast<std::size_t>(y * 2U + dy) * width + x * 2U + dx) * 4U + 3U];
+                };
+                copy[(static_cast<std::size_t>(y) * w + x) * 4U + 3U] =
+                    static_cast<std::uint8_t>((alpha(0, 0) + alpha(1, 0) + alpha(0, 1) + alpha(1, 1) + 2U) / 4U);
+            }
+        pixels.lower_levels.insert(pixels.lower_levels.end(), copy.begin(), copy.end());
+        above = std::move(copy);
+        width = w, height = h;
+    }
+}
+
 std::string EncodeLabel(const std::vector<std::uint32_t>& label) {
     std::string out;
     for (const auto code : label) EncodeUtf8(code, out);
@@ -212,13 +237,16 @@ float AppendText(std::vector<oot3d::ui::UiPrimitive>& output, const TextStyle& s
                 primitive.role = oot3d::ui::UiPrimitiveRole::PauseText;
                 primitive.texture.semantic_name =
                     std::string(style.Font == FontStyle::Heading ? kHeadingFontTexture : kBodyFontTexture);
-                primitive.destination = {pen + static_cast<float>(glyph->Left) * scale,
-                                         baselineY + static_cast<float>(glyph->Top) * scale,
-                                         static_cast<float>(glyph->Width) * scale,
-                                         static_cast<float>(glyph->Height) * scale};
-                primitive.uv = {static_cast<float>(glyph->X) / atlasWidth, static_cast<float>(glyph->Y) / atlasHeight,
-                                static_cast<float>(glyph->Width) / atlasWidth,
-                                static_cast<float>(glyph->Height) / atlasHeight};
+                // With some of the empty border round the letter, so that its own edge is never cut off
+                const float border = static_cast<float>(atlas.Border);
+                primitive.destination = {pen + (static_cast<float>(glyph->Left) - border) * scale,
+                                         baselineY + (static_cast<float>(glyph->Top) - border) * scale,
+                                         (static_cast<float>(glyph->Width) + 2.0F * border) * scale,
+                                         (static_cast<float>(glyph->Height) + 2.0F * border) * scale};
+                primitive.uv = {(static_cast<float>(glyph->X) - border) / atlasWidth,
+                                (static_cast<float>(glyph->Y) - border) / atlasHeight,
+                                (static_cast<float>(glyph->Width) + 2.0F * border) / atlasWidth,
+                                (static_cast<float>(glyph->Height) + 2.0F * border) / atlasHeight};
                 primitive.color = style.Color;
                 primitive.layer = style.Layer;
                 primitive.texture_alpha_only = true;
@@ -351,6 +379,7 @@ bool MenuFontTextureProvider::Resolve(const oot3d::ui::UiTextureIdentity& identi
             return false;
         }
         cached = whiteWithCoverage(decoded, width, height);
+        AppendSmallerCopies(cached, kFontLevels);
         stbi_image_free(decoded);
     }
     pixels = cached;

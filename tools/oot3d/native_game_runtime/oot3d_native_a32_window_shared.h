@@ -167,6 +167,7 @@ inline constexpr uint64_t kVisualInterpolationRenderTargetNamespace = 2ULL;
 inline constexpr uint64_t kVrRightEyeRenderTargetNamespace = 3ULL;
 // VR's HUD panel: the top screen's UI draws alone, over a transparent target.
 inline constexpr uint64_t kVrHudRenderTargetNamespace = 4ULL;
+inline constexpr uint64_t kVrDialogueRenderTargetNamespace = 6ULL;
 inline constexpr size_t kMaximumPicaDrainPassesPerRefresh = 64U;
 inline constexpr uint32_t kMtx4x4BuildFrustum = 0x002FDE9CU;
 inline constexpr uint32_t kMtx4x4BuildOrthographicProjectionRotated = 0x00300AA8U;

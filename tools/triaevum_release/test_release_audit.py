@@ -46,6 +46,7 @@ FILES = {
     "LICENSES/SDL2-zlib.txt": ("license", b"SDL zlib test fixture\n"),
     "LICENSES/SDL-GameControllerDB-zlib.txt": ("license", b"Controller DB zlib test fixture\n"),
     "LICENSES/zstd-BSD-3-Clause.txt": ("license", b"zstd BSD test fixture\n"),
+    "LICENSES/Opus-BSD-3-Clause.txt": ("license", b"Opus BSD test fixture\n"),
     "LICENSES/Aurora-MIT.txt": ("license", b"Aurora MIT test fixture\n"),
     "resources/gamecontrollerdb.txt": ("title_neutral_resource", b"# Controller DB fixture\n"),
     "LICENSES/SingleScreen-3.0.md": ("license", b"SingleScreen 3.0 permission fixture\n"),

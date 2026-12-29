@@ -1,5 +1,7 @@
 // Combat and items in VR first person, following Majora's Mask VR (see oot3d_vr_combat.h).
 #include "oot3d_vr_randomizer_handover.h"
+#include "oot3d_vr_arms.h"
+#include "oot3d_vr_body.h"
 #include "oot3d_vr_combat.h"
 
 #include "fast/vr/vr_head.h"
@@ -278,17 +280,21 @@ void SwordForceBounds(float* weak, float* strong) {
 // hand must make `HandFloor` of both by itself. The window ends when the stroke does (the hand under `EndSpeed`, or
 // turned back), never before `WindowMin` (the game needs two drawn frames to make its first hit quad) nor after
 // `WindowMax`. No new swing begins while it is open, nor within `Cooldown` of the last one's start, so the cooldown is
-// never shorter than the window. The three strengths (SwordForceBounds) and the Biggoron Sword's heavier stroke apply
-// to the hand. The Megaton Hammer keeps its own deliberate blow on its head's travel (2.2 m/s over 45 cm, tuned for the
-// ground shake), with the hand's floor added so that no wrist alone swings it either.
+// never shorter than the window. A hand the player only carries along (a step in the room, a lean, a duck) makes no swing:
+// speed and distance must also be there relative to the head (`Body`). The three strengths (SwordForceBounds) apply to
+// the hand. The Biggoron Sword in one hand is judged where its weight lets it follow, which asks for a longer stroke by
+// itself. The Megaton Hammer keeps its own deliberate blow on its head's travel (2.2 m/s over 45 cm, tuned for the
+// ground shake), with a floor for the hand (`HammerHand` m/s) so that no wrist alone swings it either.
 // Environment switches (read once; metres, seconds, m/s):
 //   TRIAEVUM_VR_SWING_GATE=tip          the tip gate and its fixed 0.45 s window (for comparisons)
-//   TRIAEVUM_VR_SWING_SPEED=1.0         TRIAEVUM_VR_SWING_TIME=0.04        TRIAEVUM_VR_SWING_DISTANCE=0.15
+//   TRIAEVUM_VR_SWING_BODY=0            the player's own movement counts as the hand's
+//   TRIAEVUM_VR_SWING_SPEED=1.3         TRIAEVUM_VR_SWING_TIME=0.04        TRIAEVUM_VR_SWING_DISTANCE=0.20
 //   TRIAEVUM_VR_SWING_END_SPEED=0.3     TRIAEVUM_VR_SWING_HAND_FLOOR=0.6   TRIAEVUM_VR_SWING_TIP_SHARE=0.25
 //   TRIAEVUM_VR_SWING_COOLDOWN=0.25     TRIAEVUM_VR_SWING_WINDOW_MIN=0.15  TRIAEVUM_VR_SWING_WINDOW_MAX=0.6
 struct SwingRules {
-    bool Hand = true;
-    float Speed = 1.0F, Distance = 0.15F, EndSpeed = 0.3F, HandFloor = 0.6F, TipShare = 0.25F;
+    bool Hand = true, Body = true;
+    float Speed = 1.3F, Distance = 0.20F, EndSpeed = 0.3F, HandFloor = 0.6F, TipShare = 0.25F;
+    float HammerHand = 0.6F;
     double Time = 0.04, Cooldown = 0.25, WindowMin = 0.15, WindowMax = 0.6;
 };
 const SwingRules& SwingRulesNow() {
@@ -299,6 +305,7 @@ const SwingRules& SwingRulesNow() {
             return value != nullptr ? std::clamp(std::strtod(value, nullptr), low, high) : fallback;
         };
         if (const char* gate = std::getenv("TRIAEVUM_VR_SWING_GATE")) r.Hand = gate[0] != 't';
+        if (const char* body = std::getenv("TRIAEVUM_VR_SWING_BODY")) r.Body = body[0] != '0';
         r.Speed = static_cast<float>(number("TRIAEVUM_VR_SWING_SPEED", 0.1, 10.0, r.Speed));
         r.Time = number("TRIAEVUM_VR_SWING_TIME", 0.0, 0.5, r.Time);
         r.Distance = static_cast<float>(number("TRIAEVUM_VR_SWING_DISTANCE", 0.0, 2.0, r.Distance));
@@ -434,6 +441,7 @@ struct HeavySword {
     float Weight = 0.0F;   // 0 two hands (or none) .. 1 one hand
     float Position[3] = {};
     float Orientation[4] = {0.0F, 0.0F, 0.0F, 1.0F};
+    float Head[3] = {};    // The head's place, lagging as the grip does: a step carries both alike
     // Both hands on it: where the other hand holds the hilt (tracking space) - a hand's width below the sword hand
     // along it, toward the pommel.
     bool AnchorValid = false;
@@ -459,13 +467,14 @@ void HeavySwordUpdate(Fast::Vr::HandSample* sample) {
     const double dt = h.Valid ? std::clamp(sample->Time - h.Time, 0.0, 0.1) : 0.0;
     h.Time = sample->Time;
     if (!h.Valid) {
-        for (int axis = 0; axis < 3; ++axis) h.Position[axis] = grip.Position[axis];
+        for (int axis = 0; axis < 3; ++axis) h.Position[axis] = grip.Position[axis], h.Head[axis] = sample->Head[axis];
         for (int axis = 0; axis < 4; ++axis) h.Orientation[axis] = grip.Orientation[axis];
         h.Valid = true;
     }
     const float tau = 0.02F + 0.13F * h.Weight;
     const float k = dt > 0.0 ? 1.0F - std::exp(-static_cast<float>(dt) / tau) : 1.0F;
     for (int axis = 0; axis < 3; ++axis) h.Position[axis] += (grip.Position[axis] - h.Position[axis]) * k;
+    for (int axis = 0; axis < 3; ++axis) sample->Head[axis] = h.Head[axis] += (sample->Head[axis] - h.Head[axis]) * k;
     float dot = 0.0F;
     for (int axis = 0; axis < 4; ++axis) dot += h.Orientation[axis] * grip.Orientation[axis];
     const float sign = dot < 0.0F ? -1.0F : 1.0F;
@@ -757,6 +766,119 @@ bool FeetShown() {
         return value == nullptr || value[0] != '0';
     }();
     return on;
+}
+
+// What is shown of Link besides his boots and hands, after his last bone's draw callback: his whole body (vr.cfg show_body)
+// posed under the player's head (oot3d_vr_body.h), and what his arms (show_arms) hang from. `steps` is room-scale's move of
+// each boot. His body is not shown while he climbs (`flags`, his stateFlags1), hangs, swims or rides, where the view does
+// not stand on his feet; in no standing pose of his (a roll, a crawl, thrown down); and with the player crouched too low
+// for it. His arms are then shown by themselves, as they are without the body: only his chest's and collars' bones are written.
+struct VrBodyShown { bool Body = false, Shoulders = false; };
+VrBodyShown PoseVrBody(oot3d::recomp::a32::MemoryBus& memory, uint32_t player, uint32_t flags, uint32_t bones, const float steps[2][3],
+                       bool wantBody, bool wantArms) {
+    constexpr uint32_t kNotOnHisFeet = 0x200000U | 0x2000U | 0x4000U | 0x8000000U | 0x800000U;
+    constexpr float kEyesOverNeck = 7.8F;                      // Both ages': his standing eyes over his neck, game units
+    constexpr float kNeckBelow = 0.10F, kNeckBehind = 0.08F;   // The player's own neck from between their eyes, metres
+    static int wait = 0;                                       // Draws left with the boots alone, so that a limit does not flicker
+    static int landing = 0;                                    // Draws left for him to come to stand under the view
+    static bool backwards = false;
+    static const bool trace = std::getenv("TRIAEVUM_VR_BODY_TRACE") != nullptr;
+    static unsigned traced = 0U;
+    static int lastMiss = 0;
+    bool report = trace && traced++ % 15U == 0U;
+    if (wait > 0) --wait;
+    Fast::Vr::HeadState head;
+    uint16_t yawBits = 0U;
+    uint32_t place[3];
+    if ((!wantBody && !wantArms) || !Fast::Vr::LatestHead(&head) || !memory.Read16(player + 0xBEU, &yawBits)) return {};
+    for (uint32_t axis = 0; axis < 3U; ++axis)
+        if (!memory.Read32(player + 0x28U + axis * 4U, &place[axis])) return {};
+
+    Oot3dVrBody::Goal goal;
+    // His neck under the player's: theirs turns with the head about itself, his is further down by his own measure
+    const float neckFromEyes[3] = {0.0F, -kNeckBelow, kNeckBehind};
+    float turned[3], neck[3], under[3], eyes[3], below[3];
+    Fast::Vr::Rotate(head.Head.Orientation, neckFromEyes, turned);
+    for (int axis = 0; axis < 3; ++axis) {
+        neck[axis] = head.Head.Position[axis] + turned[axis];
+        under[axis] = head.Head.Position[axis] - (axis == 1 ? kNeckBelow : 0.0F);
+    }
+    if (!VrTrackingPointToWorld(neck, goal.Neck) || !VrTrackingPointToWorld(head.Head.Position, eyes) ||
+        !VrTrackingPointToWorld(under, below))
+        return {};
+    goal.Neck[1] -= kEyesOverNeck - (eyes[1] - below[1]);
+    // The heading of the head, also looking straight down (its top points ahead then)
+    const float ahead[3] = {0.0F, 0.0F, -1.0F}, up[3] = {0.0F, 1.0F, 0.0F};
+    float forward[3], top[3], forwardWorld[3], topWorld[3];
+    Fast::Vr::Rotate(head.Head.Orientation, ahead, forward);
+    Fast::Vr::Rotate(head.Head.Orientation, up, top);
+    if (!VrTrackingDirectionToWorld(forward, forwardWorld) || !VrTrackingDirectionToWorld(top, topWorld)) return {};
+    goal.Ahead[0] = forwardWorld[0] - topWorld[0] * forwardWorld[1];
+    goal.Ahead[2] = forwardWorld[2] - topWorld[2] * forwardWorld[1];
+    if (Oot3dVrBody::Detail::Normalize(goal.Ahead) < 1.0e-3F) return {};
+    for (int leg = 0; leg < 2; ++leg) std::copy_n(steps[leg], 3, goal.Steps[leg]);
+    // A player who looks down bends over: his chest stands back a little and his hips more, or the chest would hide his
+    // legs and his boots from eyes this close to it
+    goal.Child = gChildHands.load(std::memory_order_relaxed);
+    goal.Ground = std::bit_cast<float>(place[1]);
+    const float back = goal.Child ? 2.8F : 4.0F;
+    goal.HipsBack = goal.Child ? 4.4F : 6.5F;
+    if (goal.Child) goal.NeckOut = 2.0F, goal.SleeveOut = 1.0F, goal.SleeveDown = 2.6F;
+    goal.Neck[0] -= goal.Ahead[0] * back, goal.Neck[2] -= goal.Ahead[2] * back;
+
+    float pose[Oot3dVrBody::kBoneCount][12];
+    const auto shoulders = [&]() -> VrBodyShown {
+        if (!wantArms || !ReadMatrix(memory, bones + static_cast<uint32_t>(Oot3dVrBody::kChest) * 0x30U, pose[Oot3dVrBody::kChest])) return {};
+        Oot3dVrBody::PoseShoulders(pose, goal);
+        for (const auto id : {Oot3dVrBody::kChest, Oot3dVrBody::kCollarL, Oot3dVrBody::kCollarR})
+            (void)WriteMatrix(memory, bones + static_cast<uint32_t>(id) * 0x30U, pose[id]);
+        return {false, true};
+    };
+    if ((flags & kNotOnHisFeet) != 0U) landing = 60;
+    if (!wantBody || (flags & kNotOnHisFeet) != 0U) return shoulders();
+    for (uint32_t id = 0; id < static_cast<uint32_t>(Oot3dVrBody::kBoneCount); ++id)
+        if (!ReadMatrix(memory, bones + id * 0x30U, pose[id])) return {};
+    // Walking backwards the game turns him round to face where he goes: his body stays the player's way, legs and all
+    // (a sidestep, a quarter turn, is his own)
+    constexpr float kPi = 3.14159265F;
+    const float facing = static_cast<float>(static_cast<int16_t>(yawBits)) * kPi / 32768.0F;
+    const float off = std::remainder(facing - std::atan2(goal.Ahead[0], goal.Ahead[2]), 2.0F * kPi);
+    backwards = std::fabs(off) > (backwards ? 1.65F : 1.9F);
+    if (backwards) {
+        const float link[3] = {std::bit_cast<float>(place[0]), 0.0F, std::bit_cast<float>(place[2])};
+        float round[9];
+        Oot3dVrBody::Detail::Turn(up, kPi, round);
+        for (int id = 0; id < Oot3dVrBody::kBoneCount; ++id)
+            if (id != Oot3dVrBody::kForearmL && id != Oot3dVrBody::kHandL && id != Oot3dVrBody::kForearmR && id != Oot3dVrBody::kHandR)
+                Oot3dVrBody::Detail::Carry(pose[id], round, link, link);
+    }
+    const float neckWas = pose[Oot3dVrBody::kNeck][7], hipsWas = pose[Oot3dVrBody::kWaist][7];
+    const Oot3dVrBody::Miss miss = Oot3dVrBody::Pose(pose, goal);
+    if (miss != Oot3dVrBody::Miss::None) wait = 10;
+    // Pulled up onto a ledge at the end of a climb he lies far under the view, which is up there before him: his body is
+    // back once he stands, his neck where the player's is or nearly
+    if (landing > 0) {
+        const float under = goal.Neck[1] - (pose[Oot3dVrBody::kNeck][7] - goal.NeckOut);
+        landing = miss == Oot3dVrBody::Miss::None && under < 6.0F ? 0 : landing - 1;
+    }
+    report = report || (trace && static_cast<int>(miss) != lastMiss);
+    lastMiss = static_cast<int>(miss);
+    const bool shown = miss == Oot3dVrBody::Miss::None && wait == 0 && landing == 0;
+    if (report)
+        std::fprintf(stderr,
+                     "TRIAEVUM_VR body: %s (miss %d), he faces %.0f degrees off the head%s; over his place: the eyes %.1f, the neck "
+                     "wanted %.1f and got %.1f (animated %.1f), the hips %.1f (animated %.1f); the neck %.1f %.1f across\n",
+                     shown ? "whole" : "boots", static_cast<int>(miss), off * 180.0F / kPi, backwards ? " (turned round)" : "",
+                     eyes[1] - std::bit_cast<float>(place[1]), goal.Neck[1] - std::bit_cast<float>(place[1]),
+                     pose[Oot3dVrBody::kNeck][7] - goal.NeckOut - std::bit_cast<float>(place[1]), neckWas - std::bit_cast<float>(place[1]),
+                     pose[Oot3dVrBody::kWaist][7] - std::bit_cast<float>(place[1]), hipsWas - std::bit_cast<float>(place[1]),
+                     goal.Neck[0] - std::bit_cast<float>(place[0]), goal.Neck[2] - std::bit_cast<float>(place[2]));
+    if (!shown) return shoulders();
+    for (uint32_t id = 0; id < static_cast<uint32_t>(Oot3dVrBody::kBoneCount); ++id)
+        if (id != static_cast<uint32_t>(Oot3dVrBody::kForearmL) && id != static_cast<uint32_t>(Oot3dVrBody::kHandL) &&
+            id != static_cast<uint32_t>(Oot3dVrBody::kForearmR) && id != static_cast<uint32_t>(Oot3dVrBody::kHandR))
+            (void)WriteMatrix(memory, bones + id * 0x30U, pose[id]);
+    return {true, wantArms};
 }
 
 bool gPausedNow = false;   // The game is paused, as last seen at his draw: no boots body then
@@ -5168,6 +5290,12 @@ void ApplyVrCombatHook(uint32_t pc, oot3d::recomp::a32::GuestState& state, oot3d
                 Fishing::session.owner = actor;
                 Fishing::session.play = state.r[0];
             }
+            if (known && id == 0xFEU && actor == Fishing::session.owner) {
+                // The rod's two pieces behind the fist would run through a forearm that is shown: they are drawn with no
+                // thickness then. The game's table of its pieces' thicknesses has 1 for both.
+                const bool arms = Fishing::Active() && Oot3dVrArms::gShown.load(std::memory_order_relaxed) != Oot3dVrArms::Shown::None;
+                for (const uint32_t piece : {0x00531A28U, 0x00531A2CU}) (void)memory.Write32(piece, std::bit_cast<uint32_t>(arms ? 0.0F : 1.0F));
+            }
             if (Fishing::Active() && known && id == 0xFEU && actor == Fishing::session.owner &&
                 state.r[0] == Fishing::session.play && gHoldingHandValid) {
                 // Slide the reel clear of the knuckles. Start from the placed
@@ -5769,6 +5897,12 @@ void ApplyVrCombatHook(uint32_t pc, oot3d::recomp::a32::GuestState& state, oot3d
             }
             // Tests: TRIAEVUM_VR_TEST_SHOW_ALL=1 hides none of them.
             static const bool showAll = std::getenv("TRIAEVUM_VR_TEST_SHOW_ALL") != nullptr;
+            // The meshes of his head and neck as the game shows them this frame: his neck closes the whole body's collar
+            const std::array<uint32_t, 2> headMeshes = age != 0U ? std::array<uint32_t, 2>{26U, 26U} : std::array<uint32_t, 2>{46U, 47U};
+            static std::array<uint8_t, 2> headShown{};
+            if (bone == 16U)
+                for (std::size_t i = 0; i < headMeshes.size(); ++i)
+                    if (headMeshes[i] >= count || !memory.Read8(vis + headMeshes[i], &headShown[i])) headShown[i] = 0U;
             for (uint32_t id = 0; id < std::min<uint32_t>(count, 64U) && !showAll; ++id)
                 if (!KeepVisible(age != 0U, id)) (void)memory.Write8(vis + id, 0U);
             // The hands' open wrists are closed, so that the inside of the hands cannot be seen: each hand's skin ends
@@ -5860,11 +5994,31 @@ void ApplyVrCombatHook(uint32_t pc, oot3d::recomp::a32::GuestState& state, oot3d
             if (bone == 24U) gPausedNow = paused();
             if (bone == 24U && FeetShown() && !showAll && !gPausedNow) {
                 const uint32_t bones = world - 24U * 0x30U;
+                // Room-scale's steps: each leg's shin and boot are moved to where its boot stands (planted while
+                // room-scale walks him, then stepping ahead: VrRoomStepOffsets) - not while the game moves him itself
+                // (the stick's walk is its own animation; a jump, a fall, a climb, a ledge, the horse, the water).
+                constexpr uint32_t kGameMoves = 0x40000U | 0x80000U | 0x200000U | 0x800000U | 0x8000000U |
+                                                0x2000U | 0x4000U;
+                uint32_t speedBits = 0U;
+                const bool settle = (gFlags1 & kGameMoves) != 0U ||
+                                    (memory.Read32(player + 0x221CU, &speedBits) &&
+                                     std::fabs(std::bit_cast<float>(speedBits)) > 0.5F);
+                float steps[2][3] = {};
+                const bool stepping = VrRoomStepOffsets(settle, steps);
+                const auto settings = Fast::Vr::CurrentSettings();
+                const VrBodyShown posed = PoseVrBody(memory, player, gFlags1, bones, steps, settings.ShowBody, settings.ShowArms);
+                const bool body = posed.Body, armsAlone = posed.Shoulders && !body;
+                Oot3dVrBody::gShown.store(body, std::memory_order_relaxed);
+                Oot3dVrArms::gShown.store(!posed.Shoulders ? Oot3dVrArms::Shown::None
+                                                           : body ? Oot3dVrArms::Shown::WithBody : Oot3dVrArms::Shown::Alone,
+                                          std::memory_order_relaxed);
+                for (std::size_t i = 0; body && i < headMeshes.size(); ++i)
+                    if (headShown[i] != 0U) (void)memory.Write8(vis + headMeshes[i], 1U);
                 // His boots follow the same scale setting as the hands and items: each leg's shin and foot are scaled
                 // about the point on the ground under its foot.
                 const float size = HandScaleNow();
                 uint32_t groundBits = 0U;
-                if (size != 1.0F && memory.Read32(player + 0x2CU, &groundBits)) {
+                if (!body && size != 1.0F && memory.Read32(player + 0x2CU, &groundBits)) {
                     const float ground = std::bit_cast<float>(groundBits);
                     for (const uint32_t footBone : {5U, 8U}) {
                         float foot[12];
@@ -5881,30 +6035,19 @@ void ApplyVrCombatHook(uint32_t pc, oot3d::recomp::a32::GuestState& state, oot3d
                         }
                     }
                 }
-                // Room-scale's steps: each leg's shin and boot are moved to where its boot stands (planted while
-                // room-scale walks him, then stepping ahead: VrRoomStepOffsets) - not while the game moves him itself
-                // (the stick's walk is its own animation; a jump, a fall, a climb, a ledge, the horse, the water).
-                {
-                    constexpr uint32_t kGameMoves = 0x40000U | 0x80000U | 0x200000U | 0x800000U | 0x8000000U |
-                                                    0x2000U | 0x4000U;
-                    uint32_t speedBits = 0U;
-                    const bool settle = (gFlags1 & kGameMoves) != 0U ||
-                                        (memory.Read32(player + 0x221CU, &speedBits) &&
-                                         std::fabs(std::bit_cast<float>(speedBits)) > 0.5F);
-                    float steps[2][3];
-                    if (VrRoomStepOffsets(settle, steps))
-                        for (int leg = 0; leg < 2; ++leg)
-                            for (const uint32_t id : {leg == 0 ? 4U : 7U, leg == 0 ? 5U : 8U}) {
-                                float part[12];
-                                if (!ReadMatrix(memory, bones + id * 0x30U, part)) continue;
-                                part[3] += steps[leg][0], part[7] += steps[leg][1], part[11] += steps[leg][2];
-                                (void)WriteMatrix(memory, bones + id * 0x30U, part);
-                            }
-                }
+                if (!body && stepping)
+                    for (int leg = 0; leg < 2; ++leg)
+                        for (const uint32_t id : {leg == 0 ? 4U : 7U, leg == 0 ? 5U : 8U}) {
+                            float part[12];
+                            if (!ReadMatrix(memory, bones + id * 0x30U, part)) continue;
+                            part[3] += steps[leg][0], part[7] += steps[leg][1], part[11] += steps[leg][2];
+                            (void)WriteMatrix(memory, bones + id * 0x30U, part);
+                        }
                 float knee[2][12];
-                if (ReadMatrix(memory, bones + 4U * 0x30U, knee[0]) && ReadMatrix(memory, bones + 7U * 0x30U, knee[1])) {
+                if (!body && ReadMatrix(memory, bones + 4U * 0x30U, knee[0]) && ReadMatrix(memory, bones + 7U * 0x30U, knee[1])) {
                     for (uint32_t id = 0; id < 19U; ++id) {
                         if (id == 4U || id == 5U || id == 7U || id == 8U || id == 15U || id == 16U) continue;
+                        if (armsAlone && (id == 10U || id == 13U || id == 17U)) continue;
                         const float* at = knee[id == 6U ? 1 : 0];
                         const float point[12] = {0.0F, 0.0F, 0.0F, at[3], 0.0F, 0.0F, 0.0F, at[7], 0.0F, 0.0F, 0.0F, at[11]};
                         (void)WriteMatrix(memory, bones + id * 0x30U, point);
@@ -12160,10 +12303,10 @@ void UpdateVrCombat(oot3d::recomp::a32::MemoryBus &memory) {
         const auto& swingRules = SwingRulesNow();
         const bool tipSwung = c.Gate.Update({sample.Time, tip[0], tip[1], tip[2]}, c.Epoch, sample.Valid, tuning);
         mmvr::HandSwingTuning handTuning;
-        // The Biggoron Sword in one hand: scaled as its tip gate's 1.4 against 1.2 m/s, 36 against 28 cm, and 0.6 s to
-        // recover.
-        handTuning.speed = swingRules.Speed * (1.0F + heavy / 6.0F);
-        handTuning.distance = swingRules.Distance * (1.0F + 0.2857F * heavy);
+        // The Biggoron Sword in one hand: its pose already lags the hand (HeavySwordUpdate), and it takes 0.6 s to
+        // recover. The hammer's level stroke (the Fire Temple's totems) has its own, lighter measure.
+        handTuning.speed = hammer ? 1.0F + heavy / 6.0F : swingRules.Speed;
+        handTuning.distance = hammer ? 0.15F * (1.0F + 0.2857F * heavy) : swingRules.Distance;
         handTuning.cooldown = swingRules.Cooldown + 0.35 * heavy;
         handTuning.time = swingRules.Time, handTuning.endSpeed = swingRules.EndSpeed;
         handTuning.handFloor = swingRules.HandFloor, handTuning.tipShare = swingRules.TipShare;
@@ -12174,9 +12317,11 @@ void UpdateVrCombat(oot3d::recomp::a32::MemoryBus &memory) {
         // and leave the end of an active swing and heavy weapons alone.
         if (!windowNow && (gHeldAction == 3U || gHeldAction == 4U) && c.HandSpeed >= swingRules.EndSpeed)
             handTuning.endSpeed *= 0.5F;
+        const mmvr::MotionPoint body{sample.Time, sample.Head[0], sample.Head[1], sample.Head[2]};
         const bool handSwung = c.HandGate.Update({sample.Time, sample.Grip.Position[0], sample.Grip.Position[1], sample.Grip.Position[2]},
-                                                 {sample.Time, tip[0], tip[1], tip[2]}, c.Epoch, sample.Valid, windowNow, handTuning);
-        const bool handMoves = c.HandGate.handSpeed >= swingRules.HandFloor * swingRules.Speed;
+                                                 {sample.Time, tip[0], tip[1], tip[2]}, c.Epoch, sample.Valid, windowNow, handTuning,
+                                                 swingRules.Body && !hammer && sample.HeadValid ? &body : nullptr);
+        const bool handMoves = c.HandGate.handSpeed >= swingRules.HammerHand;
         const bool swung = !swingRules.Hand ? tipSwung : hammer ? tipSwung && handMoves : handSwung;
         if (tipSwung && !swung && gHeldAction >= 3U && gHeldAction <= 7U)
             Trace("TRIAEVUM_VR no swing at %.2f s: the tip alone would have counted (%.2f m/s) - the hand %.2f m/s, %.0f cm in "
@@ -12264,9 +12409,9 @@ void UpdateVrCombat(oot3d::recomp::a32::MemoryBus &memory) {
             c.Kind = along > 0.75F * travel ? 2 : std::hypot(d[0], d[2]) > std::fabs(d[1]) ? 1 : 0;
             const char* kind = c.Kind == 2 ? "stab" : c.Kind == 1 ? "horizontal" : "vertical";
             Trace("TRIAEVUM_VR swing at %.2f s: the hand %.2f m/s (with the tip's share %.2f; the tip %.2f), %.0f cm in its stroke "
-                  "(%.0f with the tip's share); %.0f units of blade travel (%s)\n",
+                  "(%.0f with the tip's share; %.0f relative to the head); %.0f units of blade travel (%s)\n",
                   sample.Time, c.HandGate.handSpeed, c.HandGate.speed, c.Gate.speed, c.HandGate.handTravel * 100.0F,
-                  c.HandGate.travel * 100.0F, travel, kind);
+                  c.HandGate.travel * 100.0F, c.HandGate.ownTravel * 100.0F, travel, kind);
         }
         // The sword's charge: the sword hand's trigger held.
         if (haveHead) {

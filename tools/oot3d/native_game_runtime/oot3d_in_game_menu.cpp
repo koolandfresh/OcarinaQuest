@@ -14,6 +14,7 @@
 #include "ship/audio/AudioOutputPolicy.h"
 #include "oot3d_vr_camera.h"
 #include "oot3d_vr_file_settings.h"
+#include "oot3d_vr_music.h"
 #include "oot3d_vr_test_sizes.h"
 
 #include <algorithm>
@@ -655,6 +656,12 @@ void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
          "If the headset cannot find the floor, use this distance from the floor to your eyes. Recentre afterwards.", 40, 250, 1, 100.0F, "%.2f m",
          [](const auto &v) { return v.StandingEyeHeight; });
   needs([](const auto &v) { return v.WorldScale && !v.FitHeight; }, "Set Fit world to Headset floor.");
+  toggle("Show Link's body", "show_body",
+         "Look down to see Link's body instead of only his boots.",
+         [](const auto &v) { return v.ShowBody; });
+  toggle("Show Link's arms", "show_arms",
+         "Show Link's arms, from his shoulders to your hands.",
+         [](const auto &v) { return v.ShowArms; });
   card("Cutscenes & cinema");
   toggle("Immersive cutscenes", "first_person_cutscenes",
          "See most scenes through Link's eyes. Some follow the story camera to show events elsewhere.",
@@ -923,6 +930,33 @@ void InGameMenu::BuildVrTab(Menu::Document &document, bool developerPage) {
          [](const auto &v) { return v.Sound3d; });
   toggle("Low-health warning", "low_health_alarm", "Play a warning tone when you have few hearts left.",
          [](const auto &v) { return v.LowHealthAlarm; });
+#if defined(_WIN32) || defined(__ANDROID__)
+  // One value for all files, as the texture pack's: offered only with music in the folder
+  toggle("2026 music", "music_2026",
+#if defined(_WIN32)
+         "Play your own music files from the 2026 Ocarina of Time across all files. The game reads them from the Music "
+         "folder next to OcarinaQuest-VR.exe when it starts. A track without a file keeps the original.",
+#else
+         "Play your own music files from the 2026 Ocarina of Time across all files. The game reads them from the Music "
+         "folder in the app's files folder when it starts. A track without a file keeps the original.",
+#endif
+         [](const auto &v) { return v.Music2026; });
+  {
+    auto &row = tab->Rows.back();
+    row.Read = [] { return Oot3dA32Window::VrMusicFound() && Fast::Vr::SavedSettings().Music2026 ? 1 : 0; };
+    row.Write = [](int value) {
+      return Fast::Vr::SetSetting("music_2026", value ? "1" : "0") ? WriteResult{} : WriteResult{"Could not change music", true};
+    };
+    row.Available = [] { return Oot3dA32Window::VrMusicFound(); };
+#if defined(_WIN32)
+    row.UnavailableReason = "No music found. Put your .bwav files in a folder named Music next to OcarinaQuest-VR.exe, then restart the game.";
+#else
+    row.UnavailableReason = "No music found. Put your .bwav files in a folder named Music in the app's files folder, then restart the game.";
+#endif
+    row.HasDefault = false;
+    row.DefaultText.clear();
+  }
+#endif
   card("Volume by source");
   percent("Music", "sound_music", "Adjust background music.", [](const auto &v) { return static_cast<float>(v.SoundMusic); });
   percent("Sound effects", "sound_effects", "Adjust actions, items, enemies, ocarina notes and scene effects.",

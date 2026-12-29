@@ -17,6 +17,8 @@ struct DialoguePage {
     bool Shown = false;
     float Bubble[4] = {};
     float Image[4] = {};   // The bubble and what reaches over its edge (the mark that waits for A)
+    bool OnPanel = false;  // Not in a bubble (Shown false): the game's own box on the panel, all of it inside Image
+    bool Fine = false;     // Also laid, larger, into the HUD image's lower strip (free of the wheels): shown from there
     bool Wood = false;     // A sign's: the picture has the game's wooden boards behind the letters, in the bubble's place
 };
 

@@ -23,15 +23,22 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageFont
 
 HERE = Path(__file__).resolve().parent
+# The third is what is added all round a letter's strokes, in atlas pixels: the body text is small and dark on a
+# light page, where strokes this thin lose their middle; its spacing stays the font's own.
 STYLES = (
-    ("body", "FiraSansCondensed-Regular.ttf"),
-    ("heading", "FiraSansCondensed-Bold.ttf"),
+    ("body", "FiraSansCondensed-Regular.ttf", 0.45),
+    ("heading", "FiraSansCondensed-Bold.ttf", 0.0),
 )
 # Glyph height in atlas pixels. A 1080p window shows the largest menu text at
 # about 48 px and 4K at about 96 px, so 72 px keeps text crisp up to 1440p and
 # only mildly magnified at 4K.
 PIXEL_SIZE = 72
-PADDING = 2
+# Empty pixels between letters: they keep apart in the copies a half and a quarter of the size (oot3d_menu_font.cpp),
+# and BORDER of them on each side are drawn with the letter.
+PADDING = 12
+BORDER = 4
+# Strokes are thickened at this many times the size and brought down again, for even edges.
+OVERSAMPLE = 4
 ATLAS_WIDTH = 1024
 
 
@@ -43,6 +50,23 @@ def glyph_set() -> list[int]:
     codes += [0x2013, 0x2014, 0x2018, 0x2019, 0x201C, 0x201D, 0x2022, 0x2026,
               0x2039, 0x203A, 0x2190, 0x2191, 0x2192, 0x2193]
     return codes
+
+
+def firm(font: ImageFont.FreeTypeFont, text: str, weight: float):
+    """render() with `weight` pixels added all round the strokes; the advance is the font's own."""
+    plain = render(font, text)
+    if plain is None or plain[0] is None:
+        return plain
+    image, left, top, advance = plain
+    margin = 2
+    width, height = image.size[0] + 2 * margin, image.size[1] + 2 * margin
+    large = font.font_variant(size=PIXEL_SIZE * OVERSAMPLE)
+    canvas = Image.new("L", (width * OVERSAMPLE, height * OVERSAMPLE), 0)
+    ImageDraw.Draw(canvas).text(((margin - left) * OVERSAMPLE, (margin - top) * OVERSAMPLE), text, font=large, fill=255,
+                                anchor="ls", stroke_width=weight * OVERSAMPLE, stroke_fill=255)
+    small = canvas.resize((width, height), Image.Resampling.BOX)
+    box = small.getbbox()
+    return small.crop(box), left - margin + box[0], top - margin + box[1], advance
 
 
 def render(font: ImageFont.FreeTypeFont, text: str):
@@ -61,7 +85,7 @@ def render(font: ImageFont.FreeTypeFont, text: str):
     return image, left, top, advance
 
 
-def bake(style: str, file: str):
+def bake(style: str, file: str, weight: float):
     font = ImageFont.truetype(str(HERE / file), PIXEL_SIZE)
     ascent, descent = font.getmetrics()
     glyphs = []
@@ -87,6 +111,8 @@ def bake(style: str, file: str):
         if notdef_bytes is not None and image.tobytes() == notdef_bytes:
             print(f"{style}: U+{code:04X} is not in the font, skipped")
             continue
+        if weight > 0.0:
+            image, left, top, advance = firm(font, chr(code), weight)
         cells.append((code, image, left, top, advance))
     atlas_height = 0
     placements = []
@@ -147,7 +173,7 @@ def emit(atlases, out: Path) -> None:
         name = atlas["style"]
         cap = name.capitalize()
         lines.append(f"const MenuFontAtlasRecord k{cap}Atlas{{")
-        lines.append(f"    {{k{cap}Png, sizeof(k{cap}Png)}}, {atlas['width']}U, {atlas['height']}U,")
+        lines.append(f"    {{k{cap}Png, sizeof(k{cap}Png)}}, {atlas['width']}U, {atlas['height']}U, {BORDER}U,")
         lines.append(f"    {PIXEL_SIZE}.0F, {atlas['ascent']}.0F, {atlas['descent']}.0F,")
         lines.append(f"    {{k{cap}Glyphs, sizeof(k{cap}Glyphs) / sizeof(k{cap}Glyphs[0])}}}};")
     lines.append("} // namespace Oot3dNativeGame::MenuFontData")
@@ -158,7 +184,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=HERE.parent / "oot3d_menu_font_atlas_data.cpp")
     args = parser.parse_args()
-    atlases = [bake(style, file) for style, file in STYLES]
+    atlases = [bake(style, file, weight) for style, file, weight in STYLES]
     emit(atlases, args.out)
     for atlas in atlases:
         print(f"{atlas['style']}: {len(atlas['glyphs'])} glyphs, {atlas['width']}x{atlas['height']}, "

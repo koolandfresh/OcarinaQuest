@@ -403,6 +403,11 @@ constexpr const char* kHdTexturesSettingsText =
     "# beside the game's program (the pack's own folder, or its whole archive unpacked), and the game is\n"
     "# drawn with the pack's textures. The folder is read as the game starts. 0: the game's own textures.\n"
     "hd_textures = 1\n";
+constexpr const char* kMusicFilesSettingsText =
+    "# Your own music: put the .bwav music files of the 2026 Ocarina of Time in a folder named Music beside the\n"
+    "# game's program, and they play in place of the game's music. A track without a file keeps the game's own.\n"
+    "# The folder is read as the game starts. 0: the game's own music.\n"
+    "music_2026 = 1\n";
 constexpr const char* kModels3dSettingsText =
     "# Fences, ladders, railings, bars, wire and vines as 3D models, made from the game's own flat ones.\n"
     "# 0: the game's flat ones.\n"
@@ -599,6 +604,12 @@ constexpr const char* kDialogueLookText =
 constexpr const char* kBottleTriggerText =
     "# Drink or pour out what a bottle holds with the trigger instead of a shake, 0 or 1. An empty one catches with a swing.\n"
     "bottle_trigger = 0\n";
+constexpr const char* kShowBodyText =
+    "# Looking down shows Link's body instead of only his boots, 0 or 1.\n"
+    "show_body = 0\n";
+constexpr const char* kShowArmsText =
+    "# Shows Link's arms, from his shoulders to your hands, 0 or 1. With his body or without it.\n"
+    "show_arms = 0\n";
 constexpr const char* kReverseReelText = "# Wind the fishing reel in the other direction.\nfishing_reverse_reel = 0\n";
 constexpr const char* kCombatSettingsText =
     "# Bombs, Deku Nuts and Bombchus thrown by hand: hold the trigger, throw, let go (0: the game's)\n"
@@ -711,6 +722,7 @@ bool ApplySetting(Settings& config, const std::string& key, const std::string& v
     else if (key == "vr_shadows") config.Shadows = on;
 #endif
     else if (key == "hd_textures") config.HdTextures = on;
+    else if (key == "music_2026") config.Music2026 = on;
     else if (key == "models_3d") config.Models3d = on;
     else if (key == "foveation") config.Foveation = static_cast<int>(integer(0, 3));
     else if (key == "vr_msaa") {
@@ -756,6 +768,8 @@ bool ApplySetting(Settings& config, const std::string& key, const std::string& v
     else if (key == "first_person_cutscenes") config.FirstPersonCutscenes = on;
     else if (key == "hammer_trigger") config.HammerTrigger = on;
     else if (key == "bottle_trigger") config.BottleTrigger = on;
+    else if (key == "show_body") config.ShowBody = on;
+    else if (key == "show_arms") config.ShowArms = on;
     else if (key == "first_person_town") config.TownRebuild = on;
     else if (key == "fixed_camera_view") {
         // Retired: every town area is first person; an older file's line is read and ignored.
@@ -920,7 +934,7 @@ void ReadSettings() {
                 << kGrabCueText << kReverseReelText << kBloodText << kFieldAdditionsText << kKingZoraText
                 << CanvasSettingsText() << kLowerScreenSettingsText << kRidingStaminaText << kWristMapSettingsText << kWristLiftSettingsText << kHandSteadinessSettingsText << kSoundSettingsText << kAreaNameSettingsText << kHudSettingsText << kLateHeadSettingsText << kSmoothnessSettingsText << FrameCapSettingsText() << kMenuSettingsText << kHeadSettingsText << kCinemaSettingsText << kTitleSettingsText << kDaySpeedSettingsText << kWorldScaleSettingsText << kClimbViewSettingsText << kHandsSettingsText << kHudShownSettingsText << kWheelSettingsText << kWheelHoldSettingsText << kCombatSettingsText << kClimbSettingsText << kRoomScaleSettingsText << kLockOnSettingsText << kHudLayerSettingsText << kLightingSettingsText << kFoveationSettingsText << kAdaptiveRateSettingsText << QuestSettingsText();
 #if defined(_WIN32)
-            out << kHdTexturesSettingsText << kModels3dSettingsText << kLightingChosenText;
+            out << kHdTexturesSettingsText << kMusicFilesSettingsText << kModels3dSettingsText << kLightingChosenText;
 #endif
             Log("wrote the default settings to %s", path.c_str());
         }
@@ -983,6 +997,7 @@ void ReadSettings() {
                soundListed = listed("sound_music"), areaNameListed = listed("area_name_size");
 #if defined(_WIN32)
     const bool hdTexturesListed = listed("hd_textures"), models3dListed = listed("models_3d");
+    const bool musicFilesListed = listed("music_2026");
 #else
     const bool hdTexturesListed = true, models3dListed = true;   // The PC's alone: no line in a standalone headset's file
 #endif
@@ -992,7 +1007,7 @@ void ReadSettings() {
         !listed("market_culling") || !listed("motion_reuse") || !listed("riding_stamina") ||
         !stalfosPoiseListed || !contactHapticsListed || !listed("grab_cue") || !listed("fishing_reverse_reel") ||
         !listed("red_ganondorf_blood") || !listed("field_enemies") || !listed("king_zora_speed") ||
-        !listed("dialogue_position") || !listed("dialogue_size") || !listed("bottle_trigger") ||
+        !listed("dialogue_position") || !listed("dialogue_size") || !listed("bottle_trigger") || !listed("show_body") || !listed("show_arms") ||
         !trialShieldRecoilListed || !climbListed || !roomListed ||
         !lockOnListed || !hudLayerListed || !lightingListed || !foveationListed || !adaptiveListed ||
         !questListed || !titleListed || !climbViewListed || !worldScaleListed || !daySpeedListed ||
@@ -1022,6 +1037,8 @@ void ReadSettings() {
         if (out && !listed("dialogue_position")) out << kDialogueText;
         if (out && !listed("dialogue_size")) out << kDialogueLookText;
         if (out && !listed("bottle_trigger")) out << kBottleTriggerText;
+        if (out && !listed("show_body")) out << kShowBodyText;
+        if (out && !listed("show_arms")) out << kShowArmsText;
         if (out && !listed("fishing_reverse_reel")) out << kReverseReelText;
         if (out && !trialShieldRecoilListed) out << kTrialShieldRecoilText;
         if (out && !climbListed) out << kClimbSettingsText;
@@ -1048,6 +1065,7 @@ void ReadSettings() {
         if (out && !areaNameListed) out << kAreaNameSettingsText;
 #if defined(_WIN32)
         if (out && !hdTexturesListed) out << kHdTexturesSettingsText;
+        if (out && !musicFilesListed) out << kMusicFilesSettingsText;
         if (out && !models3dListed) out << kModels3dSettingsText;
         if (out && !lightingChosenListed) out << kLightingChosenText;
 #endif
@@ -1563,6 +1581,8 @@ bool FakeHandAt(int hand, double t, HandSample* out) {
     sample.Valid = sample.VelocityValid = true;
     sample.Aim = sample.Grip;   // The fake hands point where their grips do
     sample.AimValid = true;
+    for (int axis = 0; axis < 3; ++axis) sample.Head[axis] = head.Head.Position[axis];
+    sample.HeadValid = true;
     *out = sample;
     return true;
 }
@@ -1661,6 +1681,13 @@ bool HudWristRegion(uint32_t* x, uint32_t* y, uint32_t* side) {
     if (!HudGridRegion(&gridX, &gridY, &gridWidth, &gridHeight) || !HudExtent(false, &panelWidth, &panelHeight)) return false;
     *x = gridX + gridWidth, *y = gridY, *side = std::min(gridHeight, panelWidth - *x) & ~1U;
     return *side != 0U;
+}
+
+bool HudWordsRegion(uint32_t* x, uint32_t* y, uint32_t* width, uint32_t* height) {
+    uint32_t wristX = 0, wristY = 0, wristSide = 0, panelWidth = 0, panelHeight = 0;
+    if (!HudWristRegion(&wristX, &wristY, &wristSide) || !HudExtent(false, &panelWidth, &panelHeight)) return false;
+    *x = 0U, *y = panelHeight, *width = wristX, *height = (panelHeight / 2U) & ~1U;
+    return *width != 0U && *height != 0U;
 }
 
 void SetWheel(bool open, const Pose& anchor) {
@@ -1860,6 +1887,10 @@ DialogueSpeaker gDialogueSpeaker;    // SetDialogueSpeaker (game thread), read b
 void SetRenderDialogue(const DialoguePage& page) {
     std::scoped_lock lock(gDialogueMutex);
     gRenderDialogue = page;
+}
+DialoguePage RenderDialogue() {
+    std::scoped_lock lock(gDialogueMutex);
+    return gRenderDialogue;
 }
 void SetDialogueSpeaker(const DialogueSpeaker& speaker) {
     std::scoped_lock lock(gDialogueMutex);
@@ -3883,6 +3914,24 @@ const char* SetName(int set) {
     return set == kMainSet ? "picture" : set == kLowerSet ? "lower screen" : "HUD";
 }
 
+// A dialogue page's larger copy in the HUD image (NoteHudWords): its place there, how much larger it is than the page
+// on the panel, and where on the panel that is
+struct HudWords {
+    bool Shown = false;
+    float X = 0.0F, Y = 0.0F, Width = 0.0F, Height = 0.0F, Scale = 1.0F, PanelX = 0.0F, PanelY = 0.0F;
+
+    // Whole pixels of the image for a layer, and that layer's middle and size in the panel's pixels
+    XrRect2Di Rect(float (&middle)[2], float (&size)[2]) const {
+        const int32_t left = static_cast<int32_t>(std::floor(X)), top = static_cast<int32_t>(std::floor(Y));
+        const int32_t right = static_cast<int32_t>(std::ceil(X + Width)), bottom = static_cast<int32_t>(std::ceil(Y + Height));
+        middle[0] = PanelX + (0.5F * static_cast<float>(left + right) - X) / Scale;
+        middle[1] = PanelY + (0.5F * static_cast<float>(top + bottom) - Y) / Scale;
+        size[0] = static_cast<float>(right - left) / Scale, size[1] = static_cast<float>(bottom - top) / Scale;
+        return {{left, top}, {right - left, bottom - top}};
+    }
+};
+HudWords gHudWords;   // Render thread: the HUD image's as it is now
+
 struct HeldImage {
     VkImage Image = VK_NULL_HANDLE;
     VkDeviceMemory Memory = VK_NULL_HANDLE;
@@ -3897,6 +3946,7 @@ struct HeldImage {
     VkRect2D CinemaPicture{};
     uint8_t Menu = 0U;             // the HUD's: the menu state it was drawn with (Fast::Vr::SetRenderMenu's bits)
     Fast::Vr::DialoguePage Dialogue;   // ... and the dialogue page in it (Fast::Vr::SetRenderDialogue)
+    HudWords Words;                    // ... and that page's larger copy
     // Dynamic resolution: each eye's drawn part of this image (HasParts; else its two halves)
     bool HasParts = false;
     VkRect2D Parts[2]{};
@@ -3966,6 +4016,7 @@ struct XrState {
 #endif
     // XR_FB_composition_layer_settings (Quest): sharpening and supersampling of the picture's layer
     bool LayerSettingsExtension = false;
+    bool AutoFilterExtension = false;   // XR_META_automatic_layer_filter: the runtime picks from the filters asked for
     bool ColorScaleExtension = false;   // XR_KHR_composition_layer_color_scale_bias: the aim marker's fade
     // Application SpaceWarp (Settings::SpaceWarp): XR_FB_space_warp enabled - only when asked for, since enabling
     // it alone changes the runtime's frame timing (Phase Sync) - its motion-vector size, and the display's own
@@ -4234,6 +4285,8 @@ bool StartRuntime() {
     // The compositor's sharpening and supersampling of the game's picture (vr.cfg compositor_*)
     x.LayerSettingsExtension = offered(XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME);
     if (x.LayerSettingsExtension) enabled.push_back(XR_FB_COMPOSITION_LAYER_SETTINGS_EXTENSION_NAME);
+    x.AutoFilterExtension = x.LayerSettingsExtension && offered(XR_META_AUTOMATIC_LAYER_FILTER_EXTENSION_NAME);
+    if (x.AutoFilterExtension) enabled.push_back(XR_META_AUTOMATIC_LAYER_FILTER_EXTENSION_NAME);
     XrInstanceCreateInfoAndroidKHR android{XR_TYPE_INSTANCE_CREATE_INFO_ANDROID_KHR};
     android.applicationVM = x.JavaVm;
     android.applicationActivity = x.JavaActivity;
@@ -4785,6 +4838,7 @@ struct HeldShown {
     VkRect2D CinemaPicture{};
     uint8_t Menu = 0U;             // HeldImage's
     Fast::Vr::DialoguePage Dialogue;   // HeldImage's
+    HudWords Words;
     bool HudLayoutPending = false; // first release across a wrist/menu layout change
     bool HasParts = false;
     VkRect2D Parts[2]{};
@@ -5952,6 +6006,7 @@ bool ShowHeld(XrSession session, int set, Swapchain* chain, HeldShown* shown, Co
                                   (HudLayoutChanged(shown->Menu, held.Menu) || shown->Dialogue.Shown != held.Dialogue.Shown);
         shown->Menu = held.Menu;
         shown->Dialogue = held.Dialogue;
+        shown->Words = held.Words;
         shown->HasParts = held.HasParts;
         shown->Parts[0] = held.Parts[0], shown->Parts[1] = held.Parts[1];
         shown->HasPartFields = held.HasPartFields;
@@ -6784,6 +6839,11 @@ void HeadsetThread() {
                                          synced && hand.Controls);
             // The hands where they are at this frame's display (with their velocities), and the
             // vibration asked for since the last frame
+            XrSpaceLocation headAt{XR_TYPE_SPACE_LOCATION};
+            const bool headLocated =
+                synced && viewSpace != XR_NULL_HANDLE &&
+                x.xrLocateSpace(viewSpace, local, frame.predictedDisplayTime, &headAt) == XR_SUCCESS &&
+                (headAt.locationFlags & XR_SPACE_LOCATION_POSITION_VALID_BIT) != 0;
             for (int side = 0; synced && side < 2; ++side) {
                 if (hand.GripSpaces[side] == XR_NULL_HANDLE) continue;
                 XrSpaceVelocity velocity{XR_TYPE_SPACE_VELOCITY};
@@ -6819,6 +6879,11 @@ void HeadsetThread() {
                     sample.Aim.Position[0] = pose.position.x, sample.Aim.Position[1] = pose.position.y;
                     sample.Aim.Position[2] = pose.position.z;
                     sample.AimValid = true;
+                }
+                if (headLocated) {
+                    sample.Head[0] = headAt.pose.position.x, sample.Head[1] = headAt.pose.position.y;
+                    sample.Head[2] = headAt.pose.position.z;
+                    sample.HeadValid = true;
                 }
                 sample.Time = static_cast<double>(frame.predictedDisplayTime) * 1e-9;
                 Fast::Vr::PublishHand(side, sample);
@@ -7660,6 +7725,16 @@ void HeadsetThread() {
                             float moved[3];
                             Fast::Vr::Rotate(q, at, moved);
                             words.pose.position = {placed.Position[0] + moved[0], placed.Position[1] + moved[1], placed.Position[2] + moved[2]};
+                            // From the page's larger copy where the picture has one: the same place and size, more letters' pixels
+                            if (const auto& fine = shown[kHudSet].Words; fine.Shown && fine.Scale > 0.0F) {
+                                float centre[2], size[2];
+                                words.subImage.imageRect = fine.Rect(centre, size);
+                                words.size = {size[0] * wordUnit, size[1] * wordUnit};
+                                const float fineAt[3] = {(centre[0] - middle[0] * w) * wordUnit, (middle[1] * h - centre[1]) * wordUnit, 0.0F};
+                                Fast::Vr::Rotate(q, fineAt, moved);
+                                words.pose.position = {placed.Position[0] + moved[0], placed.Position[1] + moved[1],
+                                                       placed.Position[2] + moved[2]};
+                            }
                             layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&words);
                             // The rest of the panel ahead: above, below, left and right of it
                             const int32_t wide = static_cast<int32_t>(panelWidth), high = static_cast<int32_t>(panelHeight);
@@ -7682,8 +7757,43 @@ void HeadsetThread() {
                         }
                     }
                 }
-                if (dialogueShown) {
+                // The game's own message box, on the panel (a received item's text, the Ocarina's staff, dialogue_position =
+                // head): from its larger copy, in its place, and the panel round it
+                static XrCompositionLayerQuad boxQuads[5];
+                if (const auto& fine = shown[kHudSet].Words; dialogueShown) {
                     // Shown above
+                } else if (fine.Shown && fine.Scale > 0.0F && s.HudLayer.load() && !mapOnWrist && !menuPlaced && !menuOpen &&
+                           !preparationPanel && panelWidth != 0U && panelHeight != 0U && layerCount + std::size(boxQuads) <= std::size(layers)) {
+                    const float w = static_cast<float>(panelWidth), h = static_cast<float>(panelHeight);
+                    const float q[4] = {hudQuad.pose.orientation.x, hudQuad.pose.orientation.y, hudQuad.pose.orientation.z,
+                                        hudQuad.pose.orientation.w};
+                    const auto place = [&](XrCompositionLayerQuad& part, const XrRect2Di& rect, const float (&middle)[2], const float (&size)[2]) {
+                        if (rect.extent.width <= 0 || rect.extent.height <= 0) return;
+                        part = hudQuad;
+                        part.subImage.imageRect = rect;
+                        part.size = {hudQuad.size.width * size[0] / w, hudQuad.size.height * size[1] / h};
+                        const float at[3] = {(middle[0] / w - 0.5F) * hudQuad.size.width, (0.5F - middle[1] / h) * hudQuad.size.height, 0.0F};
+                        float out[3];
+                        Fast::Vr::Rotate(q, at, out);
+                        part.pose.position = {hudQuad.pose.position.x + out[0], hudQuad.pose.position.y + out[1], hudQuad.pose.position.z + out[2]};
+                        layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&part);
+                    };
+                    const int32_t wide = static_cast<int32_t>(panelWidth), high = static_cast<int32_t>(panelHeight);
+                    const int32_t left = std::clamp(static_cast<int32_t>(std::lround(fine.PanelX)), 0, wide);
+                    const int32_t top = std::clamp(static_cast<int32_t>(std::lround(fine.PanelY)), 0, high);
+                    const int32_t right = std::clamp(static_cast<int32_t>(std::lround(fine.PanelX + fine.Width / fine.Scale)), left, wide);
+                    const int32_t bottom = std::clamp(static_cast<int32_t>(std::lround(fine.PanelY + fine.Height / fine.Scale)), top, high);
+                    const XrRect2Di rest[4] = {{{0, 0}, {wide, top}}, {{0, bottom}, {wide, high - bottom}},
+                                               {{0, top}, {left, bottom - top}}, {{right, top}, {wide - right, bottom - top}}};
+                    float middle[2], size[2];
+                    for (int index = 0; index < 4; ++index) {
+                        const auto& rect = rest[index];
+                        size[0] = static_cast<float>(rect.extent.width), size[1] = static_cast<float>(rect.extent.height);
+                        middle[0] = static_cast<float>(rect.offset.x) + 0.5F * size[0], middle[1] = static_cast<float>(rect.offset.y) + 0.5F * size[1];
+                        place(boxQuads[index], rect, middle, size);
+                    }
+                    const auto rect = fine.Rect(middle, size);
+                    place(boxQuads[4], rect, middle, size);
                 } else if ((s.HudLayer.load() || menuOpen || preparationPanel) && !mapOnWrist) {
                     layers[layerCount++] = reinterpret_cast<const XrCompositionLayerBaseHeader*>(&hudQuad);
                     if (static bool told = false; preparationPanel && !std::exchange(told, true))
@@ -8398,12 +8508,33 @@ void HeadsetThread() {
                 }
             }
         }
+        // The HUD image's layers - the menus, the dialogue, the wheels, the wrist: lettering. The headset filters each as it
+        // needs where it is: evened out where it is finer than the display, sharpened where it is coarser, neither
+        // where it is about the same
+        XrCompositionLayerSettingsFB lettering[std::size(layers)];
+        XrCompositionLayerBaseHeader* lettered[std::size(layers)];
+        uint32_t letteredCount = 0;
+        for (uint32_t index = 0; x.AutoFilterExtension && chains[kHudSet].Handle != XR_NULL_HANDLE && index < layerCount; ++index) {
+            if (layers[index]->type != XR_TYPE_COMPOSITION_LAYER_QUAD ||
+                reinterpret_cast<const XrCompositionLayerQuad*>(layers[index])->subImage.swapchain != chains[kHudSet].Handle)
+                continue;
+            auto* layer = const_cast<XrCompositionLayerBaseHeader*>(layers[index]);
+            auto& filter = lettering[letteredCount];
+            filter = {XR_TYPE_COMPOSITION_LAYER_SETTINGS_FB};
+            filter.next = layer->next;
+            filter.layerFlags = XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SUPER_SAMPLING_BIT_FB |
+                                XR_COMPOSITION_LAYER_SETTINGS_QUALITY_SHARPENING_BIT_FB |
+                                XR_COMPOSITION_LAYER_SETTINGS_AUTO_LAYER_FILTER_BIT_META;
+            layer->next = &filter;
+            lettered[letteredCount++] = layer;
+        }
         XrFrameEndInfo endInfo{XR_TYPE_FRAME_END_INFO};
         endInfo.displayTime = frame.predictedDisplayTime;
         endInfo.environmentBlendMode = XR_ENVIRONMENT_BLEND_MODE_OPAQUE;
         endInfo.layerCount = layerCount;
         endInfo.layers = layerCount != 0 ? layers : nullptr;
         result = x.xrEndFrame(session, &endInfo);
+        for (uint32_t index = 0; index < letteredCount; ++index) lettered[index]->next = const_cast<void*>(lettering[index].next);
         for (uint32_t undo = 0; undo < scaleUndone; ++undo) {   // The layers' own chains and scales as they were
             if (scaleUndo[undo].Layer != nullptr) scaleUndo[undo].Layer->next = scaleUndo[undo].Next;
             if (scaleUndo[undo].Scale != nullptr) scaleUndo[undo].Scale->colorScale = scaleUndo[undo].Was;
@@ -9237,6 +9368,7 @@ void NotePicture(int set, HeldImage& held, VkOffset2D offset, VkExtent2D extent,
         std::scoped_lock lock(Fast::Vr::gDialogueMutex);
         held.Dialogue = Fast::Vr::gRenderDialogue;
     }
+    held.Words = set == kHudSet ? gHudWords : HudWords{};
     // A flat cinema picture - the title or file select, or cinema_3d 0 - is one picture: no eyes
     held.Stereo = set == kMainSet && Fast::Vr::StereoActive() && !(Fast::Vr::RenderCinema() && !Fast::Vr::CinemaStereo());
     // The cinema's picture, inside the region (clamped to it)
@@ -10115,9 +10247,14 @@ bool HudImage(VkImage* image, VkImageView* view, VkFormat* format, VkExtent2D* e
     return true;
 }
 
+void NoteHudWords(float x, float y, float width, float height, float scale, float panelX, float panelY) {
+    gHudWords = {true, x, y, width, height, scale, panelX, panelY};
+}
+
 void HudBeginFrame(VkCommandBuffer command) {
     const auto& hud = Hud();
     if (hud.Color == VK_NULL_HANDLE) return;
+    gHudWords = {};
     ImageBarrier(command, hud.Color, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                  VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
                  VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT);
@@ -10257,8 +10394,13 @@ void DumpSets(const std::string& folder, const std::string& numbered, bool mainO
                 const VkRect2D cinemaPicture = held.CinemaPicture;
                 const std::string base = std::string(folder);
                 const float curtain = Fast::Vr::CurtainLevel();
-                char page[96] = "";
-                if (held.Dialogue.Shown)
+                char page[224] = "";
+                if (held.Words.Shown)
+                    std::snprintf(page, sizeof(page), ", %s image %.0f %.0f %.0f %.0f, larger copy at %.2f %.2f %.2f %.2f x %.4f of %.0f %.0f",
+                                  held.Dialogue.Shown ? "dialogue" : "message box", held.Dialogue.Image[0], held.Dialogue.Image[1],
+                                  held.Dialogue.Image[2], held.Dialogue.Image[3], held.Words.X, held.Words.Y, held.Words.Width, held.Words.Height,
+                                  held.Words.Scale, held.Words.PanelX, held.Words.PanelY);
+                else if (held.Dialogue.Shown)
                     std::snprintf(page, sizeof(page), ", dialogue %.0f %.0f %.0f %.0f image %.0f %.0f %.0f %.0f", held.Dialogue.Bubble[0],
                                   held.Dialogue.Bubble[1], held.Dialogue.Bubble[2], held.Dialogue.Bubble[3], held.Dialogue.Image[0],
                                   held.Dialogue.Image[1], held.Dialogue.Image[2], held.Dialogue.Image[3]);

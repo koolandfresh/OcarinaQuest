@@ -3753,7 +3753,11 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             (void)VrTakeAreaName(draw);
             mScissor = {{0, 0}, {0U, 0U}};
         }
-        if (mVrCanvas && vrEye == 2 && !Vr::RenderCinema() && Vr::HudOnWrists() &&
+        // A card with a panel of its own is left out of the HUD panel whatever its size: a boss's, introduced in an
+        // immersive cutscene, is not an area's 256 x 32
+        if (mVrCanvas && vrEye == 2 && !Vr::RenderCinema() && Vr::HudOnWrists() && VrAreaNameDraw(draw)) {
+            mScissor = {{0, 0}, {0U, 0U}};   // On its own panel: VrTakeAreaName
+        } else if (mVrCanvas && vrEye == 2 && !Vr::RenderCinema() && Vr::HudOnWrists() &&
             draw.CompositionDomain == Renderer3ds::PicaCompositionDomain::Ui &&
             draw.Composition.SourcePc == 0x004228E4U && draw.Textures.size() == 1U &&
             draw.Textures[0].Width == 256U && draw.Textures[0].Height == 32U && draw.Textures[0].NativeFormat == 5U) {
@@ -3797,12 +3801,8 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
             // The HUD replay's target is the native framebuffer scaled: its width holds the 240 presented
             // lines (the fitted canvas's scale would move it only 0.57 as far)
             const float lift = low * liftLines * static_cast<float>(layoutWidth) / 240.0F;
-            if (VrAreaNameDraw(draw)) {
-                mScissor = {{0, 0}, {0U, 0U}};   // On its own panel: VrTakeAreaName
-            } else {
-                mViewport.x += lift;
-                if (draw.ScissorMode == 3U) mScissor.offset.x += static_cast<int32_t>(lift);
-            }
+            mViewport.x += lift;
+            if (draw.ScissorMode == 3U) mScissor.offset.x += static_cast<int32_t>(lift);
         }
         mViewportSet = true;
         mScissorSet = true;
@@ -4781,7 +4781,7 @@ bool GfxRenderingAPIVulkan::SubmitPicaDraw(
         nriDraw.ShadingRate = shadingRate;
         // VR foveation: see-through and alpha-tested draws keep the full rate (PicaVrs::CmdSetRate)
         const bool fullShadingRate = Renderer3ds::PicaVrs::gScopeFoveated &&
-            (!Renderer3ds::PicaBlendReplacesDestination(draw.Blend) || RunsDiscardingAlphaTest(draw));
+            (!Renderer3ds::PicaBlendReplacesDestination(draw.Blend) || RunsDiscardingAlphaTest(draw) || draw.HandDepthPerPixel);
         auto* eyeState = Vr::EyeState();
         if (eyeState && (!renderTarget.StereoAtlas || nriOwnedDraw || prepassDeferred ||
                          coveragePipeline != nullptr || RasterStats::Enabled() || NativePicaAbArmed())) {

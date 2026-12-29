@@ -2,7 +2,7 @@
 
 #include "oot3d_game_language.h"
 #include "oot3d_native_font_coverage.h"
-#include "oot3d_native_font_upscale.h"
+#include "oot3d_native_font_strokes.h"
 
 #include <algorithm>
 #include <chrono>
@@ -115,7 +115,7 @@ PrepareGeneratedFonts(const std::filesystem::path& romfs, std::uint64_t offset, 
         }
         char key[64];
         std::snprintf(key, sizeof(key), "ltn16-%016llx-%zu-g%u-%u.qbf", static_cast<unsigned long long>(Fnv1a64(native)),
-                      native.size(), kFontUpscaleVersion, kCell);
+                      native.size(), kFontDrawnVersion, kCell);
         const auto cached = cacheDirectory.empty() ? std::filesystem::path{} : cacheDirectory / key;
         std::vector<std::uint8_t> drawn;
         if (!cached.empty()) {
@@ -134,9 +134,10 @@ PrepareGeneratedFonts(const std::filesystem::path& romfs, std::uint64_t offset, 
         }
         if (drawn.empty()) {
             std::string error;
+            std::uint32_t strokes = 0;
             const auto started = std::chrono::steady_clock::now();
             try {
-                drawn = UpscaleQbfFont(native, kCell, &error);
+                drawn = DrawQbfFont(native, kCell, &error, &strokes);
             } catch (const std::exception& exception) {
                 drawn.clear();
                 error = exception.what();
@@ -146,8 +147,8 @@ PrepareGeneratedFonts(const std::filesystem::path& romfs, std::uint64_t offset, 
                 say(name + ": not drawn, the game's own font is shown (" + (error.empty() ? "unusable result" : error) + ")");
                 continue;
             }
-            char text[96];
-            std::snprintf(text, sizeof(text), ": drawn at %u x %u in %.0f ms", kCell, kCell, ms);
+            char text[128];
+            std::snprintf(text, sizeof(text), ": drawn at %u x %u in %.0f ms (%u characters from strokes)", kCell, kCell, ms, strokes);
             std::string line = name + text;
             if (!cached.empty()) line += WriteFile(cached, drawn) ? ", cached as " + cached.string() : ", not cached (" + cached.string() + " cannot be written)";
             say(line);

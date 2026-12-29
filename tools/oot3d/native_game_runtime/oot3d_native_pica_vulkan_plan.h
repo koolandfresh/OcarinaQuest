@@ -15,6 +15,7 @@
 #include <vector>
 
 namespace Fast::Vr { struct MarketClusters; }
+namespace Oot3dVrArms { struct Maps; }
 
 namespace Oot3dNativeGame {
 
@@ -137,6 +138,14 @@ struct Oot3dPicaVulkanDrawPlan {
     // moves - bit k the palette's k-th matrix; 0 his left-hand bone's, 1 his right's
     std::shared_ptr<const Fast::Vr::DrawnHandFrames> VrHands;
     uint16_t VrHandSlots[2] = {0U, 0U};
+    // First person's arms (oot3d_vr_arms.h), marked with the hands: a draw of his body's mesh with arms in it (an index in
+    // kParts), the matrices of a hand's draw that stand for its forearm, by hand (WornOnForearm: that bone's own matrix),
+    // and where the frame has him
+    int8_t VrArmPart = -1;
+    int8_t VrArmAlone = -1;   // Such a draw for this arm by itself, his body not shown; -1: as his body has it
+    bool VrWornOnForearm = false;
+    uint16_t VrForearmSlots[2] = {0U, 0U};
+    std::shared_ptr<const Oot3dVrArms::Maps> VrArms;
     // An actor's draw that goes with a hand (an arrow on the string, a hook): the motion it takes
     // (Fast::Vr::RenderHandMotion's side), -1 none
     int8_t VrHandMotion = -1;
@@ -183,6 +192,7 @@ struct Oot3dPicaVulkanDrawOverrides {
     const Oot3dPicaViewportState* Viewport = nullptr;
     const std::array<float, 4>* BlendConstantColor = nullptr;
     const std::vector<Oot3dPicaVulkanVertexBinding>* VertexBindings = nullptr;
+    const Oot3dVrArms::Maps* VrArms = nullptr;   // The plan's VrArms as this picture has them
     // The drawing title's static shadow actor policy; null keeps OoT3D's
     // (the single-title paths that never install one).
     const StaticShadowActorPolicy* StaticShadowActors = nullptr;

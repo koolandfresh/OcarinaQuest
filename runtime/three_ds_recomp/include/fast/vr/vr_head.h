@@ -208,6 +208,9 @@ struct Settings {
     // program, on a standalone headset in the app's own files folder, found at start): the game drawn with
     // the pack's textures, or with its own (vr.cfg hd_textures). Without a pack there it changes nothing.
     bool HdTextures = true;
+    // The player's own music files (from the 2026 Ocarina of Time, in a folder named Music beside the Textures one):
+    // played in place of the game's music, or not (vr.cfg music_2026). A track without a file keeps the game's.
+    bool Music2026 = true;
     // Fences, ladders, railings, bars, wire and vines modelled in 3D from the game's own flat ones
     // (vr.cfg models_3d); off: the flat ones
     bool Models3d = true;
@@ -315,6 +318,10 @@ struct Settings {
     // What a bottle holds drunk or let out with the trigger instead of a shake (bottle_trigger), for anyone a shake is
     // hard for; an empty one always catches by its swing
     bool BottleTrigger = false;
+    // Looking down shows Link's whole body, posed under the player's head, in place of his boots alone (show_body)
+    bool ShowBody = false;
+    // Link's arms from his shoulders to the hands, with his body or without it (show_arms)
+    bool ShowArms = false;
     // The first-person town (the Market, its Entrance, the back alley, the Temple of Time's front built up
     // for first person: walls, houses, backdrops, joined areas). On by default (vr.cfg first_person_town; the
     // older town_rebuild line is ignored). Off: the game's own town models, made for its fixed cameras, gaps and
@@ -660,6 +667,9 @@ void SetRenderMenu(uint8_t bits);
 // The dialogue page of the HUD picture being drawn, tagged and used as its menu state is: that part of the picture is
 // shown over a bubble in the room (vr_dialogue.h), not on the panel ahead
 void SetRenderDialogue(const DialoguePage& page);
+[[nodiscard]] DialoguePage RenderDialogue();
+// The HUD image's lower strip left of the wrist's square: the wheel's and the item grid's, free while someone talks
+bool HudWordsRegion(uint32_t* x, uint32_t* y, uint32_t* width, uint32_t* height);
 // Who speaks now (game thread, each frame of a conversation)
 void SetDialogueSpeaker(const DialogueSpeaker& speaker);
 [[nodiscard]] DialogueSpeaker LatestDialogueSpeaker();
@@ -812,6 +822,10 @@ inline constexpr int kRenderBothEyes = 3;
 inline constexpr uint64_t kStereoAtlasRenderTargetNamespace = 5U;
 // The HUD panel's replay of the top screen's UI (eye 2), over a transparent target.
 inline constexpr uint64_t kHudRenderTargetNamespace = 4U;
+// ... and while a dialogue page is shown: a target of its own, fine enough for the page's letters to be read in the
+// headset (kDialogueTargetWidth across the game's 400 pixels, whatever the picture's own resolution)
+inline constexpr uint64_t kDialogueRenderTargetNamespace = 6U;
+inline constexpr uint32_t kDialogueTargetWidth = 1792U;
 void SetRenderEye(int eye);
 [[nodiscard]] int RenderEye();
 [[nodiscard]] bool RenderVertexLighting();   // Render thread, latched for both eyes
@@ -1097,6 +1111,8 @@ struct HandSample {
     double Time = 0.0;               // seconds (the display time; fake: since the start)
     bool Valid = false;
     bool VelocityValid = false;
+    float Head[3] = {};              // the head at the same time, LOCAL space: what of a move is the hand's own
+    bool HeadValid = false;
 };
 inline constexpr size_t kHandHistory = 96;
 enum HandSide : int { kLeftHand = 0, kRightHand = 1 };

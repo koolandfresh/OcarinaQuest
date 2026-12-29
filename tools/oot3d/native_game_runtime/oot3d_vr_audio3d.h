@@ -48,6 +48,14 @@ namespace Oot3dA32Window {
 void UpdateVrAudio3d(Oot3dNativeGame::NativeA32Memory &memory, const std::shared_ptr<Ship::AudioPlayer> &player,
                      bool audioDisabled);
 
+// What one of the DSP's 24 sources is playing (guest memory reads only): its NW4C channel (0: nothing), the channel's
+// sequence track or wave player (0: let go of, still ringing), the player inside its sound, and that sound where the
+// player is a sequence's
+struct DspSourceSound {
+    uint32_t Channel = 0U, Owner = 0U, Player = 0U, Sound = 0U;
+};
+DspSourceSound DspSourceSoundOf(Oot3dNativeGame::NativeA32Memory &memory, uint32_t source);
+
 // Before each DSP frame (game thread): the sources to hear by the ears, or nullptr (mix them all as the DSP does)
 Oot3dNativeGame::NativeDspSpatialVoices *VrAudio3dBeginDspFrame(Oot3dNativeGame::NativeA32Memory &memory);
 // After it: the frame's stereo mix (the positioned voices' dry sound left out of it), staged for the output thread

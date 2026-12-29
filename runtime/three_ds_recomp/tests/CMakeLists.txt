@@ -61,6 +61,11 @@ target_compile_features(pica_spirv_shading_rate_tests PRIVATE cxx_std_20)
 target_include_directories(pica_spirv_shading_rate_tests PRIVATE ../include)
 add_test(NAME pica_spirv_shading_rate_tests COMMAND pica_spirv_shading_rate_tests)
 
+add_executable(pica_spirv_hand_depth_tests pica_spirv_hand_depth_tests.cpp)
+target_compile_features(pica_spirv_hand_depth_tests PRIVATE cxx_std_20)
+target_include_directories(pica_spirv_hand_depth_tests PRIVATE ../include)
+add_test(NAME pica_spirv_hand_depth_tests COMMAND pica_spirv_hand_depth_tests)
+
 add_executable(pica_spirv_bindings_tests pica_spirv_bindings_tests.cpp)
 target_compile_features(pica_spirv_bindings_tests PRIVATE cxx_std_20)
 target_include_directories(pica_spirv_bindings_tests PRIVATE ../include)

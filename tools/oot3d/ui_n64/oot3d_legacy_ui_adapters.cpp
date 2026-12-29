@@ -4,6 +4,7 @@
 #include "fast/extension/title_render_backend.h"
 #include "fast/renderer/compatibility_combiner.h"
 
+#include <algorithm>
 #include <array>
 #include <vector>
 
@@ -76,6 +77,37 @@ std::uint32_t Fast3dUiRenderBackend::CreateUiTexture(
         return 0U;
     }
     rendering_api_.UploadTexture(rgba8.data(), width, height);
+    return textureId;
+}
+
+std::uint32_t Fast3dUiRenderBackend::CreateUiTextureWithLevels(
+    std::span<const std::uint8_t> rgba8, std::uint16_t width, std::uint16_t height,
+    std::span<const std::uint8_t> lowerLevels, std::uint32_t levels, std::string* error) {
+    const std::uint32_t textureId = CreateUiTexture(rgba8, width, height, error);
+    if (textureId == 0U) return 0U;
+    std::uint32_t uploaded = 0;
+    std::size_t offset = 0;
+    for (std::uint32_t level = 1; level <= levels; ++level) {
+        const std::uint32_t w = std::max<std::uint32_t>(1U, width >> level), h = std::max<std::uint32_t>(1U, height >> level);
+        const std::size_t bytes = static_cast<std::size_t>(w) * h * 4U;
+        if (offset + bytes > lowerLevels.size() ||
+            !rendering_api_.UploadTextureMipLevel(level, lowerLevels.data() + offset, w, h))
+            break;
+        offset += bytes;
+        uploaded = level;
+    }
+    if (uploaded != 0U) {
+        // A little towards the larger copy: letters stay sharp, their edges stay even
+        Fast::GfxNativeSamplerState sampler;
+        sampler.MinFilter = Fast::GfxNativeTextureFilter::LinearMipmapLinear;
+        sampler.MagFilter = Fast::GfxNativeTextureFilter::Linear;
+        sampler.WrapS = Fast::GfxNativeTextureWrap::ClampToEdge;
+        sampler.WrapT = Fast::GfxNativeTextureWrap::ClampToEdge;
+        sampler.LodBias = -0.5F;
+        sampler.MinMipLevel = 0U;
+        sampler.MaxMipLevel = static_cast<std::uint8_t>(uploaded);
+        (void)rendering_api_.SetNativeSamplerParameters(0, sampler);
+    }
     return textureId;
 }
 

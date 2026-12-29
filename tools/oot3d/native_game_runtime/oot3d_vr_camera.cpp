@@ -237,7 +237,43 @@ bool StepCutsceneCamera(bool wanted, bool leaveNow) {
     return c.Active;
 }
 
+// One view for the whole of a cutscene (gKeepFirstView: kNaviWakesLink). In a small room the camera's later shots only
+// jump about the same few metres, and one from the ceiling, level in the headset, looks at a bare wall. The camera is
+// followed as it comes in and settles; from its first jump on, the view stays where it was before that.
+struct FirstView {
+    bool Held = false;
+    unsigned Updates = 0U;     // seen of it so far
+    Vec3 Eye, At;              // its last, or the one held
+    float LastMove = 0.0F;
+};
+FirstView gFirstView;
+std::atomic<bool> gKeepFirstView{false};
+constexpr unsigned kFirstViewSettled = 60U;   // (two seconds: the scene's own arrival is no jump of its camera)
+constexpr float kFirstViewJump = 25.0F;       // units in one update; it glides at one or two
+
+// The cutscene camera's eye and look-at as submitted -> the kept view's. `keep`: the cutscene has one
+void KeepFirstView(bool keep, Vec3 *eye, Vec3 *at) {
+    auto &v = gFirstView;
+    if (!keep) {
+        v = FirstView{};
+        return;
+    }
+    if (!v.Held) {
+        const float move = v.Updates != 0U ? Length(*eye - v.Eye) : 0.0F;
+        if (v.Updates >= kFirstViewSettled && move > kFirstViewJump && move > 4.0F * v.LastMove + 10.0F) {
+            v.Held = true;
+            std::fprintf(stderr, "TRIAEVUM_VR cutscene camera: the first view kept (%.1f %.1f %.1f), its camera jumped to %.1f %.1f %.1f\n",
+                         v.Eye.x, v.Eye.y, v.Eye.z, eye->x, eye->y, eye->z);
+        } else {
+            v.Eye = *eye, v.At = *at, v.LastMove = move;
+            ++v.Updates;
+        }
+    }
+    if (v.Held) *eye = v.Eye, *at = v.At;
+}
+
 void ResetCutsceneCamera() {
+    gFirstView = FirstView{};
     if (gCutscene.Active) std::fprintf(stderr, "TRIAEVUM_VR cutscene camera off (the cinema)\n");
     gCutscene = CutsceneCamera{};
     gCutsceneCamera.store(false);
@@ -274,8 +310,9 @@ struct CutsceneViewRule {
     CutsceneView View;
     const char *What;
 };
+constexpr const char *kNaviWakesLink = "Navi wakes Link in his house";   // one view kept: KeepFirstView
 constexpr CutsceneViewRule kCutsceneViews[] = {
-    {52, 0xFFF0U, kChild, CutsceneView::Camera, "Navi wakes Link in his house"},
+    {52, 0xFFF0U, kChild, CutsceneView::Camera, kNaviWakesLink},
     // hiral_demo, the scene made for the told stories: the Legend of Hyrule (the goddesses), the Triforce, the
     // Deku Tree's vision of Ganondorf riding out of the fire
     {71, kAnyCutscene, kAnyAge, CutsceneView::Camera, "the legends (the goddesses' scene)"},
@@ -692,6 +729,7 @@ void UpdateVrCutsceneView(oot3d::recomp::a32::MemoryBus &memory) {
     if (scene == 67 || scene == 99 || (scene == 81 && age == 0U))
         std::fprintf(stderr, "TRIAEVUM_VR scene check: scene %d, index 0x%X, age %u, Sheik %d, quest %08X, entrance %04X, QDB %d\n",
                      scene, index, age, int(actors.Sheik), gQuestItems, entrance, script);
+    gKeepFirstView.store(view == CutsceneView::Camera && why == kNaviWakesLink);
     gCutsceneView.store(view);
 }
 // Room-scale (Settings::RoomScale): the head's offset from the recentre (its frame: x right, z
@@ -1382,7 +1420,7 @@ void ApplyVrViewSubmission(uint32_t pc, oot3d::recomp::a32::GuestState &state,
     Vec3 forward = toward * (1.0F / distance);
     const auto &settings = Fast::Vr::CurrentSettings();
     // The game's own camera direction: its player input is relative to it
-    const Vec3 gameForward = forward;
+    Vec3 gameForward = forward;
 
     // First person: the eye at Link's head, looking along the body's heading (the right stick
     // turns it); it follows his facing when he appears or is moved far (a door, a warp)
@@ -1874,6 +1912,14 @@ void ApplyVrViewSubmission(uint32_t pc, oot3d::recomp::a32::GuestState &state,
         distance = 100.0F;
         firstPerson = true;
       }
+    }
+    // A cutscene with one view keeps it to its end (and through the camera's own way out of it)
+    if (!cutsceneCamera) {
+        gFirstView = FirstView{};
+    } else if (KeepFirstView(gKeepFirstView.load() || (gFirstView.Held && gCutsceneView.load() == CutsceneView::None), &eye, &at);
+               gFirstView.Held) {
+        const Vec3 kept = at - eye;
+        if (const float length = Length(kept); length > 1.0e-4F) distance = length, gameForward = kept * (1.0F / length);
     }
     // The cutscene camera: the eye is the game camera's own (as submitted), the heading its heading
     // less the head's turn at the last cut; the renderer adds the head's pose from the recentre, less

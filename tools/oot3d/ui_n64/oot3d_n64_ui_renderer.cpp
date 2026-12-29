@@ -278,8 +278,10 @@ N64UiFast3dRenderer::ResolveTexture(const std::string& semanticKey,
     const UiTexturePixels& pixels = prepared.pixels;
 
     ResidentTexture uploaded;
-    uploaded.renderer_id = rendering_api_.CreateUiTexture(
-        pixels.rgba8, pixels.width, pixels.height, error);
+    uploaded.renderer_id = pixels.levels == 0U
+        ? rendering_api_.CreateUiTexture(pixels.rgba8, pixels.width, pixels.height, error)
+        : rendering_api_.CreateUiTextureWithLevels(pixels.rgba8, pixels.width, pixels.height,
+                                                   pixels.lower_levels, pixels.levels, error);
     if (uploaded.renderer_id == 0U) {
         ++stats_.unsupported_texture_resources;
         failed_textures_.insert(semanticKey);

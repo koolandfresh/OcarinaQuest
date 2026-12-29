@@ -3,6 +3,7 @@
 #ifdef ENABLE_OOT3D_VULKAN
 #include "gfx_vulkan_pica_internal.h"
 #include "fast/backends/gfx_vulkan_device_wait.h"
+#include "fast/vr/vr_dialogue.h"
 #include "fast/vr/vr_head.h"
 #include "fast/vr/vr_pass_map.h"
 #include "fast/backends/gfx_vulkan_openxr.h"
@@ -4230,6 +4231,36 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
             vrRightEye || vrHudScanout};
         scanoutDesc.ScissorParts = scissorParts;
         scanoutDesc.ScissorPartCount = scissorPartCount;
+        // VR: a dialogue page, or the game's own message box, once more, as large as the HUD image's lower strip takes it (at most one pixel of the
+        // strip to one of the game's picture): the headset shows the words from there (HudWords)
+        Vr::DialoguePage fine;
+        uint32_t stripX = 0U, stripY = 0U, stripWidth = 0U, stripHeight = 0U;
+        float fineAt[2] = {}, fineFrom[2] = {}, fineScale = 0.0F, fineSize[2] = {};
+        if (vrHudScanout && (fine = Vr::RenderDialogue()).Fine && fine.Image[2] > 1.0F && fine.Image[3] > 1.0F &&
+            Vr::HudWordsRegion(&stripX, &stripY, &stripWidth, &stripHeight) && stripX + stripWidth <= targetExtent.width &&
+            stripY + stripHeight <= targetExtent.height) {
+            const float unit = std::min(presentation.Width / 400.0F, presentation.Height / 240.0F);
+            const float corner[2] = {presentation.X + 0.5F * (presentation.Width - 400.0F * unit) + fine.Image[0] * unit,
+                                     presentation.Y + 0.5F * (presentation.Height - 240.0F * unit) + fine.Image[1] * unit};
+            const float left = std::floor(corner[0]), top = std::floor(corner[1]);   // Whole pixels of the panel
+            constexpr float kEdge = 4.0F;   // Clear pixels round it, for the headset's filter
+            fineFrom[0] = left, fineFrom[1] = top;
+            fineSize[0] = std::ceil(corner[0] + fine.Image[2] * unit) - left, fineSize[1] = std::ceil(corner[1] + fine.Image[3] * unit) - top;
+            fineScale = std::min({(static_cast<float>(stripWidth) - 2.0F * kEdge) / fineSize[0],
+                                  (static_cast<float>(stripHeight) - 2.0F * kEdge) / fineSize[1],
+                                  static_cast<float>(display.Height) / presentation.Width});
+            if (fineScale > 1.05F) {
+                fineAt[0] = static_cast<float>(stripX) + kEdge, fineAt[1] = static_cast<float>(stripY) + kEdge;
+                fineSize[0] *= fineScale, fineSize[1] *= fineScale;
+                scanoutDesc.Again = true;
+                scanoutDesc.AgainViewport[0] = fineAt[0] - (left - presentation.X) * fineScale;
+                scanoutDesc.AgainViewport[1] = fineAt[1] - (top - presentation.Y) * fineScale;
+                scanoutDesc.AgainViewport[2] = presentation.Width * fineScale;
+                scanoutDesc.AgainViewport[3] = presentation.Height * fineScale;
+                scanoutDesc.AgainScissor = {{static_cast<int32_t>(fineAt[0]), static_cast<int32_t>(fineAt[1])},
+                                            {static_cast<uint32_t>(std::ceil(fineSize[0])), static_cast<uint32_t>(std::ceil(fineSize[1]))}};
+            }
+        }
         // VR's canvas: a scan-out that loads it needs the held-back clear first; the eyes' scan-out into an
         // image that already holds the clear colour round the same rectangles keeps it (VrCanvasGround)
         const bool toCanvas = mVrCanvas && !vrHudScanout;
@@ -4256,6 +4287,7 @@ bool GfxRenderingAPIVulkan::ExecuteNativePicaDisplayGraph(
         }
         if (toCanvas && loadsCanvas) VrCanvasClearIfPending();
         const bool nriScanout = mNriPicaScanoutPass.Execute(scanoutDesc, scanoutBarrierPlan);
+        if (scanoutDesc.Again && nriScanout) VrVulkan::NoteHudWords(fineAt[0], fineAt[1], fineSize[0], fineSize[1], fineScale, fineFrom[0], fineFrom[1]);
         if (toCanvas && nriScanout) {
             if (!loadsCanvas) mVrCanvasClearPending = false;   // Cleared, or wholly rewritten where it is shown
             if (eyesScanout && mCurrentImage < mVrCanvasGrounds.size()) mVrCanvasGrounds[mCurrentImage] = ground;

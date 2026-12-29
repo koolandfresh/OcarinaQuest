@@ -54,6 +54,10 @@ struct UiTexturePixels {
     // Valid pixels standing in for a final payload that is still being
     // prepared (a custom texture decoding); the texture is resolved again.
     bool provisional = false;
+    // Smaller copies of it, each half the size of the one before, for a picture drawn far smaller than it
+    // is (a font's letters): `lower_levels` one after the other, `levels` how many.
+    std::vector<std::uint8_t> lower_levels;
+    std::uint8_t levels = 0;
 };
 
 // Backend-independent boundary for textures whose authoritative payload lives

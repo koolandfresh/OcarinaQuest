@@ -3,7 +3,7 @@
 // The dialogue font in a sharper form, made from the game's own font.
 //
 // The game's Latin font (rom:/message/<region>/ltn16.qbf) has 16 x 16 cells. When the game
-// starts, a copy with 64 x 64 cells is drawn from it (oot3d_native_font_upscale.h) and handed to
+// starts, a copy with 64 x 64 cells is drawn from it (oot3d_native_font_strokes.h) and handed to
 // the HD font runtime, which shows it wherever the game draws text with that font. Nothing of the
 // font is stored in the repository or in a package: the drawn copy exists only on the player's
 // machine, in the cache directory, under a name made of the source font's hash and the generator's

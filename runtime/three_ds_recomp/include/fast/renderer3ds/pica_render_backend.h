@@ -115,6 +115,8 @@ struct PicaDrawView {
     // Scenery the host added that stands on the ground and is no part of it: the grass neither grows on it nor is
     // held back by it, so its geometry is never read for either.
     bool PassedOverByGrass = false;
+    // VR first person: its fragment program writes the hands' depth pixel by pixel (pica_spirv_hand_depth.h)
+    bool HandDepthPerPixel = false;
 };
 
 // Projects the full transient draw facade into the compact ordered metadata

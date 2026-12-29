@@ -23,6 +23,7 @@ struct MenuGlyphRecord {
 struct MenuFontAtlasRecord {
     std::span<const unsigned char> Png;
     std::uint32_t Width, Height;
+    std::uint32_t Border; // empty texels round each letter that belong to it alone
     float PixelSize, Ascent, Descent;
     std::span<const MenuGlyphRecord> Glyphs;
 };

@@ -3,6 +3,7 @@
 #include "gfx_vulkan_pica_internal.h"
 #include "fast/renderer3ds/pica_vrs.h"
 #include "fast/renderer3ds/pica_spirv_bindings.h"
+#include "fast/renderer3ds/pica_spirv_hand_depth.h"
 #include "fast/renderer3ds/pica_spirv_shading_rate.h"
 #include "fast/extension/pica_builtin_fragment_families.h"
 #include "fast/extension/pica_pipeline_preparation.h"
@@ -317,8 +318,13 @@ void GfxRenderingAPIVulkan::StopEyePipelineWorker() {
 
 void GfxRenderingAPIVulkan::EnsureNativePicaVulkanShaderModules(
     const GfxNativePicaDrawView& draw, NativePicaShaderProgram& shader) {
-    if (shader.VertexShader != VK_NULL_HANDLE && shader.FragmentShader != VK_NULL_HANDLE)
+    if (shader.VertexShader != VK_NULL_HANDLE && shader.FragmentShader != VK_NULL_HANDLE) {
+        if (draw.HandDepthPerPixel && shader.HandDepthFragmentShader == VK_NULL_HANDLE)
+            shader.HandDepthFragmentShader = CreateShaderModuleFromSpirv(EyeFragmentSpirv(Renderer3ds::WritePicaSpirvHandDepth(
+                ResolveNativePicaShaderSpirv(draw.FragmentShaderSource, Extension::PicaAotShaderStage::Fragment, false,
+                                             "native_pica_fallback.frag"))));
         return;
+    }
     if (shader.VertexShader != VK_NULL_HANDLE || shader.FragmentShader != VK_NULL_HANDLE)
         throw std::logic_error("partial native PICA Vulkan shader ownership");
     // NRI consumes SPIR-V directly. The combined-sampler program and Vulkan
@@ -336,6 +342,8 @@ void GfxRenderingAPIVulkan::EnsureNativePicaVulkanShaderModules(
     shader.VertexShader = vertex;
     shader.FragmentShader = fragmentModule;
     ++mNativePicaVulkanShaderPairCreations;
+    if (draw.HandDepthPerPixel)
+        shader.HandDepthFragmentShader = CreateShaderModuleFromSpirv(EyeFragmentSpirv(Renderer3ds::WritePicaSpirvHandDepth(fragment)));
 }
 
 void GfxRenderingAPIVulkan::PrepareNativePicaProgram(NativePicaProgramPreparation& preparation) {
@@ -508,6 +516,8 @@ Renderer3ds::PicaDevicePipelineRecord& GfxRenderingAPIVulkan::GetOrCreateNativeP
     if (emptyFragmentVariant)
         programs = {sourceIdentity(shader.VertexSource), {0x656d707479667331ULL, 0U, 128U},
                     {0x656d707479667331ULL, 0U, 128U}, shader.NriDescriptorContract};
+    // The program with the hands' depth per pixel is another one too
+    if (draw.HandDepthPerPixel) programs.Fragment[2] |= 1ULL << 63U;
     // Built into a reused buffer and looked up by its bytes: only a new pipeline allocates its key
     static thread_local Renderer3ds::PicaPipelineIdentityBuffer key;
     Renderer3ds::BuildPicaPipelineIdentityInto(
@@ -708,7 +718,7 @@ Renderer3ds::PicaDevicePipelineRecord& GfxRenderingAPIVulkan::GetOrCreateNativeP
     EnsureNativePicaVulkanShaderModules(draw, shader);
     NativePicaVulkanPipelineParts parts;
     parts.Vertex = shader.VertexShader;
-    parts.Fragment = shader.FragmentShader;
+    parts.Fragment = draw.HandDepthPerPixel ? shader.HandDepthFragmentShader : shader.FragmentShader;
     parts.Bindings = bindings;
     parts.Attributes = attributes;
     parts.Topology = ToNativeVkTopology(draw.Topology);
@@ -1059,7 +1069,7 @@ void GfxRenderingAPIVulkan::RunPicaPipelineWarm(
     };
     const auto started = Clock::now();
     auto stored = started, told = started;
-    size_t game = 0, eye = 0, compiled = 0, compiledAtStore = 0, leftOut = 0, notForEyes = 0;
+    size_t game = 0, eye = 0, handDepths = 0, compiled = 0, compiledAtStore = 0, leftOut = 0, notForEyes = 0;
     double gameMs = 0.0, eyeMs = 0.0;
     // One recipe's pipeline for the game's own pass (NRI's cache), as the installer makes it
     const auto makeGame = [&](const Extension::PicaGraphicsPipelineManifestEntry& entry) {
@@ -1079,7 +1089,7 @@ void GfxRenderingAPIVulkan::RunPicaPipelineWarm(
     };
     // And its twin for the eyes (the renderer's own cache): the combined-sampler fragment program, found
     // as the draw finds it (ResolveNativePicaShaderSpirv), and the draw's own vertex formats
-    const auto makeEye = [&](const Extension::PicaGraphicsPipelineManifestEntry& entry) {
+    const auto makeEyeForm = [&](const Extension::PicaGraphicsPipelineManifestEntry& entry, bool handDepth) {
         try {
             const auto item = Extension::ResolvePicaPipelinePreparationItem(
                 entry, mPicaAotShaderPack, mDepthFormat, &Extension::FindPicaBuiltInFragmentSpirv);
@@ -1112,7 +1122,8 @@ void GfxRenderingAPIVulkan::RunPicaPipelineWarm(
             }
             NativePicaVulkanPipelineParts parts;
             parts.Vertex = module(item.Descriptor.VertexSpirv);
-            const auto eyeFragment = EyeFragmentSpirv(fragment);
+            const auto eyeFragment = handDepth ? EyeFragmentSpirv(Renderer3ds::WritePicaSpirvHandDepth(fragment))
+                                               : EyeFragmentSpirv(fragment);
             parts.Fragment = module(eyeFragment);
             parts.Bindings = bindings;
             parts.Attributes = attributes;
@@ -1142,10 +1153,23 @@ void GfxRenderingAPIVulkan::RunPicaPipelineWarm(
                 mPicaPipelineWarmStop.store(true);
                 return;
             }
-            if (result == VK_SUCCESS) ++eye, eyeMs += ms, compiled += ms > 4.0 ? 1U : 0U;
+            if (result == VK_SUCCESS) ++eye, handDepths += handDepth ? 1U : 0U, eyeMs += ms, compiled += ms > 4.0 ? 1U : 0U;
             else ++leftOut;
         } catch (const std::exception&) {
             ++leftOut;
+        }
+    };
+    // What the hands' vertex program draws is also drawn with its depth per pixel, when Link's body or arms are shown;
+    // his tunic then with the game's culling, which a mirrored world or the other hand turns round
+    const auto makeEye = [&](const Extension::PicaGraphicsPipelineManifestEntry& entry) {
+        makeEyeForm(entry, false);
+        if (!Renderer3ds::IsPicaHandVertexSpirv(mPicaAotShaderPack.Find(Extension::PicaAotShaderStage::Vertex, entry.VertexSource)))
+            return;
+        for (const auto cull : {::Oot3d::Renderer::NativeCullMode::KeepAll, ::Oot3d::Renderer::NativeCullMode::KeepCounterClockwise,
+                                ::Oot3d::Renderer::NativeCullMode::KeepClockwise}) {
+            auto form = entry;
+            form.CullMode = cull;
+            makeEyeForm(form, true);
         }
     };
     // The recipes are of every setting the lists were recorded with; a session draws with the vertex
@@ -1212,10 +1236,11 @@ void GfxRenderingAPIVulkan::RunPicaPipelineWarm(
                         }
                     }
                 }
-                SPDLOG_WARN("Pipelines ahead of play: done in {:.1f} s at {} sample{} - {} for the eyes ({:.0f} ms), {} for the game's own "
+                SPDLOG_WARN("Pipelines ahead of play: done in {:.1f} s at {} sample{} - {} for the eyes ({:.0f} ms; {} of them with the "
+                            "hands' depth per pixel), {} for the game's own "
                             "pass ({:.0f} ms); {} compiled by the driver, the rest from its cache; {} left out, {} not for the eyes; {} recipes "
                             "are of vertex programs this session has not used",
-                            milliseconds(started) / 1000.0, madeAt, madeAt == 1U ? "" : "s", eye, eyeMs, game, gameMs, compiled,
+                            milliseconds(started) / 1000.0, madeAt, madeAt == 1U ? "" : "s", eye, eyeMs, handDepths, game, gameMs, compiled,
                             leftOut, notForEyes, waiting);
                 if (Renderer3ds::PicaVrs::Foveation())
                     SPDLOG_WARN("Foveation: {} of {} eye fragment programs so far have derivatives, taken per pixel",

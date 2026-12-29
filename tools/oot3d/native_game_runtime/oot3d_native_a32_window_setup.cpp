@@ -10,6 +10,7 @@
 #include "oot3d_vr_sheikah_stones.h"
 #include "oot3d_vr_item_get.h"
 #include "oot3d_vr_dialogue.h"
+#include "oot3d_vr_music.h"
 #include "oot3d_vr_title_logo.h"
 #include "oot3d_game_sounds.h"
 #include "oot3d_native_audio_service.h"
@@ -424,6 +425,8 @@ void NativeA32WindowSession::Setup() {
       Fast::Vr::SetTexturePackFound(!pack.empty());
       std::fprintf(stderr, "TRIAEVUM_VR texture pack: %s%s\n",
                    pack.empty() ? "none in " : "found in ", (pack.empty() ? folder : pack).string().c_str());
+      // The player's own music files, in a folder named Music in the same place
+      OpenVrMusic(folder.parent_path() / "Music");
     }
 #endif
     // Azahar names texture folders by the installed title's program ID:

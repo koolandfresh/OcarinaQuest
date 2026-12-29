@@ -1484,7 +1484,11 @@ void GfxRenderingAPIVulkan::CreateSwapchainResources() {
     const VkSurfaceFormatKHR surfaceFormat = ChooseSurfaceFormat(support.Formats);
     const VkPresentModeKHR presentMode = ChoosePresentMode(support.PresentModes);
     const VkExtent2D extent = ChooseExtent(support.Capabilities);
-    if (extent.width == 0 || extent.height == 0) {
+    const char* noPresent = std::getenv("TRIAEVUM_BENCHMARK_NO_PRESENT");
+    mBenchmarkNoPresent = noPresent != nullptr && std::string_view(noPresent) == "1";
+    const bool noExtent = extent.width == 0 || extent.height == 0;
+    mVrMirrorWaits = noExtent && VrWindowMinimised();
+    if (noExtent && !mVrMirrorWaits) {
         mSwapchainDirty = true;
         return;
     }
@@ -1493,8 +1497,6 @@ void GfxRenderingAPIVulkan::CreateSwapchainResources() {
     if (support.Capabilities.maxImageCount > 0) {
         imageCount = std::min(imageCount, support.Capabilities.maxImageCount);
     }
-    const char* noPresent = std::getenv("TRIAEVUM_BENCHMARK_NO_PRESENT");
-    mBenchmarkNoPresent = noPresent != nullptr && std::string_view(noPresent) == "1";
     // VR mode: the frame is drawn at the headset's eye size into private targets (both eyes side
     // by side with stereo); a mirror swapchain shows the left eye in the window.
     uint32_t vrEyeWidth = 0U, vrEyeHeight = 0U;
@@ -1542,8 +1544,10 @@ void GfxRenderingAPIVulkan::CreateSwapchainResources() {
             SPDLOG_WARN("VR desktop mirror: direct sRGB eye to Vulkan format {}", static_cast<int>(mirrorFormat.format));
         }
 #endif
-        if (!VrVulkan::MirrorCreate(mPhysicalDevice, mDevice, mSurface, mirrorFormat, presentMode, extent,
-                                    mirrorImages, mGraphicsQueueFamily, transform))
+        if (mVrMirrorWaits)
+            SPDLOG_WARN("VR: the window is minimised; its mirror is made when it is restored");
+        else if (!VrVulkan::MirrorCreate(mPhysicalDevice, mDevice, mSurface, mirrorFormat, presentMode, extent,
+                                         mirrorImages, mGraphicsQueueFamily, transform))
             SPDLOG_WARN("VR: no window mirror; the game is still drawn for the headset");
         SPDLOG_WARN("VR eye canvas {}x{} ({} eye{}), window mirror {}x{}{}", canvas.width, canvas.height,
                     Vr::StereoActive() ? 2 : 1, Vr::StereoActive() ? "s side by side" : "", extent.width, extent.height,
@@ -1907,13 +1911,28 @@ bool GfxRenderingAPIVulkan::SwapchainSurfaceChanged() const {
            support.Capabilities.maxImageCount != mSwapchainSurfaceCapabilities.maxImageCount;
 }
 
+bool GfxRenderingAPIVulkan::VrWindowMinimised() const {
+#if defined(__ANDROID__)
+    // The Activity's surface is rebuilt instead: EnsureAndroidSurface
+    return false;
+#else
+    uint32_t eyeWidth = 0, eyeHeight = 0;
+    if (mBenchmarkNoPresent || !Vr::CanvasEyeExtent(&eyeWidth, &eyeHeight)) return false;
+    // Asked of the surface: the window's own size stays what it was before it was minimised
+    VkSurfaceCapabilitiesKHR capabilities{};
+    if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(mPhysicalDevice, mSurface, &capabilities) != VK_SUCCESS) return false;
+    const VkExtent2D extent = ChooseExtent(capabilities);
+    return extent.width == 0 || extent.height == 0;
+#endif
+}
+
 void GfxRenderingAPIVulkan::RecreateSwapchain() {
     uint32_t width = 0;
     uint32_t height = 0;
     int32_t x = 0;
     int32_t y = 0;
     mWindowBackend->GetDimensions(&width, &height, &x, &y);
-    if (width == 0 || height == 0) {
+    if ((width == 0 || height == 0) && !VrWindowMinimised()) {
         mSwapchainDirty = true;
         return;
     }
