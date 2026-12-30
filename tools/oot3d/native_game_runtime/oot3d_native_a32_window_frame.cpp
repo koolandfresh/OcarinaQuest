@@ -39,6 +39,7 @@
 #include "three_ds_touch_overlay_settings.h"
 #if defined(__ANDROID__)
 #include "android_host.h"
+#include <sys/resource.h>
 #endif
 
 namespace Oot3dA32Window {
@@ -2141,6 +2142,11 @@ bool NativeA32WindowSession::RunFrame() {
         }
         (void)memory.Write8(0x005C58B1U, 0U);
         SetVrPauseSaveResult(saved, saved ? "" : why);
+#if defined(__ANDROID__)
+        struct rusage mem{};
+        getrusage(RUSAGE_SELF, &mem);
+        std::fprintf(stderr, "OQ_MEM1 save result=%d peak_rss_kib=%ld\n", int(saved), static_cast<long>(mem.ru_maxrss));
+#endif
         SetVrPauseRunsGame(false);
         vrPauseSaveFrames = 0;
       }
@@ -2249,6 +2255,11 @@ bool NativeA32WindowSession::RunFrame() {
         vrMenuFromPause = true;
         break;
       case VrPauseAction::Save: {
+#if defined(__ANDROID__)
+        struct rusage mem{};
+        getrusage(RUSAGE_SELF, &mem);
+        std::fprintf(stderr, "OQ_MEM1 save begin peak_rss_kib=%ld\n", static_cast<long>(mem.ru_maxrss));
+#endif
         // The game's own save (its pause menu's Save, PauseSystemMenu_UpdateSaveFlow states 8-9), the
         // game held: 0x2FDAC8(play, 0) - the scene's flags, the saved scene (where the file restarts),
         // the checksum, the slot's copy and its write queued (handle 0x50BB58) - then 0x2FDAA4 polled
@@ -2274,6 +2285,9 @@ bool NativeA32WindowSession::RunFrame() {
           } else {
             saved = true;   // Queued: written as the frames go by, below
             vrPauseSaveFrames = 1;
+#if defined(__ANDROID__)
+            std::fprintf(stderr, "OQ_MEM1 save queued\n");
+#endif
             // VR: the frames the write needs run unseen and unheard - the held picture stays, until the panel closes
             vrVisualHold = Fast::Vr::Active() && Fast::Vr::SmoothTransitions();
             VrDumpEvent("save");
