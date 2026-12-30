@@ -7508,7 +7508,58 @@ struct SolidJob {
     uint64_t Name = 0U;   // by what it is made of
     std::atomic<bool> Done{false};
     Oot3dVrSolid::Model Made;
+#if defined(__ANDROID__)
+    uint64_t LastSceneUse = 0;  // Only the draw thread touches these fields.
+    bool Superseded = false;
+#endif
 };
+#if defined(__ANDROID__)
+// Count the backing allocations retained by a completed job. Shared streams may
+// also be in flight on the renderer, which owns its own references.
+size_t SolidBytes(const Oot3dVrSolid::Model &m) {
+    size_t n = sizeof(SolidJob) + m.Replaced.capacity() * sizeof(uint32_t) +
+               m.Cells.capacity() * sizeof(Oot3dVrSolid::Cell) + m.Batches.capacity() * sizeof(Oot3dVrSolid::Batch);
+    for (const auto &c : m.Cells) n += c.Far.capacity() * sizeof(uint32_t);
+    for (const auto &b : m.Batches) {
+        n += b.St.capacity() * sizeof(b.St.front());
+        for (const auto *bytes : {&b.Positions, &b.Normals, &b.Colours, &b.Indices})
+            if (*bytes) n += (*bytes)->capacity();
+    }
+    return n;
+}
+// Only on a scene change, after dropping the old draws. Keep recent models
+// for return visits. Leave builders and every other live owner alone.
+void TrimSolidJobs(std::unordered_map<uint64_t, std::shared_ptr<SolidJob>> &jobs, int scene) {
+    if (jobs.empty()) return;
+    constexpr size_t budget = 96ULL << 20;
+    struct Entry { uint64_t Name, Age; size_t Bytes; bool Obsolete; };
+    std::vector<Entry> idle;
+    size_t total = 0U;
+    for (const auto &[name, job] : jobs) {
+        if (!job || !job->Done.load(std::memory_order_acquire)) continue;
+        const size_t bytes = SolidBytes(job->Made);
+        total += bytes;
+        if (job.use_count() == 1) idle.push_back({name, job->LastSceneUse, bytes, job->Superseded});
+    }
+    std::sort(idle.begin(), idle.end(), [](const Entry &a, const Entry &b) {
+        if (a.Obsolete != b.Obsolete) return a.Obsolete;
+        return a.Age < b.Age;
+    });
+    size_t retained = total;
+    std::vector<std::shared_ptr<SolidJob>> retired;
+    for (const auto &entry : idle) {
+        if (!entry.Obsolete && retained <= budget && jobs.size() <= 512U) break;
+        auto it = jobs.find(entry.Name);
+        retired.push_back(std::move(it->second));
+        jobs.erase(it);
+        retained -= entry.Bytes;
+    }
+    std::fprintf(stderr, "OQ_MEM1 scene=%d models=%zu kept_kib=%zu retired_kib=%zu\n",
+                 scene, jobs.size(), retained >> 10, (total - retained) >> 10);
+    if (!retired.empty())
+        Oot3dVrSolid::BuildLater([release = std::move(retired)]() mutable { release.clear(); });
+}
+#endif
 void MakeSolid(SolidJob &job, const Oot3dVrSolid::Known &known, const std::vector<Oot3dVrSolid::Triangle> &flat, const std::vector<uint32_t> &numbers,
                const Oot3dVrSolid::Picture &picture, const Oot3dVrSolid::Picture &outline, const std::vector<Oot3dVrSolid::Surface> &room, bool twoSided) {
     const auto started = std::chrono::steady_clock::now();
@@ -7605,7 +7656,9 @@ struct SolidDraw {
     // Its picture coordinates for the draw's own scale and matrix
     std::vector<std::shared_ptr<const std::vector<uint8_t>>> Uvs;
     std::vector<std::shared_ptr<const std::vector<uint8_t>>> Colours;   // where the draw has one colour for all of it: that by each corner's
-    uint64_t UvKey = 0U, ColourKey = 0U;
+    uint64_t UvKey = 0U, ColourKey = 0U, UvProgram = 0U;
+    float UvInputScale = 0.0F;
+    std::array<float, 6> UvRows{};
     float UvScale = 0.0F;
     std::vector<bool> Near;
     // The draw's indices less what the models stand in for, for each set of cells near by
@@ -7690,12 +7743,24 @@ void AddSolidModels(Oot3dPicaVulkanDrawPlan &plan, int scene, std::vector<Oot3dP
     static std::unordered_map<uint64_t, SolidDraw> &draws = *new std::unordered_map<uint64_t, SolidDraw>;
     static std::unordered_map<uint64_t, std::shared_ptr<SolidJob>> &jobs = *new std::unordered_map<uint64_t, std::shared_ptr<SolidJob>>;   // by what they are made of
     static int lastScene = -1;
+#if defined(__ANDROID__)
+    static uint64_t visit = 0;
+#endif
     if (scene != lastScene || draws.size() > 512U) {
+#if defined(__ANDROID__)
+        const bool entering = scene != lastScene;
+#endif
         // (another area: the game may load its rooms where these were)
         lastScene = scene;
         gPlantsLooking.clear();
         gPlantsOffered.clear();
         draws.clear();
+#if defined(__ANDROID__)
+        if (entering) {
+            ++visit;
+            TrimSolidJobs(jobs, scene);
+        }
+#endif
     }
     if (!Models3dOn() || scene == 107 || plan.VrNothingDrawn || !SceneryDraw(plan)) return;
     const auto &texture = plan.Textures.front();
@@ -7759,6 +7824,10 @@ void AddSolidModels(Oot3dPicaVulkanDrawPlan &plan, int scene, std::vector<Oot3dP
     }
     const bool grows = known->Grows != nullptr;
     if (draw.Next != nullptr && draw.Next->Done.load(std::memory_order_acquire)) {
+#if defined(__ANDROID__)
+        if (draw.Job && draw.Job != draw.Next && draw.Job.use_count() == 2)
+            draw.Job->Superseded = true;
+#endif
         draw.Job = std::move(draw.Next), draw.Next = nullptr;
         draw.Uvs.clear(), draw.Colours.clear(), draw.Near.clear(), draw.Sets.clear();
         draw.Reported = false;
@@ -7799,6 +7868,10 @@ void AddSolidModels(Oot3dPicaVulkanDrawPlan &plan, int scene, std::vector<Oot3dP
                 MakeSolid(*job, *known, flat, numbers, picture, shaped ? PackOutlineOf(state, bytes, hash, picture) : Oot3dVrSolid::Picture{}, room, twoSided);
             });
         }
+#if defined(__ANDROID__)
+        job->LastSceneUse = visit;
+        job->Superseded = false;
+#endif
         (draw.Job == nullptr ? draw.Job : draw.Next) = job;
         draw.RoomMade = draw.Room.size();
         if ((!grows && !cut) || (grows && ++draw.Made >= kPlantMost)) {
@@ -7822,7 +7895,13 @@ void AddSolidModels(Oot3dPicaVulkanDrawPlan &plan, int scene, std::vector<Oot3dP
         std::memcpy(&bits, &value, 4U);
         uvKey = (uvKey ^ bits) * 0x100000001B3ULL;
     }
-    if (draw.Uvs.empty() || draw.UvKey != uvKey) {
+    // The generated model has fixed atlas coordinates. In cinema the source material can animate
+    // its UV transform every frame. Keep its inverse-packed coordinates paired with the same
+    // forward transform on our draws, without changing the game's own geometry or uniforms.
+    const bool reuseModelUv = !placed && draw.UvKey != uvKey && !draw.Uvs.empty() &&
+                              draw.UvScale > 0.0F && draw.UvInputScale == scale &&
+                              draw.UvProgram == plan.VertexShader.StateKey && Fast::Vr::GameCinema();
+    if (draw.Uvs.empty() || (draw.UvKey != uvKey && !reuseModelUv)) {
         const auto raw = [&](const std::array<float, 2> &st) {
             const float s = st[0] - rowS[3], t = st[1] - rowT[3];
             return std::array<float, 2>{(s * rowT[1] - t * rowS[1]) / determinant, (rowS[0] * t - rowT[0] * s) / determinant};
@@ -7832,6 +7911,9 @@ void AddSolidModels(Oot3dPicaVulkanDrawPlan &plan, int scene, std::vector<Oot3dP
             for (const auto &st : batch.St)
                 for (const float value : raw(st)) most = std::max(most, std::fabs(value));
         draw.UvKey = uvKey;
+        draw.UvInputScale = scale;
+        draw.UvProgram = plan.VertexShader.StateKey;
+        draw.UvRows = {rowS[0], rowS[1], rowS[3], rowT[0], rowT[1], rowT[3]};
         draw.UvScale = most <= scale * 32767.0F ? scale : TexcoordRescalable(plan) ? most * 1.01F / 32767.0F : 0.0F;
         draw.Uvs.clear();
         for (const auto &batch : model.Batches) {
@@ -7942,6 +8024,12 @@ void AddSolidModels(Oot3dPicaVulkanDrawPlan &plan, int scene, std::vector<Oot3dP
             copy.VertexBindings.push_back(std::move(colours));
             for (auto &attribute : copy.VertexAttributes)
                 if (attribute.Location == 2U) attribute.Binding = number, attribute.ByteOffset = 0U;
+        }
+        if (reuseModelUv) {
+            auto &s = copy.VertexShader.Uniforms.Floats[kUniformTexcoordRowS];
+            auto &t = copy.VertexShader.Uniforms.Floats[kUniformTexcoordRowT];
+            s[0] = draw.UvRows[0], s[1] = draw.UvRows[1], s[3] = draw.UvRows[2];
+            t[0] = draw.UvRows[3], t[1] = draw.UvRows[4], t[3] = draw.UvRows[5];
         }
         copy.VertexShader.Uniforms.Floats[kUniformTexcoordScale][0] = draw.UvScale;
         copy.SharedIndexBytes = batch.Indices;

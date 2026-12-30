@@ -207,8 +207,11 @@ inline Model PackModel(std::vector<Result> &&made, const std::vector<Triangle> &
         const auto number = static_cast<uint32_t>(model.Cells.size());
         model.Triangles += (part.Solid.size() + part.Near.size()) / 3U;
         packer.Pack(part.Solid, Batch::Kind::Always, number);
+        std::vector<Corner>().swap(part.Solid);
         packer.Pack(part.Near, Batch::Kind::Near, number);
+        std::vector<Corner>().swap(part.Near);
         packer.Pack(part.Backing, Batch::Kind::Backing, number);
+        std::vector<Corner>().swap(part.Backing);
         model.Cells.push_back({part.Bounds, std::move(part.Far)});
     }
     return model;

@@ -749,7 +749,9 @@ std::vector<uint8_t> BuildAzaharReplacementMipChain(
     const double coverage = static_cast<double>(covered) / static_cast<double>(texels);
 
     std::vector<uint8_t> chain;
-    std::vector<uint8_t> previous(rgba8.begin(), rgba8.end());
+    // Read the original level directly. After each append, reacquire the view
+    // from the possibly reallocated chain before any further reads.
+    std::span<const uint8_t> previous = rgba8;
     uint32_t previousWidth = width, previousHeight = height;
     std::vector<float> alphas;
     while (previousWidth > 1U || previousHeight > 1U) {
@@ -800,7 +802,7 @@ std::vector<uint8_t> BuildAzaharReplacementMipChain(
             level[index * 4U + 3U] =
                 static_cast<uint8_t>(std::clamp(alphas[index] * scale * 255.0F + 0.5F, 0.0F, 255.0F));
         chain.insert(chain.end(), level.begin(), level.end());
-        previous = std::move(level);
+        previous = std::span<const uint8_t>(chain).last(level.size());
         previousWidth = levelWidth;
         previousHeight = levelHeight;
         ++levels;
