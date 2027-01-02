@@ -3969,6 +3969,8 @@ struct HeldImage {
     // SpaceWarp's motion vectors and depth drawn for it (both eyes side by side, in TRANSFER_SRC; the renderer's
     // motion pass, NoteMotion): none - zero motion
     VkImage MotionColor = VK_NULL_HANDLE, MotionDepth = VK_NULL_HANDLE;
+    // ... already in headset images of its own, written with the picture (XrState::WarpSlots); -1: not
+    int WarpSlot = -1;
 };
 
 struct HeldSet {
@@ -4092,6 +4094,17 @@ struct XrState {
     bool DirectPendingValid = false;              // render thread: DirectRecordEnd noted the frame's picture
     HeldImage DirectPending;
     std::atomic<uint32_t> DirectGeneration{0U};
+    // SpaceWarp's images for each direct slot's picture: the left eye's motion and depth, the right eye's. Written by
+    // the picture's own commands and finished with it, so nothing is left to do as the picture is shown, and a picture
+    // shown again still has its own depth. Made by the headset thread (EnsureWarpSlots). Under HeldMutex.
+    struct WarpImages {
+        XrSwapchain Handles[4] = {};
+        std::vector<VkImage> Images[4];
+        uint32_t Acquired[4] = {};                // render thread: the images taken for the frame being drawn
+        bool Made = false, Held = false;          // Held: taken from the runtime, not yet given back
+    };
+    WarpImages WarpSlots[kDirectSlots];
+    bool WarpSlotsFailed = false;                 // they could not be made, or taken: handed over as shown from now on
 };
 
 XrState& X() {
@@ -4859,6 +4872,7 @@ struct HeldShown {
     bool HasPartFields = false;
     Fast::Vr::Fov PartFields[2]{};
     VkImage MotionColor = VK_NULL_HANDLE, MotionDepth = VK_NULL_HANDLE;   // HeldImage's
+    int WarpSlot = -1;                                                    // HeldImage's
 };
 
 // The VIEW button's snapshot (the wrist screen collapsed while the game's lower screen is not in
@@ -5395,7 +5409,7 @@ bool PaintSpaceWarp(XrSession session, Swapchain motion[2], Swapchain depth[2], 
                 vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr,
                                      0, nullptr, 1, &barrier);
                 if (isDepth) {
-                    const VkClearDepthStencilValue farDepth{1.0F, 0U};
+                    const VkClearDepthStencilValue farDepth{kWarpFarDepth, 0U};
                     vkCmdClearDepthStencilImage(command, barrier.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &farDepth, 1,
                                                 &barrier.subresourceRange);
                 } else {
@@ -5445,6 +5459,59 @@ bool PaintSpaceWarp(XrSession session, Swapchain motion[2], Swapchain depth[2], 
         static_cast<int>(depthFormat), painted ? "painted" : "could not be painted", width, height, margin.width,
         margin.height, wholeWidth, wholeHeight, paintedImages, images);
     return painted;
+}
+
+// SpaceWarp's images for the next direct slot without them (XrState::WarpSlots): one slot a call, so that making them
+// does not hold up a frame. The same formats and size as the painted ones
+void EnsureWarpSlots(XrSession session, const Swapchain& motion, const Swapchain& depth) {
+    auto& x = X();
+    int index = -1;
+    {
+        std::scoped_lock lock(x.HeldMutex);
+        if (!x.DirectMade || x.WarpSlotsFailed) return;
+        for (int slot = 0; slot < XrState::kDirectSlots && index < 0; ++slot)
+            if (!x.WarpSlots[slot].Made) index = slot;
+    }
+    const int depthFormat = x.SpaceWarpDepthFormat.load();
+    if (index < 0 || depthFormat == 0 || motion.Images.empty() || depth.Images.empty()) return;
+    XrState::WarpImages made;
+    for (int item = 0; item < 4; ++item) {
+        const bool isDepth = (item % 2) == 1;
+        XrSwapchainCreateInfo createInfo{XR_TYPE_SWAPCHAIN_CREATE_INFO};
+        createInfo.usageFlags = (isDepth ? XR_SWAPCHAIN_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT : XR_SWAPCHAIN_USAGE_COLOR_ATTACHMENT_BIT) |
+                                XR_SWAPCHAIN_USAGE_TRANSFER_DST_BIT | XR_SWAPCHAIN_USAGE_SAMPLED_BIT;
+        createInfo.format = isDepth ? depthFormat : static_cast<int64_t>(VK_FORMAT_R16G16B16A16_SFLOAT);
+        createInfo.sampleCount = 1;
+        createInfo.width = isDepth ? depth.Width : motion.Width;
+        createInfo.height = isDepth ? depth.Height : motion.Height;
+        createInfo.faceCount = 1;
+        createInfo.arraySize = 1;
+        createInfo.mipCount = 1;
+        XrResult result = x.xrCreateSwapchain(session, &createInfo, &made.Handles[item]);
+        uint32_t images = 0;
+        std::vector<XrSwapchainImageVulkan2KHR> list;
+        if (result == XR_SUCCESS) {
+            x.xrEnumerateSwapchainImages(made.Handles[item], 0, &images, nullptr);
+            list.assign(images, {XR_TYPE_SWAPCHAIN_IMAGE_VULKAN2_KHR});
+            result = x.xrEnumerateSwapchainImages(made.Handles[item], images, &images,
+                                                  reinterpret_cast<XrSwapchainImageBaseHeader*>(list.data()));
+        }
+        if (result != XR_SUCCESS || images == 0U) {
+            for (XrSwapchain handle : made.Handles)
+                if (handle != XR_NULL_HANDLE) x.xrDestroySwapchain(handle);
+            Log("Application SpaceWarp: no images of its own for a picture (%s): handed over as each is shown", XrError(result));
+            std::scoped_lock lock(x.HeldMutex);
+            x.WarpSlotsFailed = true;
+            return;
+        }
+        for (const auto& image : list) made.Images[item].push_back(image.image);
+    }
+    made.Made = true;
+    std::scoped_lock lock(x.HeldMutex);
+    x.WarpSlots[index] = std::move(made);
+    if (index == XrState::kDirectSlots - 1)
+        Log("Application SpaceWarp: each picture has motion and depth images of its own (%d sets, %u x %u an eye)",
+            XrState::kDirectSlots, motion.Width, motion.Height);
 }
 
 // SpaceWarp's real motion vectors (the renderer's motion pass, gfx_vulkan_vr_motion.cpp): a new picture that has
@@ -5541,7 +5608,7 @@ bool HandSpaceWarpMotion(Swapchain motion[2], Swapchain depth[2], const HeldShow
                 const VkClearColorValue zero{};
                 const VkImageSubresourceRange colorRange{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
                 vkCmdClearColorImage(command, colorImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &zero, 1, &colorRange);
-                const VkClearDepthStencilValue farDepth{1.0F, 0U};
+                const VkClearDepthStencilValue farDepth{kWarpFarDepth, 0U};
                 const VkImageSubresourceRange depthRange{depthAspect, 0, 1, 0, 1};
                 vkCmdClearDepthStencilImage(command, depthImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &farDepth, 1, &depthRange);
             }
@@ -6187,6 +6254,7 @@ bool ShowDirect(HeldShown* shown, Swapchain* alias) {
     shown->HasPartFields = held.HasPartFields;
     shown->PartFields[0] = held.PartFields[0], shown->PartFields[1] = held.PartFields[1];
     shown->MotionColor = held.MotionColor, shown->MotionDepth = held.MotionDepth;
+    shown->WarpSlot = held.WarpSlot;
     shown->Have = true;
     return true;
 }
@@ -7310,7 +7378,19 @@ void HeadsetThread() {
                 // Real vectors are the picture's own, copied in as it is first shown; a picture shown again gets zero
                 // motion and far depth. The named rect sits inside a painted margin, so whatever the runtime samples
                 // round its edges is painted too.
-                if (warpPainted) (void)HandSpaceWarpMotion(warpMotion, warpDepth, picture, newMain, pool);
+                // A picture with images of its own (WarpSlots) needs nothing written now: they were finished with it.
+                // Shown again it stands still, at the same pose: no motion, and its own depth still - a depth that
+                // jumped to the far plane and back for one picture would be a change that is not in it.
+                if (warpPainted) EnsureWarpSlots(session, warpMotion[0], warpDepth[0]);
+                XrSwapchain ownWarp[4] = {};
+                if (warpPainted && picture.WarpSlot >= 0 && mainChain == &directAlias) {
+                    std::scoped_lock lock(x.HeldMutex);
+                    const auto& own = x.WarpSlots[picture.WarpSlot];
+                    for (int item = 0; own.Made && item < 4; ++item) ownWarp[item] = own.Handles[item];
+                }
+                const bool hasOwnWarp = ownWarp[0] != XR_NULL_HANDLE;
+                if (warpPainted && !(hasOwnWarp && newMain))
+                    (void)HandSpaceWarpMotion(warpMotion, warpDepth, picture, newMain && !hasOwnWarp, pool);
                 if (warpPainted) {
                     static XrCompositionLayerSpaceWarpInfoFB warpInfo[2];
                     const int32_t warpWidth = static_cast<int32_t>(x.SpaceWarpWidth);
@@ -7321,17 +7401,17 @@ void HeadsetThread() {
                         auto& info = warpInfo[eye];
                         info = {XR_TYPE_COMPOSITION_LAYER_SPACE_WARP_INFO_FB};
                         info.layerFlags = 0;
-                        info.motionVectorSubImage.swapchain = warpMotion[eye].Handle;
+                        info.motionVectorSubImage.swapchain = hasOwnWarp && newMain ? ownWarp[eye * 2] : warpMotion[eye].Handle;
                         info.motionVectorSubImage.imageRect = {warpOffset, {warpWidth, warpHeight}};
                         info.motionVectorSubImage.imageArrayIndex = 0;
                         info.appSpaceDeltaPose = {{0.0F, 0.0F, 0.0F, 1.0F}, {0.0F, 0.0F, 0.0F}};
-                        info.depthSubImage.swapchain = warpDepth[eye].Handle;
+                        info.depthSubImage.swapchain = hasOwnWarp ? ownWarp[eye * 2 + 1] : warpDepth[eye].Handle;
                         info.depthSubImage.imageRect = {warpOffset, {warpWidth, warpHeight}};
                         info.depthSubImage.imageArrayIndex = 0;
                         info.minDepth = 0.0F;
-                        info.maxDepth = 1.0F;
-                        info.nearZ = 0.05F;
-                        info.farZ = std::numeric_limits<float>::infinity();
+                        info.maxDepth = kWarpFarDepth;
+                        info.nearZ = kWarpNearMetres;
+                        info.farZ = kWarpFarMetres;
                         projectionViews[eye].next = &info;
                     }
                     warpChainedNow = true;
@@ -8882,17 +8962,22 @@ void HeadsetThread() {
             inUse = x.DirectInUse;
         }
         XrSwapchain slots[XrState::kDirectSlots] = {};
+        std::vector<XrSwapchain> warpSlots;
         {
             std::scoped_lock lock(x.HeldMutex);
             for (int index = 0; index < XrState::kDirectSlots; ++index) {
                 slots[index] = x.Direct[index].Handle;
                 x.Direct[index] = {};
+                warpSlots.insert(warpSlots.end(), std::begin(x.WarpSlots[index].Handles), std::end(x.WarpSlots[index].Handles));
+                x.WarpSlots[index] = {};
             }
             x.DirectImages.clear();
             x.DirectMade = false;
             x.DirectLatest = x.DirectDrawing = -1;
         }
         for (XrSwapchain slot : slots)
+            if (slot != XR_NULL_HANDLE) x.xrDestroySwapchain(slot);
+        for (XrSwapchain slot : warpSlots)
             if (slot != XR_NULL_HANDLE) x.xrDestroySwapchain(slot);
     }
     std::unique_lock teardownLock(x.QueueMutex, std::defer_lock);
@@ -9923,12 +10008,14 @@ bool MakeFakeDirect(VkFormat format, VkExtent2D extent) {
 void FinishDirectDrawing(bool publish) {
     auto& x = X();
     int drawing = -1;
-    XrSwapchain handle = XR_NULL_HANDLE;
+    XrSwapchain handle = XR_NULL_HANDLE, warp[4] = {};
     {
         std::scoped_lock lock(x.HeldMutex);
         drawing = x.DirectDrawing;
         if (drawing < 0) return;
         handle = x.Direct[drawing].Handle;
+        if (std::exchange(x.WarpSlots[drawing].Held, false))
+            std::copy(std::begin(x.WarpSlots[drawing].Handles), std::end(x.WarpSlots[drawing].Handles), std::begin(warp));
     }
     if (handle != XR_NULL_HANDLE) {
         // The runtime may use the session's queue in this call: the headset thread's
@@ -9940,6 +10027,8 @@ void FinishDirectDrawing(bool publish) {
             if (!reported) Log("direct pictures: xrReleaseSwapchainImage failed (%s)", XrError(released)), reported = true;
             publish = false;
         }
+        for (XrSwapchain image : warp)
+            if (image != XR_NULL_HANDLE) x.xrReleaseSwapchainImage(image, &releaseInfo);
     }
     std::scoped_lock lock(x.HeldMutex);
     auto& slot = x.Direct[drawing];
@@ -10044,11 +10133,42 @@ int DirectBegin() {
         using Clock = std::chrono::steady_clock;
         const auto start = trace ? Clock::now() : Clock::time_point{};
         auto locked = start;
+        VkExtent2D inner{}, margin{};
+        VkFormat depthFormat = VK_FORMAT_UNDEFINED;
+        XrSwapchain warp[4] = {};
+        uint32_t warpImages[4] = {}, warpCounts[4] = {};
+        int warpTaken = 0;
+        if (MotionWanted(&inner, &margin, &depthFormat)) {
+            std::scoped_lock lock(x.HeldMutex);
+            const auto& own = x.WarpSlots[chosen];
+            for (int item = 0; own.Made && !own.Held && !x.WarpSlotsFailed && item < 4; ++item)
+                warp[item] = own.Handles[item], warpCounts[item] = static_cast<uint32_t>(own.Images[item].size());
+        }
         {
             std::scoped_lock queueLock(x.QueueMutex);
             if (trace) locked = Clock::now();
             XrSwapchainImageAcquireInfo acquireInfo{XR_TYPE_SWAPCHAIN_IMAGE_ACQUIRE_INFO};
             result = x.xrAcquireSwapchainImage(handle, &acquireInfo, &image);
+            while (result == XR_SUCCESS && warpTaken < 4 && warp[warpTaken] != XR_NULL_HANDLE &&
+                   x.xrAcquireSwapchainImage(warp[warpTaken], &acquireInfo, &warpImages[warpTaken]) == XR_SUCCESS)
+                ++warpTaken;
+        }
+        if (warpTaken != 0) {
+            bool ready = warpTaken == 4;
+            XrSwapchainImageWaitInfo warpWait{XR_TYPE_SWAPCHAIN_IMAGE_WAIT_INFO};
+            warpWait.timeout = 100000000LL;
+            for (int item = 0; item < warpTaken; ++item)
+                ready = x.xrWaitSwapchainImage(warp[item], &warpWait) == XR_SUCCESS && warpImages[item] < warpCounts[item] && ready;
+            if (!ready) {
+                Log("Application SpaceWarp: a picture's own images could not be had: handed over as each is shown");
+                std::scoped_lock queueLock(x.QueueMutex);
+                XrSwapchainImageReleaseInfo releaseInfo{XR_TYPE_SWAPCHAIN_IMAGE_RELEASE_INFO};
+                for (int item = 0; item < warpTaken; ++item) x.xrReleaseSwapchainImage(warp[item], &releaseInfo);
+            }
+            std::scoped_lock lock(x.HeldMutex);
+            x.WarpSlots[chosen].Held = ready;
+            std::copy(std::begin(warpImages), std::end(warpImages), std::begin(x.WarpSlots[chosen].Acquired));
+            if (!ready) x.WarpSlotsFailed = true;
         }
         const auto afterAcquire = trace ? Clock::now() : start;
         bool acquired = result == XR_SUCCESS;
@@ -10151,12 +10271,56 @@ int DirectDrawingSlot() {
     return x.DirectDrawing;
 }
 
-void NoteMotion(VkImage color, VkImage depth) {
+void NoteMotion(VkCommandBuffer command, VkImage color, VkImage depth) {
     auto& x = X();
     std::scoped_lock lock(x.HeldMutex);
     if (!x.DirectPendingValid) return;
-    x.DirectPending.MotionColor = color;
-    x.DirectPending.MotionDepth = depth;
+    const int slot = x.DirectDrawing;
+    if (slot < 0 || !x.WarpSlots[slot].Held) {
+        x.DirectPending.MotionColor = color;   // Copied as the picture is shown
+        x.DirectPending.MotionDepth = depth;
+        return;
+    }
+    const auto& own = x.WarpSlots[slot];
+    const VkImageAspectFlags depthAspect = x.SpaceWarpDepthFormat.load() == VK_FORMAT_D24_UNORM_S8_UINT
+                                               ? VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT
+                                               : VK_IMAGE_ASPECT_DEPTH_BIT;
+    const VkExtent2D margin = SpaceWarpMargin(x.SpaceWarpWidth, x.SpaceWarpHeight);
+    const VkExtent3D whole{x.SpaceWarpWidth + 2U * margin.width, x.SpaceWarpHeight + 2U * margin.height, 1U};
+    VkImageMemoryBarrier barriers[4]{};
+    for (int item = 0; item < 4; ++item) {
+        auto& barrier = barriers[item];
+        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier.srcQueueFamilyIndex = barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.image = own.Images[item][own.Acquired[item]];
+        barrier.subresourceRange = {(item % 2) == 1 ? depthAspect : static_cast<VkImageAspectFlags>(VK_IMAGE_ASPECT_COLOR_BIT),
+                                    0, 1, 0, 1};
+        barrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+    }
+    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0,
+                         nullptr, 4, barriers);
+    for (int item = 0; item < 4; ++item) {
+        VkImageCopy region{};
+        region.srcSubresource = {barriers[item].subresourceRange.aspectMask, 0, static_cast<uint32_t>(item / 2), 1};
+        region.dstSubresource = {barriers[item].subresourceRange.aspectMask, 0, 0, 1};
+        region.extent = whole;
+        vkCmdCopyImage(command, (item % 2) == 1 ? depth : color, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, barriers[item].image,
+                       VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    }
+    for (int item = 0; item < 4; ++item) {
+        const bool isDepth = (item % 2) == 1;
+        auto& barrier = barriers[item];
+        barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+        barrier.newLayout = isDepth ? VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL : VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT | (isDepth ? VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_READ_BIT
+                                                                     : VK_ACCESS_COLOR_ATTACHMENT_READ_BIT);
+    }
+    vkCmdPipelineBarrier(command, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0,
+                         nullptr, 4, barriers);
+    x.DirectPending.WarpSlot = slot;
 }
 
 bool WriteDumpPng(const std::string& path, const uint8_t* rgba, uint32_t width, uint32_t height) {

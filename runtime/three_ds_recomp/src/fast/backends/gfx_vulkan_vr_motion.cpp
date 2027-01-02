@@ -14,8 +14,8 @@
 // ExecuteNativePicaDisplayGraph), drawn over the picture's frustum; the headset shows each eye over its own field
 // of view (the cut parts' fields, or the frustum). So each position is taken from the atlas's clip space to the
 // eye's field of view's (the push constants: x from the atlas's y, y from its x, each scaled and shifted), and its
-// depth is written as 1 - near / w (forward, the far plane at infinity; w is the distance from the eye in game
-// units), the runtime told near in metres.
+// depth is written as 1 - near / w (forward; w is the distance from the eye in game units), the runtime told near and
+// far in metres (kWarpFarDepth: the far limit's depth, where nothing was drawn).
 //
 // Both eyes are drawn at once (multiview, an image layer an eye). Their uniforms differ in the projection's offset
 // alone, which moves every one of a draw's vertices by the same clip space vector: the vertex program runs on the
@@ -63,6 +63,7 @@ namespace {
 constexpr int kMotionTargets = 6;   // One a direct slot, VrVulkan's kDirectSlots, and the PC test's
 constexpr uint32_t kMaxBindings = 16U;
 constexpr uint32_t kMaxAttributes = 16U;
+constexpr uint64_t kSceneryOwner = 0x53434E5259ULL;   // The identities made here, of draws that came without one
 
 // The push constants: the instrumentation's (rigid motion, jitter: both zero here) and the pass's own
 struct MotionPush {
@@ -271,6 +272,7 @@ struct GfxRenderingAPIVulkan::VrMotionState {
     struct Seen {
         uint64_t Frame = 0;
         uint64_t Program = 0;
+        bool Several = false;      // Drawn more than once in a picture: which was which is not known
         std::vector<uint8_t> Left, Right;
         bool Shared = false;       // EyeShift's, of these
         float Shift[3] = {};
@@ -1023,11 +1025,17 @@ void GfxRenderingAPIVulkan::VrMotionNote(const GfxNativePicaDrawView& draw, VkBu
     MotionPush::Eyes eyes;
     std::memcpy(eyes.Current, shift, sizeof(shift));
     std::memcpy(eyes.Previous, shift, sizeof(shift));
-    const auto& identity = draw.Composition.TemporalIdentity;
+    auto identity = draw.Composition.TemporalIdentity;
+    // The scenery the host adds (the town's pieces, the solid models, the backdrops) has no temporal identity: it
+    // stands still in the world and is known by its geometry, drawn once a picture. Without one it would be handed
+    // over as standing still in the view, and stay behind in the headset's own pictures whenever the view moves.
+    const bool byGeometry = !identity.Available() && draw.GeometryIdentityAvailable && draw.GeometryIdentity != 0U;
+    if (byGeometry) identity = {kSceneryOwner, draw.GeometryIdentity, draw.GeometryContentVersion + 1U, 0U, 1U};
     VrMotionState::Seen* seen = nullptr;
     if (identity.Available()) {
         seen = &m.History[identity];
-        if (seen->Frame + 1U == mFrameCounter && seen->Program == draw.CanonicalVertexProgramId &&
+        if (byGeometry && seen->Frame == mFrameCounter) seen->Several = true;
+        if (!seen->Several && seen->Frame + 1U == mFrameCounter && seen->Program == draw.CanonicalVertexProgramId &&
             seen->Left.size() == left.size() && seen->Right.size() == right.size() &&
             !m.Cut && Vr::gSceneChangeNs.load() < std::chrono::steady_clock::now().time_since_epoch().count() - 200000000LL) {
             leftBefore = seen->Left;
@@ -1250,7 +1258,7 @@ bool GfxRenderingAPIVulkan::VrMotionDraw(VkCommandBuffer commandBuffer, VkImage*
 
     // The push constants, each eye's: the atlas's clip space to the eye's field of view's
     MotionPush push;
-    const float nearUnits = 0.05F * Vr::UnitsPerMetre();
+    const float nearUnits = VrVulkan::kWarpNearMetres * Vr::UnitsPerMetre();
     for (int eye = 0; eye < 2; ++eye) {
         const float L = std::tan(m.Drawn.Left), R = std::tan(m.Drawn.Right), U = std::tan(m.Drawn.Up), D = std::tan(m.Drawn.Down);
         const auto& field = m.Fields[eye];
@@ -1273,7 +1281,7 @@ bool GfxRenderingAPIVulkan::VrMotionDraw(VkCommandBuffer commandBuffer, VkImage*
 
     const auto& target = m.Targets[slot];
     VkClearValue clears[2]{};
-    clears[1].depthStencil = {1.0F, 0U};
+    clears[1].depthStencil = {VrVulkan::kWarpFarDepth, 0U};
     VkRenderPassBeginInfo begin{VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO};
     begin.renderPass = m.RenderPass;
     begin.framebuffer = target.Framebuffer;

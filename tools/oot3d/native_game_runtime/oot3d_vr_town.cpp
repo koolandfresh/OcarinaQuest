@@ -7862,7 +7862,10 @@ void AddSolidModels(Oot3dPicaVulkanDrawPlan &plan, int scene, std::vector<Oot3dP
         if (job == nullptr) {
             job = std::make_shared<SolidJob>();
             job->Name = name;
-            Oot3dVrSolid::BuildLater([job, known, flat = draw.Flat, numbers = draw.Numbers, picture = std::move(picture), room = draw.Room,
+            // In one order: the same room makes the same plant whichever order its triangles were read in, as the name says
+            auto room = draw.Room;
+            std::sort(room.begin(), room.end());
+            Oot3dVrSolid::BuildLater([job, known, flat = draw.Flat, numbers = draw.Numbers, picture = std::move(picture), room = std::move(room),
                                       twoSided = draw.TwoSided, shaped, state = texture.State, hash = texture.NativeBaseLevelContentHash,
                                       bytes = shaped ? std::vector<uint8_t>(texture.ResolvedNativeBytes().begin(), texture.ResolvedNativeBytes().end()) : std::vector<uint8_t>{}] {
                 MakeSolid(*job, *known, flat, numbers, picture, shaped ? PackOutlineOf(state, bytes, hash, picture) : Oot3dVrSolid::Picture{}, room, twoSided);

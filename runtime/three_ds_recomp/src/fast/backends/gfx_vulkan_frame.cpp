@@ -1428,7 +1428,7 @@ void GfxRenderingAPIVulkan::EndFrame() {
             VrVulkan::DirectRecordEnd(mCommandBuffers[mCurrentFrame], mSwapchainImages[mCurrentImage], mSwapchainFormat,
                                       mSwapchainExtent,
                                       Vr::RenderCinema() && mPresentationPicture.Valid() ? &cinemaPicture : nullptr);
-            if (motion && !Vr::RenderCinema()) VrVulkan::NoteMotion(motionColor, motionDepth);
+            if (motion && !Vr::RenderCinema()) VrVulkan::NoteMotion(mCommandBuffers[mCurrentFrame], motionColor, motionDepth);
         }
         else
             VrVulkan::RecordFrameCopy(mCommandBuffers[mCurrentFrame], mSwapchainImages[mCurrentImage], mSwapchainFormat,

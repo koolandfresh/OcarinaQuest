@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <stdexcept>
+#include <utility>
 
 namespace Oot3d::Renderer {
 namespace {
@@ -27,12 +28,6 @@ int SignExtend(uint32_t value, uint32_t bits) {
 
 uint8_t ClampU8(int value) {
     return static_cast<uint8_t>(std::clamp(value, 0, 255));
-}
-
-uint32_t Morton8(uint32_t x, uint32_t y) {
-    return ((x & 0x1U) << 0U) | ((y & 0x1U) << 1U) |
-           ((x & 0x2U) << 1U) | ((y & 0x2U) << 2U) |
-           ((x & 0x4U) << 2U) | ((y & 0x4U) << 3U);
 }
 
 uint32_t AlignedTextureDimension(uint32_t value) {
@@ -59,93 +54,125 @@ uint64_t ReadU64Le(std::span<const uint8_t> bytes, size_t offset) {
     return value;
 }
 
-std::vector<uint8_t> Detile(
-    std::span<const uint8_t> bytes, uint32_t width, uint32_t height,
-    uint32_t bytesPerPixel) {
-    const uint32_t alignedWidth = AlignedTextureDimension(width);
+// Where a tile's 64 pixels are kept, by row and column
+constexpr std::array<uint8_t, 64> kTileOrder = [] {
+    std::array<uint8_t, 64> order{};
+    for (uint32_t y = 0; y < 8U; ++y)
+        for (uint32_t x = 0; x < 8U; ++x)
+            order[y * 8U + x] = static_cast<uint8_t>(
+                ((x & 1U) << 0U) | ((y & 1U) << 1U) | ((x & 2U) << 1U) |
+                ((y & 2U) << 2U) | ((x & 4U) << 2U) | ((y & 4U) << 3U));
+    return order;
+}();
+
+// Tile by tile, a run of up to eight pixels at a time: the size is checked once a run, against the furthest pixel in it
+template <uint32_t BytesPerPixel>
+std::vector<uint8_t> DetileAs(
+    std::span<const uint8_t> bytes, uint32_t width, uint32_t height) {
+    const uint32_t tilesAcross = AlignedTextureDimension(width) / 8U;
     std::vector<uint8_t> output(
-        static_cast<size_t>(width) * height * bytesPerPixel);
+        static_cast<size_t>(width) * height * BytesPerPixel);
+    uint8_t* destination = output.data();
     for (uint32_t y = 0; y < height; ++y) {
-        for (uint32_t x = 0; x < width; ++x) {
-            const uint32_t tileIndex =
-                (y / 8U) * (alignedWidth / 8U) + (x / 8U);
-            const uint32_t sourcePixel =
-                tileIndex * 64U + Morton8(x % 8U, y % 8U);
-            const size_t source =
-                static_cast<size_t>(sourcePixel) * bytesPerPixel;
-            const size_t destination =
-                (static_cast<size_t>(y) * width + x) * bytesPerPixel;
-            if (source + bytesPerPixel > bytes.size()) {
+        const uint8_t* order = &kTileOrder[(y % 8U) * 8U];
+        size_t tile = static_cast<size_t>(y / 8U) * tilesAcross * 64U;
+        for (uint32_t x = 0; x < width; x += 8U, tile += 64U) {
+            const uint32_t run = std::min(8U, width - x);
+            if ((tile + order[run - 1U] + 1U) * BytesPerPixel > bytes.size()) {
                 throw std::runtime_error(
                     "tiled texture data is truncated");
             }
-            std::copy_n(
-                bytes.begin() + static_cast<std::ptrdiff_t>(source),
-                bytesPerPixel,
-                output.begin() +
-                    static_cast<std::ptrdiff_t>(destination));
+            const uint8_t* source = bytes.data() + tile * BytesPerPixel;
+            for (uint32_t pixel = 0; pixel < run; ++pixel) {
+                for (uint32_t byte = 0; byte < BytesPerPixel; ++byte) {
+                    destination[byte] =
+                        source[order[pixel] * BytesPerPixel + byte];
+                }
+                destination += BytesPerPixel;
+            }
         }
     }
     return output;
+}
+
+std::vector<uint8_t> Detile(
+    std::span<const uint8_t> bytes, uint32_t width, uint32_t height,
+    uint32_t bytesPerPixel) {
+    switch (bytesPerPixel) {
+        case 1U: return DetileAs<1U>(bytes, width, height);
+        case 2U: return DetileAs<2U>(bytes, width, height);
+        case 3U: return DetileAs<3U>(bytes, width, height);
+        default: return DetileAs<4U>(bytes, width, height);
+    }
 }
 
 std::vector<uint8_t> Detile4Bpp(
     std::span<const uint8_t> bytes, uint32_t width, uint32_t height) {
-    const uint32_t alignedWidth = AlignedTextureDimension(width);
+    const uint32_t tilesAcross = AlignedTextureDimension(width) / 8U;
     std::vector<uint8_t> output(static_cast<size_t>(width) * height);
+    uint8_t* destination = output.data();
     for (uint32_t y = 0; y < height; ++y) {
-        for (uint32_t x = 0; x < width; ++x) {
-            const uint32_t sourcePixel =
-                ((y / 8U) * (alignedWidth / 8U) + (x / 8U)) * 64U +
-                Morton8(x % 8U, y % 8U);
-            const size_t source = sourcePixel / 2U;
-            if (source >= bytes.size()) {
+        const uint8_t* order = &kTileOrder[(y % 8U) * 8U];
+        size_t tile = static_cast<size_t>(y / 8U) * tilesAcross * 32U;
+        for (uint32_t x = 0; x < width; x += 8U, tile += 32U) {
+            const uint32_t run = std::min(8U, width - x);
+            if (tile + order[run - 1U] / 2U >= bytes.size()) {
                 throw std::runtime_error(
                     "tiled 4bpp texture data is truncated");
             }
-            const uint8_t packed = bytes[source];
-            output[static_cast<size_t>(y) * width + x] =
-                (sourcePixel & 1U) != 0U
+            for (uint32_t pixel = 0; pixel < run; ++pixel) {
+                const uint8_t packed = bytes[tile + order[pixel] / 2U];
+                *destination++ = (order[pixel] & 1U) != 0U
                     ? static_cast<uint8_t>(packed >> 4U)
                     : static_cast<uint8_t>(packed & 0x0FU);
+            }
         }
     }
     return output;
 }
 
-void PushRgba(std::vector<uint8_t>& output, uint8_t red, uint8_t green,
-              uint8_t blue, uint8_t alpha) {
-    output.push_back(red);
-    output.push_back(green);
-    output.push_back(blue);
-    output.push_back(alpha);
-}
+// The decoded picture, written pixel after pixel
+class RgbaPixels {
+public:
+    explicit RgbaPixels(uint32_t pixelCount)
+        : mBytes(static_cast<size_t>(pixelCount) * 4U), mNext(mBytes.data()) {}
+    void Push(uint8_t red, uint8_t green, uint8_t blue, uint8_t alpha) {
+        mNext[0] = red;
+        mNext[1] = green;
+        mNext[2] = blue;
+        mNext[3] = alpha;
+        mNext += 4;
+    }
+    std::vector<uint8_t> Take() { return std::move(mBytes); }
+
+private:
+    std::vector<uint8_t> mBytes;
+    uint8_t* mNext;
+};
 
 std::vector<uint8_t> DecodeRgb565(
     std::span<const uint8_t> bytes, uint32_t pixelCount) {
-    std::vector<uint8_t> output;
-    output.reserve(static_cast<size_t>(pixelCount) * 4U);
+    RgbaPixels output(pixelCount);
     for (uint32_t pixel = 0; pixel < pixelCount; ++pixel) {
         const uint16_t value = ReadU16Le(bytes, pixel * 2U);
-        PushRgba(output, Expand5To8((value >> 11U) & 0x1FU),
+        output.Push(Expand5To8((value >> 11U) & 0x1FU),
                  Expand6To8((value >> 5U) & 0x3FU),
                  Expand5To8(value & 0x1FU), 255U);
     }
-    return output;
+    return output.Take();
 }
 
 std::vector<uint8_t> DecodeRgba4444(
     std::span<const uint8_t> bytes, uint32_t pixelCount) {
-    std::vector<uint8_t> output;
-    output.reserve(static_cast<size_t>(pixelCount) * 4U);
+    RgbaPixels output(pixelCount);
     for (uint32_t pixel = 0; pixel < pixelCount; ++pixel) {
         const uint16_t value = ReadU16Le(bytes, pixel * 2U);
-        PushRgba(output, Expand4To8((value >> 12U) & 0x0FU),
+        output.Push(Expand4To8((value >> 12U) & 0x0FU),
                  Expand4To8((value >> 8U) & 0x0FU),
                  Expand4To8((value >> 4U) & 0x0FU),
                  Expand4To8(value & 0x0FU));
     }
-    return output;
+    return output.Take();
 }
 
 std::vector<uint8_t> DecodeLa8(
@@ -153,14 +180,13 @@ std::vector<uint8_t> DecodeLa8(
     if (bytes.size() < static_cast<size_t>(pixelCount) * 2U) {
         throw std::runtime_error("LA8 texture data is truncated");
     }
-    std::vector<uint8_t> output;
-    output.reserve(static_cast<size_t>(pixelCount) * 4U);
+    RgbaPixels output(pixelCount);
     for (uint32_t pixel = 0; pixel < pixelCount; ++pixel) {
         const uint8_t alpha = bytes[pixel * 2U];
         const uint8_t luminance = bytes[pixel * 2U + 1U];
-        PushRgba(output, luminance, luminance, luminance, alpha);
+        output.Push(luminance, luminance, luminance, alpha);
     }
-    return output;
+    return output.Take();
 }
 
 std::vector<uint8_t> DecodeL8(
@@ -168,12 +194,11 @@ std::vector<uint8_t> DecodeL8(
     if (bytes.size() < pixelCount) {
         throw std::runtime_error("L8 texture data is truncated");
     }
-    std::vector<uint8_t> output;
-    output.reserve(static_cast<size_t>(pixelCount) * 4U);
+    RgbaPixels output(pixelCount);
     for (uint32_t pixel = 0; pixel < pixelCount; ++pixel) {
-        PushRgba(output, bytes[pixel], bytes[pixel], bytes[pixel], 255U);
+        output.Push(bytes[pixel], bytes[pixel], bytes[pixel], 255U);
     }
-    return output;
+    return output.Take();
 }
 
 std::vector<uint8_t> DecodeL4(
@@ -181,13 +206,12 @@ std::vector<uint8_t> DecodeL4(
     if (nibbles.size() < pixelCount) {
         throw std::runtime_error("L4 texture data is truncated");
     }
-    std::vector<uint8_t> output;
-    output.reserve(static_cast<size_t>(pixelCount) * 4U);
+    RgbaPixels output(pixelCount);
     for (uint32_t pixel = 0; pixel < pixelCount; ++pixel) {
         const uint8_t value = Expand4To8(nibbles[pixel] & 0x0FU);
-        PushRgba(output, value, value, value, 255U);
+        output.Push(value, value, value, 255U);
     }
-    return output;
+    return output.Take();
 }
 
 std::vector<uint8_t> DecodeLa4(
@@ -195,14 +219,13 @@ std::vector<uint8_t> DecodeLa4(
     if (bytes.size() < pixelCount) {
         throw std::runtime_error("LA4 texture data is truncated");
     }
-    std::vector<uint8_t> output;
-    output.reserve(static_cast<size_t>(pixelCount) * 4U);
+    RgbaPixels output(pixelCount);
     for (uint32_t pixel = 0; pixel < pixelCount; ++pixel) {
         const uint8_t luminance = Expand4To8(bytes[pixel] >> 4U);
         const uint8_t alpha = Expand4To8(bytes[pixel] & 0x0FU);
-        PushRgba(output, luminance, luminance, luminance, alpha);
+        output.Push(luminance, luminance, luminance, alpha);
     }
-    return output;
+    return output.Take();
 }
 
 constexpr std::array<std::array<int, 2>, 8> kEtc1ModifierTable{{
@@ -323,13 +346,12 @@ std::vector<uint8_t> Decode(
     }
     if (nativeFormat == 11U) {
         const auto detiled = Detile4Bpp(bytes, width, height);
-        std::vector<uint8_t> output;
-        output.reserve(static_cast<size_t>(pixelCount) * 4U);
+        RgbaPixels output(pixelCount);
         for (const uint8_t value : detiled) {
-            PushRgba(output, 0U, 0U, 0U,
+            output.Push(0U, 0U, 0U,
                      Expand4To8(value & 0x0FU));
         }
-        return output;
+        return output.Take();
     }
 
     constexpr std::array<uint8_t, 10> kBytesPerPixel{
@@ -342,38 +364,34 @@ std::vector<uint8_t> Decode(
         bytes, width, height, kBytesPerPixel[nativeFormat]);
     switch (nativeFormat) {
         case 0U: {
-            std::vector<uint8_t> output;
-            output.reserve(static_cast<size_t>(pixelCount) * 4U);
+            RgbaPixels output(pixelCount);
             for (uint32_t pixel = 0; pixel < pixelCount; ++pixel) {
                 const size_t offset = static_cast<size_t>(pixel) * 4U;
-                PushRgba(output, detiled[offset + 3U],
+                output.Push(detiled[offset + 3U],
                          detiled[offset + 2U],
                          detiled[offset + 1U], detiled[offset]);
             }
-            return output;
+            return output.Take();
         }
         case 1U: {
-            std::vector<uint8_t> output;
-            output.reserve(static_cast<size_t>(pixelCount) * 4U);
+            RgbaPixels output(pixelCount);
             for (uint32_t pixel = 0; pixel < pixelCount; ++pixel) {
                 const size_t offset = static_cast<size_t>(pixel) * 3U;
-                PushRgba(output, detiled[offset + 2U],
+                output.Push(detiled[offset + 2U],
                          detiled[offset + 1U], detiled[offset], 255U);
             }
-            return output;
+            return output.Take();
         }
         case 2U: {
-            std::vector<uint8_t> output;
-            output.reserve(static_cast<size_t>(pixelCount) * 4U);
+            RgbaPixels output(pixelCount);
             for (uint32_t pixel = 0; pixel < pixelCount; ++pixel) {
                 const uint16_t value = ReadU16Le(detiled, pixel * 2U);
-                PushRgba(output,
-                         Expand5To8((value >> 11U) & 0x1FU),
+                output.Push(Expand5To8((value >> 11U) & 0x1FU),
                          Expand5To8((value >> 6U) & 0x1FU),
                          Expand5To8((value >> 1U) & 0x1FU),
                          (value & 1U) != 0U ? 255U : 0U);
             }
-            return output;
+            return output.Take();
         }
         case 3U:
             return DecodeRgb565(detiled, pixelCount);
@@ -382,24 +400,22 @@ std::vector<uint8_t> Decode(
         case 5U:
             return DecodeLa8(detiled, pixelCount);
         case 6U: {
-            std::vector<uint8_t> output;
-            output.reserve(static_cast<size_t>(pixelCount) * 4U);
+            RgbaPixels output(pixelCount);
             for (uint32_t pixel = 0; pixel < pixelCount; ++pixel) {
                 const size_t offset = static_cast<size_t>(pixel) * 2U;
-                PushRgba(output, detiled[offset + 1U],
+                output.Push(detiled[offset + 1U],
                          detiled[offset], 0U, 255U);
             }
-            return output;
+            return output.Take();
         }
         case 7U:
             return DecodeL8(detiled, pixelCount);
         case 8U: {
-            std::vector<uint8_t> output;
-            output.reserve(static_cast<size_t>(pixelCount) * 4U);
+            RgbaPixels output(pixelCount);
             for (const uint8_t alpha : detiled) {
-                PushRgba(output, 0U, 0U, 0U, alpha);
+                output.Push(0U, 0U, 0U, alpha);
             }
-            return output;
+            return output.Take();
         }
         case 9U:
             return DecodeLa4(detiled, pixelCount);

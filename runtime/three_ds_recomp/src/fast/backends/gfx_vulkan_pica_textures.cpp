@@ -734,8 +734,11 @@ GfxRenderingAPIVulkan::ResolveNativePicaTexture(
                     baseNativeBytes = *encodedBytes;
                     baseDecodedBytes = decodedMip.size();
                 }
-                pixels.insert(pixels.end(), decodedMip.begin(),
-                              decodedMip.end());
+                if (pixels.empty())
+                    pixels = std::move(decodedMip);
+                else
+                    pixels.insert(pixels.end(), decodedMip.begin(),
+                                  decodedMip.end());
                 nativeOffset += *encodedBytes;
             }
             Extension::GrassTextureSourceCache::Instance().ObserveDecoded(

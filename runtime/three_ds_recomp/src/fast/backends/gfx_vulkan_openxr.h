@@ -146,11 +146,17 @@ void DirectSubmitted();
 // its depth in the depth swapchains' format. False: none wanted now (zero motion: SpaceWarp off, vr.cfg
 // spacewarp_motion 0, its images not made yet).
 bool MotionWanted(VkExtent2D* inner, VkExtent2D* margin, VkFormat* depthFormat);
+// SpaceWarp's depth is 1 - near / distance. Where nothing was drawn it holds the far limit's, a distance too and not
+// infinity: the runtime works out the undrawn parts' movement from their depth.
+inline constexpr float kWarpNearMetres = 0.05F;
+inline constexpr float kWarpFarMetres = 1000.0F;
+inline constexpr float kWarpFarDepth = 1.0F - kWarpNearMetres / kWarpFarMetres;
 // The slot the frame's picture is drawn into (DirectBegin); -1: none (the copies)
 [[nodiscard]] int DirectDrawingSlot();
-// After DirectRecordEnd: the frame's picture's motion and depth images (both eyes side by side, left in
-// TRANSFER_SRC; the headset copies them into SpaceWarp's images when it shows the picture)
-void NoteMotion(VkImage color, VkImage depth);
+// After DirectRecordEnd: the frame's picture's motion and depth images (a layer an eye, left in TRANSFER_SRC), copied by
+// the frame's own commands into the picture's own SpaceWarp images - or, without those, by the headset thread as it
+// shows the picture
+void NoteMotion(VkCommandBuffer command, VkImage color, VkImage depth);
 // A PNG of RGBA pixels (alpha left out)
 bool WriteDumpPng(const std::string& path, const uint8_t* rgba, uint32_t width, uint32_t height);
 // The picture dumps were just written (DebugDump): the motion pass dumps its own images too
